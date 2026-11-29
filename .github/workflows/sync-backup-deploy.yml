@@ -1,0 +1,54 @@
+name: Sync Fork & Deploy to Backup Vercel
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: backup-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync-and-deploy-backup:
+    if: github.repository == 'ApenasGabs/meuestoque'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync Backup GitHub Fork (gabisa-sync/meuestoque)
+        env:
+          BACKUP_GH_TOKEN: ${{ secrets.BACKUP_GH_TOKEN }}
+        run: |
+          if [ -z "$BACKUP_GH_TOKEN" ]; then
+            echo "::warning::Secret BACKUP_GH_TOKEN ausente."
+            exit 0
+          fi
+          curl -sf -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $BACKUP_GH_TOKEN" \
+            "https://api.github.com/repos/gabisa-sync/meuestoque/merge-upstream" \
+            -d '{"branch":"main"}' || \
+          (
+            git config user.name "Backup Deploy Bot"
+            git config user.email "backup-bot@users.noreply.github.com"
+            git push --force "https://x-access-token:${BACKUP_GH_TOKEN}@github.com/gabisa-sync/meuestoque.git" "HEAD:refs/heads/main"
+          )
+
+      - name: Deploy to Backup Vercel Account
+        env:
+          VERCEL_TOKEN: ${{ secrets.BACKUP_VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.BACKUP_VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.BACKUP_VERCEL_PROJECT_ID }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "Secrets da Vercel Backup nao configurados; confiando apenas no webhook Git do fork."
+            exit 0
+          fi
+          npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes vercel@latest build --prod --token="$VERCEL_TOKEN"
+          npx --yes vercel@latest deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN"
