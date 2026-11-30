@@ -78,6 +78,36 @@ Atualização em massa de validade.
 - `Item de estoque não encontrado: <uuid>`.
 - `Sem permissão para item de estoque <uuid>`.
 
+## `consume_stock_fifo(p_stock_item_id uuid, p_quantidade numeric, p_tipo text, p_observacao text, p_origem text, p_criado_por uuid) -> numeric`
+
+Consome quantidade de um item de estoque abatendo progressivamente dos lotes ativos mais antigos/próximos do vencimento (FEFO/FIFO) com lock pessimista (`FOR UPDATE`) e registra cada fatia consumida no ledger imutável `stock_movements`.
+
+## `rpc_get_stock_as_of(p_group_id uuid, p_as_of timestamptz, p_product_search text) -> table`
+
+Reconstrói o snapshot temporal (*time-travel query*) do estoque de um grupo em qualquer instante no passado (`p_as_of`) a partir do livro-razão imutável (`stock_movements`), respeitando o último marco de balanço (`tipo = 'ajuste'`) anterior a `p_as_of` e somando os deltas subsequentes até `p_as_of`.
+
+### Parâmetros
+
+| Nome | Tipo | Descrição |
+|---|---|---|
+| `p_group_id` | `uuid` | Grupo alvo (validado via `is_group_member`). |
+| `p_as_of` | `timestamptz` | Instante de corte temporal (`criado_em <= p_as_of`). Default: `now()`. |
+| `p_product_search` | `text` | Filtro opcional `ILIKE` por nome do produto. |
+
+### Retorno
+
+| Coluna | Tipo |
+|---|---|
+| `stock_item_id` | `uuid` |
+| `nome` | `text` |
+| `categoria` | `text` |
+| `unidade` | `text` |
+| `quantidade_as_of` | `numeric` |
+| `custo_unitario_medio_ref` | `numeric` |
+| `valor_estimado_as_of` | `numeric` |
+| `ultimo_movimento_em` | `timestamptz` |
+| `total_movimentos` | `bigint` |
+
 ## Convenções
 
 Toda RPC nova deve:

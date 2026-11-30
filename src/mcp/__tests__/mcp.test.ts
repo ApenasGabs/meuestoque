@@ -1705,3 +1705,170 @@ describe("MCP Issue #68 Improvements", () => {
     ).rejects.toThrow("Falha ao registrar movimentação no histórico de estoque: falha ao auditar movimentacao");
   });
 });
+
+describe("MCP Issue #70 Temporal Ledger (get_stock_as_of)", () => {
+  it("get_stock_as_of invokes rpc_get_stock_as_of with normalized end-of-day ISO timestamp", async () => {
+    const { tools } = setupInsightTools();
+    const rpcMock = vi.fn().mockResolvedValue({
+      data: [
+        {
+          stock_item_id: "item-arroz",
+          nome: "Arroz Integral",
+          categoria: "Grãos",
+          unidade: "Kg",
+          quantidade_as_of: 7.5,
+          custo_unitario_medio_ref: 6.4,
+          valor_estimado_as_of: 48,
+          ultimo_movimento_em: "2026-10-14T12:00:00.000Z",
+          total_movimentos: 3,
+        },
+      ],
+      error: null,
+    });
+
+    const fakeSupabase = {
+      rpc: rpcMock,
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const result = await tools["get_stock_as_of"](
+      {
+        as_of: "2026-10-15",
+        produto: "Arroz",
+      },
+      extra,
+    );
+
+    expect(rpcMock).toHaveBeenCalledWith("rpc_get_stock_as_of", {
+      p_group_id: "g1",
+      p_as_of: "2026-10-15T23:59:59.999Z",
+      p_product_search: "Arroz",
+    });
+
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.as_of).toBe("2026-10-15T23:59:59.999Z");
+    expect(parsed.total_itens).toBe(1);
+    expect(parsed.valor_total_estimado).toBe(48);
+    expect(parsed.itens[0]).toEqual({
+      stock_item_id: "item-arroz",
+      nome: "Arroz Integral",
+      categoria: "Grãos",
+      unidade: "Kg",
+      quantidade_as_of: 7.5,
+      custo_unitario_medio_ref: 6.4,
+      valor_estimado_as_of: 48,
+      ultimo_movimento_em: "2026-10-14T12:00:00.000Z",
+      total_movimentos: 3,
+    });
+  });
+
+  it("get_stock_as_of falls back to client-side ledger replay when RPC is not available (PGRST202)", async () => {
+    const { tools } = setupInsightTools();
+    const rpcMock = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "PGRST202", message: "Could not find the function public.rpc_get_stock_as_of" },
+    });
+
+    const movementsData = [
+      {
+        id: "m1",
+        stock_item_id: "item-leite",
+        tipo: "entrada",
+        quantidade: 12,
+        custo_unitario_ref: 5,
+        criado_em: "2026-10-01T10:00:00.000Z",
+        stock_items: { id: "item-leite", nome: "Leite Integral", categoria: "Laticínios", unidade: "L", group_id: "g1" },
+      },
+      {
+        id: "m2",
+        stock_item_id: "item-leite",
+        tipo: "saida",
+        quantidade: 4,
+        custo_unitario_ref: 5,
+        criado_em: "2026-10-05T10:00:00.000Z",
+        stock_items: { id: "item-leite", nome: "Leite Integral", categoria: "Laticínios", unidade: "L", group_id: "g1" },
+      },
+      {
+        id: "m3",
+        stock_item_id: "item-leite",
+        tipo: "ajuste",
+        quantidade: 10,
+        custo_unitario_ref: null,
+        criado_em: "2026-10-10T10:00:00.000Z",
+        stock_items: { id: "item-leite", nome: "Leite Integral", categoria: "Laticínios", unidade: "L", group_id: "g1" },
+      },
+      {
+        id: "m4",
+        stock_item_id: "item-leite",
+        tipo: "consumo_auto",
+        quantidade: 3,
+        custo_unitario_ref: 5,
+        criado_em: "2026-10-12T10:00:00.000Z",
+        stock_items: { id: "item-leite", nome: "Leite Integral", categoria: "Laticínios", unidade: "L", group_id: "g1" },
+      },
+    ];
+
+    const limitMock = vi.fn().mockResolvedValue({ data: movementsData, error: null });
+    const orderMock = vi.fn(() => ({ limit: limitMock }));
+    const lteMock = vi.fn(() => ({ order: orderMock }));
+    const eqMock = vi.fn(() => ({ lte: lteMock }));
+
+    const fakeSupabase = {
+      rpc: rpcMock,
+      from: vi.fn((table: string) => {
+        expect(table).toBe("stock_movements");
+        return {
+          select: vi.fn(() => ({ eq: eqMock })),
+        };
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const result = await tools["get_stock_as_of"](
+      {
+        as_of: "2026-10-15T12:00:00Z",
+      },
+      extra,
+    );
+
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.total_itens).toBe(1);
+    expect(parsed.itens[0].quantidade_as_of).toBe(7);
+    expect(parsed.itens[0].custo_unitario_medio_ref).toBe(5);
+    expect(parsed.itens[0].valor_estimado_as_of).toBe(35);
+    expect(parsed.itens[0].total_movimentos).toBe(4);
+  });
+
+  it("get_stock_as_of throws clear validation error when as_of is invalid", async () => {
+    const { tools } = setupInsightTools();
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: {},
+      },
+    };
+
+    await expect(
+      tools["get_stock_as_of"]({ as_of: "data-invalida" }, extra),
+    ).rejects.toThrow("Parâmetro 'as_of' inválido");
+  });
+});
+
