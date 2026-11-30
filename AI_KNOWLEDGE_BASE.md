@@ -43,6 +43,48 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (30/11/2026) Fix/CI: Resiliência do Workflow Release & Deploy e Polyfill de Web Storage para Node 24+ no Vitest (APE-784)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Push em main / Release & Deploy (release.yml)"] --> B["Semantic Release (Node 24 / Actions @v6)"]
+    B --> C["unit-tests (Vitest + ensureWebStoragePolyfill)"]
+    B --> D["inspect-db (SUPABASE_DB_URL / DATABASE_URL opcional)"]
+    B --> E["deploy (BACKUP_VERCEL_* prioritário + fallback seguro)"]
+    C --> F["src/test/setup.ts (Polyfill localStorage & sessionStorage)"]
+    C --> G["src/lib/supabase.test.ts (Mock determinístico sem dependência de rede)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/test/setup.ts` | Implementa `ensureWebStoragePolyfill` para garantir `localStorage` e `sessionStorage` funcionais em `globalThis` e `window` sob Node 24+/26+ quando o Web Storage experimental nativo do Node conflita com o `jsdom` |
+| `src/test/setup.test.ts` | Teste unitário cobrindo o polyfill quando `globalThis.localStorage` está indefinido |
+| `vitest.setup.ts` | Encaminha a inicialização do Vitest para `./src/test/setup` |
+| `vitest.config.ts` | Aponta `setupFiles` para `./src/test/setup.ts` |
+| `src/lib/supabase.test.ts` | Substitui chamada de rede real por mock determinístico do cliente Supabase para evitar timeout em runners CI sem `.env` |
+| `.github/workflows/release.yml` | Atualiza Actions de `@v4` para `@v6` (`node-version: "24"`), torna `inspect-db` resiliente à ausência de `SUPABASE_DB_URL` e alinha `deploy` com `BACKUP_VERCEL_*` |
+| `.github/workflows/sync-backup-deploy.yml` | Atualiza `actions/checkout` de `@v4` para `@v6` (runtime Node 24) |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Em Node 24+/26+, globalThis.localStorage nativo sem --localstorage-file retorna undefined ou lança aviso experimental, sobrepondo o Web Storage do jsdom. O setup global do Vitest valida a interface Storage e injeta um polyfill in-memory compatível em globalThis e window.
+REGRA 2: No job inspect-db do release.yml, se SUPABASE_DB_URL (e o fallback DATABASE_URL) não estiverem configurados nos Secrets, o job emite um warning e encerra com código 0 sem quebrar a release.
+REGRA 3: No job deploy do release.yml, priorizam-se os secrets BACKUP_VERCEL_* (conta Vercel Backup ativa) com fallback gracioso caso o projeto da conta primária antiga retorne Project not found.
+```
+
+#### Comportamento
+- A suíte unitária (`npm test`) executa 100% verde tanto em Node 22 quanto em Node 24/26, sem `TypeError: Cannot read properties of undefined (reading 'clear' | 'setItem')` e sem timeouts de rede em `supabase.test.ts`.
+- Os workflows de GitHub Actions operam em `@v6` (Node 24 nativo) sem avisos de deprecação do Node 20.
+- Releases geradas pelo `semantic-release` não falham mais quando `SUPABASE_DB_URL` está ausente ou quando `VERCEL_PROJECT_ID` legado aponta para a conta antiga.
+
+#### Checklist de Aceite
+- [x] Lint passando
+- [x] Typecheck passando
+- [x] Testes passando
+- [x] Build sem erros
+
 ### 📝 (30/11/2026) Feat/Arch: Formalização do Ledger Temporal Imutável em PostgreSQL e Consultas Time-Travel `as-of` (Issue #70 / ADR 0002)
 
 #### Arquitetura
