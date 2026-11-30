@@ -43,6 +43,48 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (30/11/2026) Feat/Arch: Formalização do Ledger Temporal Imutável em PostgreSQL e Consultas Time-Travel `as-of` (Issue #70 / ADR 0002)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Cliente MCP / Assistente de IA"] --> B["get_stock_as_of (src/mcp/tools/insights.ts)"]
+    B -->|"Prioritário (RPC SQL)"| C["rpc_get_stock_as_of(p_group_id, p_as_of, p_product_search)"]
+    B -->|"Fallback Resiliente (PGRST202)"| D["Replay de Eventos até p_as_of"]
+    C --> E["public.stock_movements (Append-Only Ledger)"]
+    D --> E
+    F["trg_stock_movements_immutability"] -->|"Bloqueia UPDATE/DELETE de fatos"| E
+    E -->|"Projeção O(1) via Triggers"| G["public.stock_items & public.stock_lots"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `docs/adr/0002-modelo-temporal-ledger-imutavel-postgresql.md` | ADR formalizando a decisão técnica (NO-GO para Datomic/XTDB/DataScript e GO para Ledger Temporal Event-Sourced nativo em PostgreSQL/Supabase) |
+| `docs/adr/README.md` | Inclusão do ADR 0002 no índice oficial de decisões arquiteturais |
+| `supabase/migrations/20261130_01_temporal_ledger_guard_and_as_of.sql` | Trigger `trg_stock_movements_immutability` (`enforce_stock_movements_immutability`) garantindo append-only estrito em `stock_movements` e RPC `rpc_get_stock_as_of` para consultas time-travel |
+| `src/mcp/tools/insights.ts` | Nova ferramenta MCP `get_stock_as_of` para reconstruir o snapshot temporal do estoque (quantidades e valor estimado) em qualquer data/timestamp passado |
+| `src/mcp/__tests__/mcp.test.ts` | Testes unitários validando `get_stock_as_of` via RPC, via fallback client-side com marcos de `ajuste` e validação de datas ISO-8601 |
+| `docs/ai/04_RPC_CONTRACTS.md` | Documentação dos contratos das RPCs `consume_stock_fifo` e `rpc_get_stock_as_of` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: NO-GO para substituição do Supabase por Datomic/XTDB ou abordagem híbrida dual-write com DataScript em Serverless Functions (evita transações distribuídas 2PC, perda de RLS nativo e race conditions em memória).
+REGRA 2: Fatos contábeis gravados em stock_movements são imutáveis (append-only). A trigger trg_stock_movements_immutability bloqueia deleções manuais e mutações em atributos contábeis, permitindo apenas reatribuição de ponteiro (stock_item_id/item_id) em merge_stock_items ou cascade quando o item pai já foi removido.
+REGRA 3: Consultas time-travel (as_of) reconstroem o saldo de cada item até o timestamp informado considerando o último marco de balanço (tipo = 'ajuste') anterior ao corte e somando os deltas subsequentes (entrada/estoque_inicial - saida/consumo/consumo_auto).
+```
+
+#### Comportamento
+- Registros históricos em `stock_movements` são protegidos contra edição ou remoção acidental diretamente no PostgreSQL.
+- Assistentes de IA e clientes MCP podem consultar o estado exato da despensa em qualquer data passada via `get_stock_as_of` (ex: `"as_of": "2026-10-15"`), recebendo quantidades e valor financeiro estimado naquela data.
+- Caso a migration ainda não tenha sido aplicada no ambiente alvo (`PGRST202`), a tool MCP reconstrói o estado temporal em memória com a mesma semântica contábil.
+
+#### Checklist de Aceite
+- [x] Lint passando
+- [x] Typecheck passando
+- [x] Testes passando
+- [x] Build sem erros
+
 ### 🎯 (10/11/2026) Feat: Triagem de Validade, Histórico de Compras, Consumo em Lote e Validade Relativa no MCP (Issue #68)
 
 #### Arquitetura

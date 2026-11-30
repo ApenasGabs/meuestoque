@@ -239,4 +239,253 @@ export const registerInsightTools = (server: unknown) => {
       return { content: [{ type: "text", text: JSON.stringify(formatted, null, 2) }] };
     },
   );
+
+  (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
+    "get_stock_as_of",
+    {
+      title: "Get Stock Snapshot As Of Date (Time-Travel)",
+      description:
+        "Reconstrói o estado temporal do estoque (quantidades e valor financeiro estimado) em uma data/hora específica no passado a partir do livro-razão imutável (stock_movements)",
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        as_of: z
+          .string()
+          .min(10)
+          .describe("Data ou timestamp ISO-8601 do corte temporal (ex: '2026-10-15' ou '2026-10-15T23:59:59Z')"),
+        produto: z
+          .string()
+          .optional()
+          .describe("Filtro opcional por nome do produto (busca parcial case-insensitive)"),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractContext(extra);
+      const { supabase } = context;
+      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
+      if (resolved.error || !resolved.groupId) {
+        return {
+          content: [
+            { type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." },
+          ],
+        };
+      }
+      const groupId = resolved.groupId;
+
+      const rawAsOf = String((args as { as_of?: string }).as_of ?? "").trim();
+      const normalizedAsOf = /^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)
+        ? `${rawAsOf}T23:59:59.999Z`
+        : rawAsOf;
+      const parsedDate = new Date(normalizedAsOf);
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new Error(
+          "Parâmetro 'as_of' inválido. Informe uma data ISO-8601 válida (ex: '2026-10-15' ou '2026-10-15T18:30:00Z').",
+        );
+      }
+
+      const asOfIso = parsedDate.toISOString();
+      const produto = (args as { produto?: string }).produto?.trim() || null;
+
+      type AsOfRow = {
+        stock_item_id: string;
+        nome: string;
+        categoria: string;
+        unidade: string;
+        quantidade_as_of: number;
+        custo_unitario_medio_ref: number;
+        valor_estimado_as_of: number;
+        ultimo_movimento_em: string | null;
+        total_movimentos: number;
+      };
+
+      const supabaseWithRpc = supabase as unknown as {
+        rpc?: (
+          fn: string,
+          params: Record<string, unknown>,
+        ) => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>;
+      };
+
+      if (typeof supabaseWithRpc.rpc === "function") {
+        const { data: rpcData, error: rpcError } = await supabaseWithRpc.rpc(
+          "rpc_get_stock_as_of",
+          {
+            p_group_id: groupId,
+            p_as_of: asOfIso,
+            p_product_search: produto,
+          },
+        );
+
+        if (!rpcError && Array.isArray(rpcData)) {
+          const rows = (rpcData as AsOfRow[]).map((row) => ({
+            stock_item_id: row.stock_item_id,
+            nome: row.nome,
+            categoria: row.categoria,
+            unidade: row.unidade,
+            quantidade_as_of: Number(row.quantidade_as_of ?? 0),
+            custo_unitario_medio_ref: Number(row.custo_unitario_medio_ref ?? 0),
+            valor_estimado_as_of: Number(row.valor_estimado_as_of ?? 0),
+            ultimo_movimento_em: row.ultimo_movimento_em,
+            total_movimentos: Number(row.total_movimentos ?? 0),
+          }));
+
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    as_of: asOfIso,
+                    group_id: groupId,
+                    total_itens: rows.length,
+                    valor_total_estimado: Number(
+                      rows.reduce((acc, r) => acc + r.valor_estimado_as_of, 0).toFixed(2),
+                    ),
+                    itens: rows,
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          };
+        }
+
+        if (rpcError && rpcError.code !== "PGRST202" && rpcError.code !== "42883") {
+          throw new Error(
+            `Falha ao consultar snapshot temporal do estoque: ${rpcError.message || rpcError.code || "erro no banco de dados"}`,
+          );
+        }
+      }
+
+      let query = supabase
+        .from("stock_movements")
+        .select(
+          "id, stock_item_id, item_id, tipo, quantidade, custo_unitario_ref, criado_em, stock_items!inner(id, nome, categoria, unidade, group_id)",
+        )
+        .eq("stock_items.group_id", groupId)
+        .lte("criado_em", asOfIso)
+        .order("criado_em", { ascending: true })
+        .limit(1000);
+
+      if (produto) {
+        query = query.ilike("stock_items.nome", `%${produto}%`);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        throw new Error(
+          `Falha ao reconstruir snapshot temporal do estoque: ${error.message || error.code || "erro no banco de dados"}`,
+        );
+      }
+
+      type MovementJoinRow = {
+        id: string;
+        stock_item_id?: string | null;
+        item_id?: string | null;
+        tipo: string;
+        quantidade: number | null;
+        custo_unitario_ref?: number | null;
+        criado_em: string;
+        stock_items:
+          | { id: string; nome: string; categoria?: string; unidade?: string; group_id: string }
+          | { id: string; nome: string; categoria?: string; unidade?: string; group_id: string }[];
+      };
+
+      type Aggregator = {
+        stock_item_id: string;
+        nome: string;
+        categoria: string;
+        unidade: string;
+        qty: number;
+        costSum: number;
+        costCount: number;
+        lastMovementAt: string | null;
+        totalMovements: number;
+      };
+
+      const byItem = new Map<string, Aggregator>();
+      const rows = (data || []) as unknown as MovementJoinRow[];
+
+      for (const mv of rows) {
+        const itemObj = Array.isArray(mv.stock_items) ? mv.stock_items[0] : mv.stock_items;
+        const itemId = mv.stock_item_id ?? mv.item_id ?? itemObj?.id;
+        if (!itemId) continue;
+
+        const existing = byItem.get(itemId) ?? {
+          stock_item_id: itemId,
+          nome: itemObj?.nome ?? "Item desconhecido",
+          categoria: itemObj?.categoria ?? "Outros",
+          unidade: itemObj?.unidade ?? "Un",
+          qty: 0,
+          costSum: 0,
+          costCount: 0,
+          lastMovementAt: null,
+          totalMovements: 0,
+        };
+
+        const qty = Number(mv.quantidade ?? 0);
+        if (mv.tipo === "ajuste") {
+          existing.qty = qty;
+        } else if (mv.tipo === "entrada" || mv.tipo === "estoque_inicial") {
+          existing.qty += qty;
+        } else if (mv.tipo === "saida" || mv.tipo === "consumo" || mv.tipo === "consumo_auto") {
+          existing.qty -= qty;
+        }
+
+        const unitCost = Number(mv.custo_unitario_ref ?? 0);
+        if (Number.isFinite(unitCost) && unitCost > 0) {
+          existing.costSum += unitCost;
+          existing.costCount += 1;
+        }
+
+        if (!existing.lastMovementAt || mv.criado_em > existing.lastMovementAt) {
+          existing.lastMovementAt = mv.criado_em;
+        }
+        existing.totalMovements += 1;
+        byItem.set(itemId, existing);
+      }
+
+      const snapshotItems: AsOfRow[] = Array.from(byItem.values())
+        .map((agg) => {
+          const clampedQty = Math.max(0, Number(agg.qty.toFixed(4)));
+          const avgCost =
+            agg.costCount > 0 ? Number((agg.costSum / agg.costCount).toFixed(2)) : 0;
+          return {
+            stock_item_id: agg.stock_item_id,
+            nome: agg.nome,
+            categoria: agg.categoria,
+            unidade: agg.unidade,
+            quantidade_as_of: clampedQty,
+            custo_unitario_medio_ref: avgCost,
+            valor_estimado_as_of: Number((clampedQty * avgCost).toFixed(2)),
+            ultimo_movimento_em: agg.lastMovementAt,
+            total_movimentos: agg.totalMovements,
+          };
+        })
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                as_of: asOfIso,
+                group_id: groupId,
+                total_itens: snapshotItems.length,
+                valor_total_estimado: Number(
+                  snapshotItems.reduce((acc, r) => acc + r.valor_estimado_as_of, 0).toFixed(2),
+                ),
+                itens: snapshotItems,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
 };

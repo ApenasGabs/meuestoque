@@ -28,3 +28,4 @@ Registros de decisões arquiteturais. Cada ADR é um arquivo numerado (`NNNN-tit
 | ID | Título | Status |
 |---|---|---|
 | [0001](./0001-validade-nao-aplica.md) | Persistir flag `validade_nao_aplica` | Aceita |
+| [0002](./0002-modelo-temporal-ledger-imutavel-postgresql.md) | Modelo Temporal e Ledger Imutável Nativo em PostgreSQL vs. Datomic/DataScript | Aceita |
