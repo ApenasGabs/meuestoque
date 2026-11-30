@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.30.1](https://github.com/ApenasGabs/meuestoque/compare/v1.30.0...v1.30.1) (2026-11-30)
+
+### 🐛 Bug Fixes
+
+* **ci:** corrigir quebras do Release & Deploy no Node 24, SUPABASE_DB_URL e VERCEL_PROJECT_ID ([#73](https://github.com/ApenasGabs/meuestoque/issues/73)) ([6d2de21](https://github.com/ApenasGabs/meuestoque/commit/6d2de217e74eb45bcf8c9815c02ddee34d070ab9))
+
 ## [1.30.0](https://github.com/ApenasGabs/meuestoque/compare/v1.29.0...v1.30.0) (2026-11-30)
 
 ### ✨ Features
