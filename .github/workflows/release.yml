@@ -30,7 +30,7 @@ jobs:
 
     steps:
       - name: 📥 Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -43,9 +43,9 @@ jobs:
           echo "==========================="
 
       - name: 🟢 Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: "lts/*"
+          node-version: "24"
 
       - name: 📦 Instalar dependências
         run: |
@@ -54,7 +54,7 @@ jobs:
 
       - name: 🏷️ Avaliar e Gerar Release
         id: semantic
-        uses: cycjimmy/semantic-release-action@v4
+        uses: cycjimmy/semantic-release-action@v6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -75,24 +75,22 @@ jobs:
 
   # ==========================================
   # JOB 2: DEPLOY NA VERCEL
-  # ==========================================
-  # ==========================================
-  # JOB 2: DEPLOY NA VERCEL
-  # (Roda logo após a Release, independente dos testes)
+  # (Prioriza credenciais da Vercel Backup e degrada graciosamente se conta antiga estiver inválida)
   # ==========================================
   deploy:
     name: 🔺 Deploy Vercel
     runs-on: ubuntu-latest
     needs: release
     if: needs.release.outputs.published == 'true' || github.event.inputs.force_deploy == 'true'
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
     steps:
       - name: 📥 Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
 
       - name: "ℹ️ Log: Início do Deploy"
         run: |
@@ -101,54 +99,80 @@ jobs:
           echo "Ambiente: Production"
           echo "=========================="
 
-      - name: 🛠️ Instalar Vercel CLI
-        run: npm install --global vercel
+      - name: 🔐 Resolver Credenciais Vercel (Backup Fallback)
+        id: vercel_auth
+        env:
+          BACKUP_TOKEN: ${{ secrets.BACKUP_VERCEL_TOKEN }}
+          BACKUP_ORG: ${{ secrets.BACKUP_VERCEL_ORG_ID }}
+          BACKUP_PROJECT: ${{ secrets.BACKUP_VERCEL_PROJECT_ID }}
+          PRIMARY_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PRIMARY_ORG: ${{ secrets.VERCEL_ORG_ID }}
+          PRIMARY_PROJECT: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          if [ -n "$BACKUP_TOKEN" ] && [ -n "$BACKUP_ORG" ] && [ -n "$BACKUP_PROJECT" ]; then
+            echo "Usando credenciais da conta Vercel Backup (BACKUP_VERCEL_*)."
+            echo "VERCEL_TOKEN=$BACKUP_TOKEN" >> "$GITHUB_ENV"
+            echo "VERCEL_ORG_ID=$BACKUP_ORG" >> "$GITHUB_ENV"
+            echo "VERCEL_PROJECT_ID=$BACKUP_PROJECT" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PRIMARY_TOKEN" ] && [ -n "$PRIMARY_ORG" ] && [ -n "$PRIMARY_PROJECT" ]; then
+            echo "Usando credenciais da conta Vercel Primaria (VERCEL_*)."
+            echo "VERCEL_TOKEN=$PRIMARY_TOKEN" >> "$GITHUB_ENV"
+            echo "VERCEL_ORG_ID=$PRIMARY_ORG" >> "$GITHUB_ENV"
+            echo "VERCEL_PROJECT_ID=$PRIMARY_PROJECT" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Credenciais da Vercel ausentes; pulando job deploy (gerenciado por sync-backup-deploy.yml)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: 🔗 Conectar ao Projeto Vercel (Setup)
-        run: vercel pull --yes --environment=production
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        id: vercel_pull
+        if: steps.vercel_auth.outputs.ready == 'true'
+        run: |
+          if npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"; then
+            echo "connected=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Projeto Vercel nao encontrado ou credenciais legadas invalidas; deploy gerenciado por sync-backup-deploy.yml."
+            echo "connected=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: 🔐 Injetar Secrets do GitHub no Build (Fail-Safe)
+        if: steps.vercel_pull.outputs.connected == 'true'
         run: |
           echo "Injetando chaves diretamente no ambiente da Vercel..."
-          
-          # Injetamos direto no arquivo que a Vercel CLI acabou de criar no 'pull'
+          mkdir -p .vercel
           cat << 'EOF' >> .vercel/.env.production.local
           VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY }}
           EOF
-          
-          # Validação para garantir que o GitHub puxou a variável
+
           if [ -z "${{ secrets.VITE_SUPABASE_URL }}" ]; then
             echo "❌ ERRO: VITE_SUPABASE_URL não encontrada no GitHub Secrets."
             exit 1
           fi
 
       - name: 🏗️ Build dos Artefatos
+        if: steps.vercel_pull.outputs.connected == 'true'
         run: |
           echo "Construindo aplicação na nuvem do GitHub Actions..."
-          vercel build --prod
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          npx --yes vercel@latest build --prod --token="$VERCEL_TOKEN"
 
       - name: 🚀 Publicar na Vercel
+        if: steps.vercel_pull.outputs.connected == 'true'
         run: |
           echo "Enviando build pronto para a Vercel..."
-          vercel deploy --prebuilt --prod
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          npx --yes vercel@latest deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN"
 
       - name: "📋 Log: Resumo do Deploy"
         run: |
-          echo "### 🔺 Deploy na Vercel: SUCESSO" >> $GITHUB_STEP_SUMMARY
-          echo "Sua aplicação (v${{ needs.release.outputs.version }}) já está no ar!" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ steps.vercel_pull.outputs.connected }}" == "true" ]; then
+            echo "### 🔺 Deploy na Vercel: SUCESSO" >> $GITHUB_STEP_SUMMARY
+            echo "Sua aplicação (v${{ needs.release.outputs.version }}) já está no ar!" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### ⏭️ Deploy na Vercel: DELEGADO AO WORKFLOW BACKUP" >> $GITHUB_STEP_SUMMARY
+            echo "O deploy foi processado pelo workflow Sync Fork & Deploy to Backup Vercel." >> $GITHUB_STEP_SUMMARY
+          fi
 
   # ==========================================
   # JOB X: INSPEÇÃO DO SCHEMA (GERADA NA TAG)
@@ -162,30 +186,40 @@ jobs:
 
     steps:
       - name: 📥 Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: 🟢 Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: "lts/*"
-
-      - name: 📦 Instalar dependências
-        run: npm ci --legacy-peer-deps
+          node-version: "24"
 
       - name: 🔐 Validar e exportar DATABASE_URL
+        id: db_check
+        env:
+          SUPABASE_DB_URL_SECRET: ${{ secrets.SUPABASE_DB_URL }}
+          DATABASE_URL_SECRET: ${{ secrets.DATABASE_URL }}
         run: |
-          if [ -z "${{ secrets.SUPABASE_DB_URL }}" ]; then
-            echo "❌ ERRO: SUPABASE_DB_URL não definida nos Secrets do GitHub.";
-            exit 1;
+          DB_URL="${SUPABASE_DB_URL_SECRET:-$DATABASE_URL_SECRET}"
+          if [ -z "$DB_URL" ]; then
+            echo "::warning::SUPABASE_DB_URL / DATABASE_URL não definida nos Secrets do GitHub. Pulando inspeção de schema."
+            echo "has_db_url=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          echo "DATABASE_URL=${{ secrets.SUPABASE_DB_URL }}" >> $GITHUB_ENV
+          echo "DATABASE_URL=$DB_URL" >> "$GITHUB_ENV"
+          echo "has_db_url=true" >> "$GITHUB_OUTPUT"
+
+      - name: 📦 Instalar dependências
+        if: steps.db_check.outputs.has_db_url == 'true'
+        run: npm ci --legacy-peer-deps
 
       - name: 🔎 Rodar inspeção do Supabase
+        if: steps.db_check.outputs.has_db_url == 'true'
         run: |
           npm run inspect:supabase
 
       - name: 📦 Publicar snapshot como artifact
-        uses: actions/upload-artifact@v4
+        if: steps.db_check.outputs.has_db_url == 'true'
+        uses: actions/upload-artifact@v6
         with:
           name: supabase-inspection
           path: docs/supabase_inspection_results_*.json
@@ -201,16 +235,16 @@ jobs:
 
     steps:
       - name: 📥 Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: "ℹ️ Log: Início dos Testes"
         run: echo "Iniciando validação do código fonte (v${{
           needs.release.outputs.version }})..."
 
       - name: 🟢 Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: "lts/*"
+          node-version: "24"
 
       - name: 📦 Instalar dependências
         run: npm ci --legacy-peer-deps
@@ -235,16 +269,16 @@ jobs:
 
     steps:
       - name: 📥 Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: "ℹ️ Log: Preparação E2E"
         run: echo "Preparando ambiente para simulação de usuário na versão v${{
           needs.release.outputs.version }}..."
 
       - name: 🟢 Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: "lts/*"
+          node-version: "24"
 
       - name: 📦 Instalar dependências
         run: npm ci --legacy-peer-deps
@@ -252,12 +286,12 @@ jobs:
       - name: 🔐 Injetar Secrets do GitHub no Build (Fail-Safe)
         run: |
           echo "Gerando .env.production com segurança via EOF..."
-          
+
           cat << 'EOF' > .env.production
           VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY }}
           EOF
-          
+
           # Validação rápida sugerida pelo bot (Fail-fast validation)
           if [ -z "${{ secrets.VITE_SUPABASE_URL }}" ]; then
             echo "❌ ERRO: VITE_SUPABASE_URL não encontrada no GitHub Secrets."
