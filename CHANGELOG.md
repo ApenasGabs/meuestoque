@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.30.0](https://github.com/ApenasGabs/meuestoque/compare/v1.29.0...v1.30.0) (2026-11-30)
+
+### ✨ Features
+
+* **arch:** formaliza ADR 0002 de ledger temporal imutável e consulta time-travel get_stock_as_of (Closes [#70](https://github.com/ApenasGabs/meuestoque/issues/70)) ([#72](https://github.com/ApenasGabs/meuestoque/issues/72)) ([3527eb4](https://github.com/ApenasGabs/meuestoque/commit/3527eb4cc567ef89767d6dc0c645f1dcb21c6a59))
+
+### 🧱 CI/CD
+
+* **deploy:** configure automated fork sync and backup Vercel deploy ([5f68fc5](https://github.com/ApenasGabs/meuestoque/commit/5f68fc5d05fa8cc80984df463d1fa74e7e5acb9a))
+
 ## [1.29.0](https://github.com/ApenasGabs/meuestoque/compare/v1.28.0...v1.29.0) (2026-11-13)
 
 ### ✨ Features
