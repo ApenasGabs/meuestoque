@@ -16,6 +16,7 @@
     "e2e:install": "playwright install chromium",
     "e2e:tunnel": "bash scripts/open-e2e-remote-tunnel.sh",
     "e2e": "bash scripts/run-e2e.sh test",
+    "e2e:ci": "playwright test e2e/general/app.spec.ts e2e/accessibility/advanced.spec.ts e2e/general/auth-and-core-flow.spec.ts",
     "e2e:ui": "bash scripts/run-e2e.sh ui",
     "e2e:debug": "bash scripts/run-e2e.sh debug",
     "e2e:report": "bash scripts/run-e2e.sh report",

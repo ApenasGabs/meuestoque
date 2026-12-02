@@ -19,6 +19,12 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
 
       - name: Sync Backup GitHub Fork (gabisa-sync/meuestoque)
         env:
@@ -28,16 +34,70 @@ jobs:
             echo "::warning::Secret BACKUP_GH_TOKEN ausente."
             exit 0
           fi
-          curl -sf -X POST \
+
+          set +e
+          API_RAW=$(curl -sS --connect-timeout 10 --max-time 30 -w "\n%{http_code}" -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $BACKUP_GH_TOKEN" \
             "https://api.github.com/repos/gabisa-sync/meuestoque/merge-upstream" \
-            -d '{"branch":"main"}' || \
-          (
-            git config user.name "Backup Deploy Bot"
-            git config user.email "backup-bot@users.noreply.github.com"
-            git push --force "https://x-access-token:${BACKUP_GH_TOKEN}@github.com/gabisa-sync/meuestoque.git" "HEAD:refs/heads/main"
-          )
+            -d '{"branch":"main"}')
+          CURL_EXIT=$?
+          set -e
+
+          if [ "$CURL_EXIT" -eq 0 ]; then
+            API_STATUS=$(printf '%s\n' "$API_RAW" | tail -n 1)
+            API_BODY=$(printf '%s\n' "$API_RAW" | sed '$d')
+
+            if [ "$API_STATUS" -ge 200 ] && [ "$API_STATUS" -lt 300 ]; then
+              echo "Fork sincronizado via merge-upstream (HTTP $API_STATUS)."
+              exit 0
+            fi
+
+            echo "merge-upstream retornou HTTP $API_STATUS: $API_BODY"
+          else
+            API_STATUS="000"
+            echo "merge-upstream falhou no transporte curl (exit $CURL_EXIT)."
+          fi
+
+          echo "Tentando fallback via git push --force..."
+
+          git config user.name "Backup Deploy Bot"
+          git config user.email "backup-bot@users.noreply.github.com"
+
+          ASKPASS_SCRIPT=$(mktemp)
+          PUSH_LOG=$(mktemp)
+          trap 'rm -f "$ASKPASS_SCRIPT" "$PUSH_LOG"' EXIT
+          chmod 700 "$ASKPASS_SCRIPT"
+          cat << 'EOF' > "$ASKPASS_SCRIPT"
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) echo "x-access-token" ;;
+            *) echo "$BACKUP_GH_TOKEN" ;;
+          esac
+          EOF
+
+          set +e
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS_SCRIPT" \
+            git push --force "https://github.com/gabisa-sync/meuestoque.git" "HEAD:refs/heads/main" >"$PUSH_LOG" 2>&1
+          PUSH_EXIT=$?
+          set -e
+
+          cat "$PUSH_LOG"
+
+          if [ "$PUSH_EXIT" -eq 0 ]; then
+            echo "Fork sincronizado via git push --force."
+            exit 0
+          fi
+
+          if grep -qiE "permission denied|workflow|refusing to allow" "$PUSH_LOG" || [ "$API_STATUS" = "403" ] || [ "$API_STATUS" = "422" ]; then
+            echo "::warning::Sync do fork gabisa-sync/meuestoque ignorado: BACKUP_GH_TOKEN sem permissao 'workflow' para atualizar .github/workflows/. Sincronize o fork manualmente ou adicione o escopo 'workflow' ao token. Prosseguindo com Deploy na Vercel Backup."
+            echo "### ⚠️ Sync do Fork Ignorado (Permissão de Workflow)" >> "$GITHUB_STEP_SUMMARY"
+            echo "O \`BACKUP_GH_TOKEN\` não possui escopo \`workflow\` para sincronizar commits que alteram \`.github/workflows/\` em \`gabisa-sync/meuestoque\`. O deploy para a Vercel Backup prosseguirá normalmente." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "::error::Falha ao sincronizar fork gabisa-sync/meuestoque (HTTP $API_STATUS, git exit $PUSH_EXIT)."
+          exit "$PUSH_EXIT"
 
       - name: Deploy to Backup Vercel Account
         env:

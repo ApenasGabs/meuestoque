@@ -10,8 +10,9 @@ config({
   override: true,
 });
 
-const configuredBaseURL = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:5174";
-const isRemoteMode = process.env.PLAYWRIGHT_REMOTE_MODE === "1";
+const configuredBaseURL: string = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:5174";
+const isRemoteMode: boolean = process.env.PLAYWRIGHT_REMOTE_MODE === "1";
+const isCI: boolean = !!process.env.CI;
 
 /**
  * Playwright configuration for end-to-end testing
@@ -21,9 +22,9 @@ export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.ts",
   fullyParallel: !isRemoteMode,
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : isRemoteMode ? 1 : undefined,
+  forbidOnly: isCI,
+  retries: isCI ? 2 : 0,
+  workers: isCI ? 1 : isRemoteMode ? 1 : undefined,
 
   reporter: [["html"], ["list"]],
 
@@ -43,8 +44,8 @@ export default defineConfig({
   webServer: isRemoteMode
     ? undefined
     : {
-      command: "npm run dev",
+      command: isCI ? "npm run preview -- --port 5174 --strictPort" : "npm run dev",
       url: "http://localhost:5174",
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !isCI,
     },
 });
