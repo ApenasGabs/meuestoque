@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.31.1](https://github.com/ApenasGabs/meuestoque/compare/v1.31.0...v1.31.1) (2026-12-02)
+
+### 🐛 Bug Fixes
+
+* **ci:** corrige falhas pré-existentes de E2E, inspeção de schema e sync do fork na main ([#75](https://github.com/ApenasGabs/meuestoque/issues/75)) ([cd8dd20](https://github.com/ApenasGabs/meuestoque/commit/cd8dd200f533a3117b67fd0087e89a3dafca4e5a))
+
 ## [1.31.0](https://github.com/ApenasGabs/meuestoque/compare/v1.30.1...v1.31.0) (2026-12-02)
 
 ### ✨ Features
