@@ -52,13 +52,17 @@ export const Checkbox = ({
   const colorClass = colorClasses[color] || colorClasses.primary;
 
   return (
-    <label className="label cursor-pointer min-w-11 min-h-11 flex items-center justify-center">
+    <label
+      className={`label cursor-pointer min-w-11 min-h-11 flex items-center ${
+        label ? "justify-start gap-2 whitespace-normal text-left w-full" : "justify-center"
+      }`}
+    >
       <input
         type="checkbox"
-        className={`checkbox ${colorClass} ${sizeClass} ${className}`.trim()}
+        className={`checkbox shrink-0 ${colorClass} ${sizeClass} ${className}`.trim()}
         {...props}
       />
-      {label && <span className="label-text">{label}</span>}
+      {label && <span className="label-text whitespace-normal text-left">{label}</span>}
     </label>
   );
 };
