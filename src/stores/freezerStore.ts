@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
   computeDefrostDeadlineIso,
+  getTotalAvailablePortions,
   type FreezerItem,
   type FreezerItemInput,
   type FreezerStatus,
@@ -14,7 +15,10 @@ import {
 
 interface FreezerState {
   items: FreezerItem[];
+  pendingUpsertIds: string[];
+  pendingDeleteIds: string[];
   loading: boolean;
+  lastSaveSynced: boolean;
   fetchItems: (groupId: string) => Promise<void>;
   saveItem: (
     input: FreezerItemInput,
@@ -23,7 +27,7 @@ interface FreezerState {
   ) => Promise<FreezerItem>;
   startDefrost: (itemId: string) => Promise<FreezerItem | null>;
   markReady: (itemId: string) => Promise<FreezerItem | null>;
-  consumePortion: (itemId: string, amount?: number) => Promise<FreezerItem | null>;
+  consumePortion: (itemId: string, portionsToConsume?: number) => Promise<FreezerItem | null>;
   discardItem: (itemId: string) => Promise<FreezerItem | null>;
   deleteItem: (itemId: string) => Promise<void>;
   clearFreezer: () => void;
@@ -53,21 +57,71 @@ const updateItemInStore = (
   return sortByExpiry(items.map((item) => (item.id === updated.id ? updated : item)));
 };
 
+const addUniqueId = (ids: string[], id: string): string[] => {
+  return ids.includes(id) ? ids : [...ids, id];
+};
+
+const removeId = (ids: string[], id: string): string[] => {
+  return ids.filter((entry) => entry !== id);
+};
+
 export const useFreezerStore = create<FreezerState>()(
   persist(
     (set, get) => ({
       items: [],
+      pendingUpsertIds: [],
+      pendingDeleteIds: [],
       loading: false,
+      lastSaveSynced: true,
 
       fetchItems: async (groupId) => {
         if (!groupId) return;
         set({ loading: true });
         try {
+          // 1) Reconcile pending deletes first
+          const pendingDeletes = [...get().pendingDeleteIds];
+          for (const deleteId of pendingDeletes) {
+            const deletedRemotely = await deleteFreezerItemInSupabase(deleteId);
+            if (deletedRemotely) {
+              set((state) => ({
+                pendingDeleteIds: removeId(state.pendingDeleteIds, deleteId),
+              }));
+            }
+          }
+
+          // 2) Reconcile pending local upserts for this group before fetching remote state
+          const pendingUpserts = [...get().pendingUpsertIds];
+          for (const upsertId of pendingUpserts) {
+            const localCandidate = get().items.find(
+              (item) => item.id === upsertId && item.group_id === groupId,
+            );
+            if (!localCandidate) continue;
+            const synced = await upsertFreezerItemInSupabase(localCandidate);
+            if (synced) {
+              set((state) => ({
+                pendingUpsertIds: removeId(state.pendingUpsertIds, upsertId),
+              }));
+            }
+          }
+
           const remote = await loadFreezerItemsFromSupabase(groupId);
           if (remote !== null) {
+            const remainingPendingUpserts = new Set(get().pendingUpsertIds);
+            const remainingPendingDeletes = new Set(get().pendingDeleteIds);
+
             set((state) => {
               const otherGroups = state.items.filter((item) => item.group_id !== groupId);
-              return { items: sortByExpiry([...remote, ...otherGroups]) };
+              const pendingLocalForGroup = state.items.filter(
+                (item) => item.group_id === groupId && remainingPendingUpserts.has(item.id),
+              );
+              const remoteFiltered = remote.filter(
+                (item) =>
+                  !remainingPendingDeletes.has(item.id) &&
+                  !remainingPendingUpserts.has(item.id),
+              );
+              return {
+                items: sortByExpiry([...remoteFiltered, ...pendingLocalForGroup, ...otherGroups]),
+              };
             });
           }
         } finally {
@@ -146,12 +200,22 @@ export const useFreezerStore = create<FreezerState>()(
           updated_at: nowIso,
         };
 
-        set((state) => {
-          const withoutCurrent = state.items.filter((item) => item.id !== nextItem.id);
-          return { items: sortByExpiry([...withoutCurrent, nextItem]) };
-        });
+        set((state) => ({
+          items: sortByExpiry([
+            ...state.items.filter((item) => item.id !== nextItem.id),
+            nextItem,
+          ]),
+          pendingUpsertIds: addUniqueId(state.pendingUpsertIds, nextItem.id),
+          pendingDeleteIds: removeId(state.pendingDeleteIds, nextItem.id),
+        }));
 
-        await upsertFreezerItemInSupabase(nextItem);
+        const synced = await upsertFreezerItemInSupabase(nextItem);
+        set((state) => ({
+          lastSaveSynced: synced,
+          pendingUpsertIds: synced
+            ? removeId(state.pendingUpsertIds, nextItem.id)
+            : addUniqueId(state.pendingUpsertIds, nextItem.id),
+        }));
         return nextItem;
       },
 
@@ -171,8 +235,17 @@ export const useFreezerStore = create<FreezerState>()(
           updated_at: nowIso,
         };
 
-        set((state) => ({ items: updateItemInStore(state.items, updated) }));
-        await upsertFreezerItemInSupabase(updated);
+        set((state) => ({
+          items: updateItemInStore(state.items, updated),
+          pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
+        }));
+        const synced = await upsertFreezerItemInSupabase(updated);
+        set((state) => ({
+          lastSaveSynced: synced,
+          pendingUpsertIds: synced
+            ? removeId(state.pendingUpsertIds, updated.id)
+            : state.pendingUpsertIds,
+        }));
         return updated;
       },
 
@@ -194,17 +267,29 @@ export const useFreezerStore = create<FreezerState>()(
           updated_at: nowIso,
         };
 
-        set((state) => ({ items: updateItemInStore(state.items, updated) }));
-        await upsertFreezerItemInSupabase(updated);
+        set((state) => ({
+          items: updateItemInStore(state.items, updated),
+          pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
+        }));
+        const synced = await upsertFreezerItemInSupabase(updated);
+        set((state) => ({
+          lastSaveSynced: synced,
+          pendingUpsertIds: synced
+            ? removeId(state.pendingUpsertIds, updated.id)
+            : state.pendingUpsertIds,
+        }));
         return updated;
       },
 
-      consumePortion: async (itemId, amount = 1) => {
+      consumePortion: async (itemId, portionsToConsume = 1) => {
         const target = get().items.find((item) => item.id === itemId);
         if (!target) return null;
 
-        const step = Math.max(0.001, amount);
-        const nextQty = roundQuantity(target.quantidade - step);
+        const portionsPerUnit = Math.max(1, target.porcoes_por_recipiente || 1);
+        const currentPortions = getTotalAvailablePortions(target);
+        const stepPortions = Math.max(0.001, portionsToConsume);
+        const nextPortions = Math.max(0, currentPortions - stepPortions);
+        const nextQty = nextPortions <= 0.001 ? 0 : roundQuantity(nextPortions / portionsPerUnit);
         const nextStatus: FreezerStatus = nextQty <= 0 ? "consumido" : target.status;
 
         const updated: FreezerItem = {
@@ -214,8 +299,17 @@ export const useFreezerStore = create<FreezerState>()(
           updated_at: new Date().toISOString(),
         };
 
-        set((state) => ({ items: updateItemInStore(state.items, updated) }));
-        await upsertFreezerItemInSupabase(updated);
+        set((state) => ({
+          items: updateItemInStore(state.items, updated),
+          pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
+        }));
+        const synced = await upsertFreezerItemInSupabase(updated);
+        set((state) => ({
+          lastSaveSynced: synced,
+          pendingUpsertIds: synced
+            ? removeId(state.pendingUpsertIds, updated.id)
+            : state.pendingUpsertIds,
+        }));
         return updated;
       },
 
@@ -229,20 +323,42 @@ export const useFreezerStore = create<FreezerState>()(
           updated_at: new Date().toISOString(),
         };
 
-        set((state) => ({ items: updateItemInStore(state.items, updated) }));
-        await upsertFreezerItemInSupabase(updated);
+        set((state) => ({
+          items: updateItemInStore(state.items, updated),
+          pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
+        }));
+        const synced = await upsertFreezerItemInSupabase(updated);
+        set((state) => ({
+          lastSaveSynced: synced,
+          pendingUpsertIds: synced
+            ? removeId(state.pendingUpsertIds, updated.id)
+            : state.pendingUpsertIds,
+        }));
         return updated;
       },
 
       deleteItem: async (itemId) => {
         set((state) => ({
           items: state.items.filter((item) => item.id !== itemId),
+          pendingUpsertIds: removeId(state.pendingUpsertIds, itemId),
+          pendingDeleteIds: addUniqueId(state.pendingDeleteIds, itemId),
         }));
-        await deleteFreezerItemInSupabase(itemId);
+        const deleted = await deleteFreezerItemInSupabase(itemId);
+        if (deleted) {
+          set((state) => ({
+            pendingDeleteIds: removeId(state.pendingDeleteIds, itemId),
+          }));
+        }
       },
 
       clearFreezer: () => {
-        set({ items: [], loading: false });
+        set({
+          items: [],
+          pendingUpsertIds: [],
+          pendingDeleteIds: [],
+          loading: false,
+          lastSaveSynced: true,
+        });
       },
     }),
     {
@@ -250,6 +366,8 @@ export const useFreezerStore = create<FreezerState>()(
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         items: state.items,
+        pendingUpsertIds: state.pendingUpsertIds,
+        pendingDeleteIds: state.pendingDeleteIds,
       }),
     },
   ),

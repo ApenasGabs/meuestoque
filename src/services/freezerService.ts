@@ -112,8 +112,9 @@ export const loadFreezerItemsFromSupabase = async (
  * Persiste ou atualiza um item congelado no Supabase.
  *
  * @param item - Item congelado completo
+ * @returns Verdadeiro se persistido remotamente, falso se pendente em fallback local
  */
-export const upsertFreezerItemInSupabase = async (item: FreezerItem): Promise<void> => {
+export const upsertFreezerItemInSupabase = async (item: FreezerItem): Promise<boolean> => {
   try {
     const { error } = await supabase.from("freezer_items").upsert({
       id: item.id,
@@ -140,11 +141,16 @@ export const upsertFreezerItemInSupabase = async (item: FreezerItem): Promise<vo
       observacoes: item.observacoes,
     });
 
-    if (error && !isMissingFreezerTableError(error)) {
-      console.warn("[freezerService] Falha ao salvar item do freezer:", error.message);
+    if (error) {
+      if (!isMissingFreezerTableError(error)) {
+        console.warn("[freezerService] Falha ao salvar item do freezer:", error.message);
+      }
+      return false;
     }
+    return true;
   } catch (err) {
     console.warn("[freezerService] Erro ao persistir item do freezer:", err);
+    return false;
   }
 };
 
@@ -152,15 +158,21 @@ export const upsertFreezerItemInSupabase = async (item: FreezerItem): Promise<vo
  * Remove um item do freezer no Supabase pelo ID.
  *
  * @param itemId - UUID do item congelado
+ * @returns Verdadeiro se removido remotamente, falso se pendente de sincronização
  */
-export const deleteFreezerItemInSupabase = async (itemId: string): Promise<void> => {
+export const deleteFreezerItemInSupabase = async (itemId: string): Promise<boolean> => {
   try {
     const { error } = await supabase.from("freezer_items").delete().eq("id", itemId);
-    if (error && !isMissingFreezerTableError(error)) {
-      console.warn("[freezerService] Falha ao excluir item do freezer:", error.message);
+    if (error) {
+      if (!isMissingFreezerTableError(error)) {
+        console.warn("[freezerService] Falha ao excluir item do freezer:", error.message);
+      }
+      return false;
     }
+    return true;
   } catch (err) {
     console.warn("[freezerService] Erro ao excluir item do freezer:", err);
+    return false;
   }
 };
 

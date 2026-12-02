@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PlusOutlined } from "@ant-design/icons";
 import { Alert } from "../components/Alert/Alert";
@@ -12,6 +12,7 @@ import {
   computeFreezerSummary,
   filterFreezerItems,
   FREEZER_COMPARTMENT_LABELS,
+  getTotalAvailablePortions,
   type FreezerCompartment,
   type FreezerFilterChip,
   type FreezerItem,
@@ -23,6 +24,8 @@ import { sendFreezerItemToShoppingList } from "../services/freezerService";
 import { useAuthStore } from "../stores/authStore";
 import { useFreezerStore } from "../stores/freezerStore";
 import { useGroupStore } from "../stores/groupStore";
+
+const SEARCH_DEBOUNCE_MS = 200;
 
 const FILTER_CHIPS: Array<{ id: FreezerFilterChip; label: string }> = [
   { id: "todos", label: "Todos" },
@@ -53,6 +56,7 @@ export const FreezerPage = (): ReactElement => {
   const deleteItem = useFreezerStore((state) => state.deleteItem);
 
   const [search, setSearch] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [activeChip, setActiveChip] = useState<FreezerFilterChip>("todos");
   const [selectedCompartment, setSelectedCompartment] =
     useState<FreezerCompartment>("gaveta_superior_rapido");
@@ -62,6 +66,13 @@ export const FreezerPage = (): ReactElement => {
     message: string;
     type: "success" | "error" | "info" | "warning";
   } | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     if (!groupId) {
@@ -81,85 +92,121 @@ export const FreezerPage = (): ReactElement => {
   const visibleItems = useMemo(
     () =>
       filterFreezerItems(groupItems, {
-        search,
+        search: debouncedSearch,
         chip: activeChip,
         compartment: activeChip === "por_gaveta" ? selectedCompartment : null,
       }),
-    [groupItems, search, activeChip, selectedCompartment],
+    [groupItems, debouncedSearch, activeChip, selectedCompartment],
   );
 
-  const handleSaveItem = async (payload: FreezerItemInput): Promise<void> => {
-    if (!groupId) return;
-    await saveItem(payload, groupId, userId);
-    setToast({
-      message: payload.id
-        ? `${payload.nome} atualizado no freezer.`
-        : `${payload.nome} adicionado ao freezer.`,
-      type: "success",
-    });
-  };
-
-  const handleStartDefrost = async (item: FreezerItem): Promise<void> => {
-    await startDefrost(item.id);
-    setToast({
-      message: `${item.nome} movido para descongelamento (prazo: ${item.dias_validade_descongelado} dia(s) na geladeira).`,
-      type: "info",
-    });
-  };
-
-  const handleMarkReady = async (item: FreezerItem): Promise<void> => {
-    await markReady(item.id);
-    setToast({
-      message: `${item.nome} marcado como pronto para consumo.`,
-      type: "success",
-    });
-  };
-
-  const handleConsumePortion = async (item: FreezerItem): Promise<void> => {
-    const updated = await consumePortion(item.id, 1);
-    if (!updated) return;
-    setToast({
-      message:
-        updated.status === "consumido"
-          ? `${item.nome} totalmente consumido.`
-          : `Baixa de 1 ${item.unidade} em ${item.nome} (${updated.quantidade} restante).`,
-      type: "success",
-    });
-  };
-
-  const handleSendToList = async (item: FreezerItem): Promise<void> => {
-    if (!groupId) return;
-    try {
-      const inserted = await sendFreezerItemToShoppingList(groupId, item.nome);
+  const handleSaveItem = useCallback(
+    async (payload: FreezerItemInput): Promise<void> => {
+      if (!groupId) return;
+      await saveItem(payload, groupId, userId);
+      const synced = useFreezerStore.getState().lastSaveSynced;
       setToast({
-        message: inserted
-          ? `${item.nome} adicionado à lista de compras!`
-          : `${item.nome} já está na lista de compras.`,
-        type: inserted ? "success" : "info",
+        message: synced
+          ? payload.id
+            ? `${payload.nome} atualizado no freezer.`
+            : `${payload.nome} adicionado ao freezer.`
+          : `${payload.nome} salvo localmente (aguardando sincronização).`,
+        type: synced ? "success" : "info",
       });
-    } catch (err) {
-      setToast({
-        message: err instanceof Error ? err.message : "Erro ao enviar para lista de compras.",
-        type: "error",
+    },
+    [groupId, saveItem, userId],
+  );
+
+  const handleStartDefrost = useCallback(
+    (item: FreezerItem): void => {
+      void startDefrost(item.id).then(() => {
+        setToast({
+          message: `${item.nome} movido para descongelamento (prazo: ${item.dias_validade_descongelado} dia(s) na geladeira).`,
+          type: "info",
+        });
       });
-    }
-  };
+    },
+    [startDefrost],
+  );
 
-  const handleDiscard = async (item: FreezerItem): Promise<void> => {
-    await discardItem(item.id);
-    setToast({
-      message: `${item.nome} marcado como descartado.`,
-      type: "warning",
-    });
-  };
+  const handleMarkReady = useCallback(
+    (item: FreezerItem): void => {
+      void markReady(item.id).then(() => {
+        setToast({
+          message: `${item.nome} marcado como pronto para consumo.`,
+          type: "success",
+        });
+      });
+    },
+    [markReady],
+  );
 
-  const handleDelete = async (item: FreezerItem): Promise<void> => {
-    await deleteItem(item.id);
-    setToast({
-      message: `${item.nome} removido do freezer.`,
-      type: "info",
-    });
-  };
+  const handleConsumePortion = useCallback(
+    (item: FreezerItem): void => {
+      void consumePortion(item.id, 1).then((updated) => {
+        if (!updated) return;
+        const remainingPortions = getTotalAvailablePortions(updated);
+        setToast({
+          message:
+            updated.status === "consumido"
+              ? `${item.nome} totalmente consumido.`
+              : `Baixa de 1 porção em ${item.nome} (${remainingPortions} ${remainingPortions === 1 ? "porção restante" : "porções restantes"}).`,
+          type: "success",
+        });
+      });
+    },
+    [consumePortion],
+  );
+
+  const handleSendToList = useCallback(
+    (item: FreezerItem): void => {
+      if (!groupId) return;
+      void sendFreezerItemToShoppingList(groupId, item.nome)
+        .then((inserted) => {
+          setToast({
+            message: inserted
+              ? `${item.nome} adicionado à lista de compras!`
+              : `${item.nome} já está na lista de compras.`,
+            type: inserted ? "success" : "info",
+          });
+        })
+        .catch((err) => {
+          setToast({
+            message: err instanceof Error ? err.message : "Erro ao enviar para lista de compras.",
+            type: "error",
+          });
+        });
+    },
+    [groupId],
+  );
+
+  const handleEditItem = useCallback((item: FreezerItem): void => {
+    setEditingItem(item);
+    setModalOpen(true);
+  }, []);
+
+  const handleDiscard = useCallback(
+    (item: FreezerItem): void => {
+      void discardItem(item.id).then(() => {
+        setToast({
+          message: `${item.nome} marcado como descartado.`,
+          type: "warning",
+        });
+      });
+    },
+    [discardItem],
+  );
+
+  const handleDelete = useCallback(
+    (item: FreezerItem): void => {
+      void deleteItem(item.id).then(() => {
+        setToast({
+          message: `${item.nome} removido do freezer.`,
+          type: "info",
+        });
+      });
+    },
+    [deleteItem],
+  );
 
   if (!groupId) {
     return <Alert type="warning">Selecione um grupo para acessar o freezer.</Alert>;
@@ -329,16 +376,13 @@ export const FreezerPage = (): ReactElement => {
                 <FreezerItemCard
                   key={item.id}
                   item={item}
-                  onStartDefrost={(target) => void handleStartDefrost(target)}
-                  onMarkReady={(target) => void handleMarkReady(target)}
-                  onConsumePortion={(target) => void handleConsumePortion(target)}
-                  onSendToList={(target) => void handleSendToList(target)}
-                  onEdit={(target) => {
-                    setEditingItem(target);
-                    setModalOpen(true);
-                  }}
-                  onDiscard={(target) => void handleDiscard(target)}
-                  onDelete={(target) => void handleDelete(target)}
+                  onStartDefrost={handleStartDefrost}
+                  onMarkReady={handleMarkReady}
+                  onConsumePortion={handleConsumePortion}
+                  onSendToList={handleSendToList}
+                  onEdit={handleEditItem}
+                  onDiscard={handleDiscard}
+                  onDelete={handleDelete}
                 />
               ))}
             </div>

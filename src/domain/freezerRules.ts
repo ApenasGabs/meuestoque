@@ -393,7 +393,12 @@ export const getTotalAvailablePortions = (
 ): number => {
   const qty = Math.max(0, Number(item.quantidade) || 0);
   const portions = Math.max(1, Number(item.porcoes_por_recipiente) || 1);
-  return Math.round(qty * portions * 100) / 100;
+  const raw = qty * portions;
+  const nearestInt = Math.round(raw);
+  if (Math.abs(raw - nearestInt) < 0.02) {
+    return nearestInt;
+  }
+  return Math.round(raw * 100) / 100;
 };
 
 /**

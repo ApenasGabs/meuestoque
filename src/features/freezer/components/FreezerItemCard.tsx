@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   CheckCircleOutlined,
   DeleteOutlined,
@@ -67,7 +67,7 @@ const getStatusBadgeVariant = (
  * @param props.onDiscard - Marca item como descartado
  * @param props.onDelete - Remove o registro do freezer
  */
-export const FreezerItemCard = ({
+export const FreezerItemCard = memo(({
   item,
   onStartDefrost,
   onMarkReady,
@@ -229,8 +229,9 @@ export const FreezerItemCard = ({
               size="sm"
               onClick={() => onConsumePortion(item)}
               data-testid={`freezer-consume-btn-${item.id}`}
+              aria-label={`Consumir 1 porção de ${item.nome}`}
             >
-              Consumir (-1)
+              Consumir (-1 porção)
             </Button>
           )}
 
@@ -315,4 +316,6 @@ export const FreezerItemCard = ({
       </CardBody>
     </Card>
   );
-};
+});
+
+FreezerItemCard.displayName = "FreezerItemCard";

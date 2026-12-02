@@ -80,8 +80,9 @@ graph TD
 REGRA 1: Alimentos congelados seguem ciclo de vida próprio: congelado -> descongelando -> pronto -> consumido | descartado.
 REGRA 2: Ao acionar "Descongelar", data_inicio_descongelamento recebe o timestamp atual e limite_consumo_descongelado é calculado somando dias_validade_descongelado para alertar quando o prazo na geladeira estiver próximo (<= 24h) ou vencido.
 REGRA 3: Presets de segurança alimentar (FREEZER_CATEGORY_PRESETS) sugerem automaticamente a validade no freezer e os dias seguros pós-descongelamento ao selecionar categoria ou data de congelamento quando sugestao_automatica_validade está ativo.
-REGRA 4: Baixas via "Consumir (-1)" decrementam quantidade e transicionam automaticamente para status 'consumido' quando o saldo atinge 0.
+REGRA 4: Baixas via "Consumir (-1 porção)" descontam 1 porção proporcional ao campo `porcoes_por_recipiente` e transicionam automaticamente para status 'consumido' quando o saldo atinge 0.
 REGRA 5: O atalho "Lista" reutiliza autoAddToShoppingList evitando duplicidade na lista de compras ativa do grupo.
+REGRA 6: Mutações offline ou em ambiente sem a migration aplicada ficam registradas em `pendingUpsertIds`/`pendingDeleteIds` e são reconciliadas automaticamente antes de qualquer sobrescrita remota em `fetchItems`.
 ```
 
 #### Comportamento
@@ -92,7 +93,7 @@ REGRA 5: O atalho "Lista" reutiliza autoAddToShoppingList evitando duplicidade n
 #### Checklist de Aceite
 - [x] Lint passando (0 erros ESLint)
 - [x] Typecheck passando (0 erros TypeScript)
-- [x] Testes unitários passando (41 suites, 340 testes verdes)
+- [x] Testes unitários passando (41 suites, 342 testes verdes)
 - [x] Build de produção concluído com sucesso
 
 ### 🧱 (02/12/2026) Fix/CI: Correção das Falhas Pré-Existentes de E2E, Schema Supabase e Sync Fork na Main (APE-889)

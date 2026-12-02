@@ -30,8 +30,8 @@ describe("FreezerPage", () => {
     useGroupStore.getState().setGroup("group-1", "Casa", "ABC123");
     useFreezerStore.getState().clearFreezer();
     vi.mocked(freezerService.loadFreezerItemsFromSupabase).mockResolvedValue(null);
-    vi.mocked(freezerService.upsertFreezerItemInSupabase).mockResolvedValue();
-    vi.mocked(freezerService.deleteFreezerItemInSupabase).mockResolvedValue();
+    vi.mocked(freezerService.upsertFreezerItemInSupabase).mockResolvedValue(true);
+    vi.mocked(freezerService.deleteFreezerItemInSupabase).mockResolvedValue(true);
     vi.mocked(freezerService.sendFreezerItemToShoppingList).mockResolvedValue(true);
   });
 
@@ -104,7 +104,7 @@ describe("FreezerPage", () => {
 
     fireEvent.click(screen.getByTestId(`freezer-consume-btn-${itemId}`));
     await waitFor(() => {
-      expect(screen.getByTestId(`freezer-qty-${itemId}`)).toHaveTextContent("1 pote · 2 porções");
+      expect(screen.getByTestId(`freezer-qty-${itemId}`)).toHaveTextContent("1.5 pote · 3 porções");
     });
 
     fireEvent.click(screen.getByTestId(`freezer-to-list-btn-${itemId}`));
