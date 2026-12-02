@@ -113,6 +113,86 @@ describe("priceAlarmService", () => {
         })?.id,
       ).toBe("alarm-1");
     });
+
+    it("nao casa itens com sourceItemId distinto do mesmo sourceType nem marca/tamanho divergente", () => {
+      expect(
+        findMatchingAlarmForItem([baseAlarm], {
+          groupId: "group-1",
+          sourceType: "list",
+          sourceItemId: "item-2",
+          itemName: "Arroz Camil 5kg",
+        }),
+      ).toBeNull();
+
+      expect(
+        findMatchingAlarmForItem([baseAlarm], {
+          groupId: "group-1",
+          sourceType: "stock",
+          sourceItemId: "stock-2",
+          itemName: "Arroz Tio João 1kg",
+        }),
+      ).toBeNull();
+
+      expect(
+        findMatchingAlarmForItem([baseAlarm], {
+          groupId: "group-1",
+          sourceType: "stock",
+          sourceItemId: "stock-3",
+          itemName: "Arroz Camil 1kg",
+        }),
+      ).toBeNull();
+
+      const leiteAlarm: PriceAlarm = {
+        ...baseAlarm,
+        id: "alarm-leite",
+        itemName: "Leite Integral 1L",
+        baseProduct: "Leite Integral",
+      };
+      expect(
+        findMatchingAlarmForItem([leiteAlarm], {
+          groupId: "group-1",
+          sourceType: "stock",
+          sourceItemId: "stock-4",
+          itemName: "Leite Condensado 395g",
+        }),
+      ).toBeNull();
+    });
+
+    it("permite fallback por baseProduct apenas para alarme custom sem marca/tamanho e aceita unidades equivalentes", () => {
+      const genericCustomAlarm: PriceAlarm = {
+        ...baseAlarm,
+        id: "alarm-custom",
+        sourceType: "custom",
+        sourceItemId: null,
+        itemName: "Arroz",
+        baseProduct: "Arroz",
+      };
+
+      expect(
+        findMatchingAlarmForItem([genericCustomAlarm], {
+          groupId: "group-1",
+          sourceType: "stock",
+          sourceItemId: "stock-1",
+          itemName: "Arroz Camil 5kg",
+        })?.id,
+      ).toBe("alarm-custom");
+
+      const milkAlarm: PriceAlarm = {
+        ...baseAlarm,
+        id: "alarm-milk",
+        itemName: "Leite Piracanjuba 1L",
+        baseProduct: "Leite",
+      };
+
+      expect(
+        findMatchingAlarmForItem([milkAlarm], {
+          groupId: "group-1",
+          sourceType: "stock",
+          sourceItemId: "stock-5",
+          itemName: "Leite Piracanjuba 1000ml",
+        })?.id,
+      ).toBe("alarm-milk");
+    });
   });
 
   describe("shouldDispatchAlarmNotification", () => {
@@ -251,6 +331,42 @@ describe("priceAlarmService", () => {
       expect(best).not.toBeNull();
       expect(best?.price).toBe(21.8);
       expect(best?.source).toContain("Tenda");
+    });
+
+    it("ignora candidatos da lista e do historico com marca ou tamanho divergente", async () => {
+      vi.spyOn(priceHistoryService, "getPriceHistoryForBaseProduct").mockResolvedValueOnce([
+        {
+          loja: "nfce",
+          filial_id: 0,
+          filial_nome: "Atacadao",
+          produto_base: "Arroz",
+          produto_nome: "Arroz Tio João 1kg",
+          preco: 6.9,
+          data_cotacao: "2026-12-01",
+        },
+      ]);
+
+      const best = await findBestPriceForAlarm(baseAlarm, {
+        listItems: [
+          {
+            id: "item-other",
+            nome: "Arroz Tio João 1kg",
+            quantidade: "1 pct",
+            categoria: "Grãos",
+            comprado: false,
+            preco: 7.5,
+            preco_unitario: 7.5,
+            preco_total: 7.5,
+            quantidade_num: 1,
+            criado_por: null,
+            list_id: "list-1",
+            criado_em: "2026-12-01T08:00:00.000Z",
+          },
+        ],
+        stockItems: [],
+      });
+
+      expect(best).toBeNull();
     });
   });
 

@@ -13,6 +13,7 @@ import {
 } from "./priceHistoryService";
 import {
   quoteShoppingItemOnTenda,
+  type ProductSize,
   type TendaBranchInfo,
   type TendaItemQuote,
 } from "./tendaService";
@@ -192,6 +193,93 @@ export const formatPriceAlarmNotificationMessage = (params: {
   return params.source ? `${baseMessage} - ${params.source}` : baseMessage;
 };
 
+interface NormalizedProductSize {
+  kind: "mass" | "volume";
+  value: number;
+}
+
+const normalizeSize = (size: ProductSize | null | undefined): NormalizedProductSize | null => {
+  if (!size || !Number.isFinite(size.value) || size.value <= 0) {
+    return null;
+  }
+  if (size.unit === "kg") {
+    return { kind: "mass", value: size.value * 1000 };
+  }
+  if (size.unit === "g") {
+    return { kind: "mass", value: size.value };
+  }
+  if (size.unit === "l") {
+    return { kind: "volume", value: size.value * 1000 };
+  }
+  return { kind: "volume", value: size.value };
+};
+
+const areSizesEqual = (
+  a: NormalizedProductSize | null,
+  b: NormalizedProductSize | null,
+): boolean => {
+  if (!a || !b) return false;
+  return a.kind === b.kind && Math.abs(a.value - b.value) <= 0.01;
+};
+
+const isGenericCustomAlarm = (
+  alarm: Pick<PriceAlarm, "sourceType" | "itemName">,
+  alarmParts: ReturnType<typeof extractProductParts>,
+): boolean => {
+  return alarm.sourceType === "custom" && !alarmParts.brand && !alarmParts.size;
+};
+
+const areAlarmAndProductCompatible = (
+  candidateName: string,
+  alarm: Pick<PriceAlarm, "sourceType" | "itemName" | "baseProduct">,
+): boolean => {
+  const candNorm = normalizeAlarmName(candidateName);
+  const alarmNorm = normalizeAlarmName(alarm.itemName);
+  if (!candNorm || !alarmNorm) return false;
+  if (candNorm === alarmNorm) return true;
+
+  const candParts = extractProductParts(candidateName);
+  const alarmParts = extractProductParts(alarm.itemName);
+  const candBase = normalizeAlarmName(candParts.baseProduct);
+  const alarmBase = normalizeAlarmName(
+    alarm.baseProduct || alarmParts.baseProduct || alarm.itemName,
+  );
+
+  if (!candBase || !alarmBase || candBase !== alarmBase) {
+    return false;
+  }
+
+  // Fallback por baseProduct sem marca/tamanho e permitido apenas para alarmes genericos customizados
+  if (isGenericCustomAlarm(alarm, alarmParts)) {
+    return true;
+  }
+
+  const candBrand = candParts.brand ? normalizeAlarmName(candParts.brand) : null;
+  const alarmBrand = alarmParts.brand ? normalizeAlarmName(alarmParts.brand) : null;
+  if (candBrand !== alarmBrand) {
+    return false;
+  }
+
+  const candSize = normalizeSize(candParts.size);
+  const alarmSize = normalizeSize(alarmParts.size);
+  if (candSize === null && alarmSize === null) {
+    return true;
+  }
+  return areSizesEqual(candSize, alarmSize);
+};
+
+const hasConflictingSourceId = (
+  alarm: Pick<PriceAlarm, "sourceType" | "sourceItemId">,
+  params: { sourceType: "list" | "stock"; sourceItemId?: string | null },
+): boolean => {
+  return Boolean(
+    params.sourceItemId &&
+      alarm.sourceType === params.sourceType &&
+      alarm.sourceItemId &&
+      alarm.sourceItemId !== params.sourceItemId,
+  );
+};
+
 /**
  * Localiza um alarme correspondente a um item específico da lista ou do estoque.
  *
@@ -221,15 +309,20 @@ export const findMatchingAlarmForItem = (
   }
 
   const normalizedName = normalizeAlarmName(params.itemName);
-  const parts = extractProductParts(params.itemName);
-  const normalizedBase = normalizeAlarmName(parts.baseProduct || params.itemName);
+  if (!normalizedName) return null;
+
+  const exactNameMatch = scopedAlarms.find(
+    (alarm) =>
+      !hasConflictingSourceId(alarm, params) && normalizeAlarmName(alarm.itemName) === normalizedName,
+  );
+  if (exactNameMatch) return exactNameMatch;
 
   return (
-    scopedAlarms.find((alarm) => {
-      const alarmNorm = normalizeAlarmName(alarm.itemName);
-      const alarmBaseNorm = normalizeAlarmName(alarm.baseProduct || alarm.itemName);
-      return alarmNorm === normalizedName || (normalizedBase.length > 0 && alarmBaseNorm === normalizedBase);
-    }) ?? null
+    scopedAlarms.find(
+      (alarm) =>
+        !hasConflictingSourceId(alarm, params) &&
+        areAlarmAndProductCompatible(params.itemName, alarm),
+    ) ?? null
   );
 };
 
@@ -267,14 +360,7 @@ export const shouldDispatchAlarmNotification = (
 };
 
 const namesMatch = (candidateName: string, alarm: PriceAlarm): boolean => {
-  const candNorm = normalizeAlarmName(candidateName);
-  const alarmNorm = normalizeAlarmName(alarm.itemName);
-  if (!candNorm || !alarmNorm) return false;
-  if (candNorm === alarmNorm) return true;
-
-  const candBase = normalizeAlarmName(extractProductParts(candidateName).baseProduct);
-  const alarmBase = normalizeAlarmName(alarm.baseProduct || alarm.itemName);
-  return Boolean(candBase && alarmBase && candBase === alarmBase);
+  return areAlarmAndProductCompatible(candidateName, alarm);
 };
 
 /**
@@ -325,6 +411,10 @@ export const findBestPriceForAlarm = async (
       for (const rec of historyRecords) {
         const recPrice = Number(rec.preco);
         if (!Number.isFinite(recPrice) || recPrice <= 0) continue;
+        const candidateName = rec.produto_nome || rec.produto_base;
+        if (candidateName && !namesMatch(candidateName, alarm)) {
+          continue;
+        }
         const label =
           rec.loja === "tenda"
             ? `Histórico Tenda (${rec.filial_nome || "Mercado"})`

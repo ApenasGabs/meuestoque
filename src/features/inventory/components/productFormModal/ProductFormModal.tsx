@@ -15,6 +15,7 @@ import {
 } from "../../../../services/priceAlarmService";
 import { useGroupStore } from "../../../../stores/groupStore";
 import { usePriceAlarmStore } from "../../../../stores/priceAlarmStore";
+import { useStockStore } from "../../../../stores/stockStore";
 import type { Unit } from "../../../../types/inventory.types";
 import { toUnit, UNITS } from "../../../../types/inventory.types";
 
@@ -103,9 +104,11 @@ export const ProductFormModal = ({
   const [customUnit, setCustomUnit] = useState<string>("");
 
   const groupId = useGroupStore((state) => state.groupId);
+  const stockItems = useStockStore((state) => state.items);
   const priceAlarms = usePriceAlarmStore((state) => state.alarms);
   const upsertAlarm = usePriceAlarmStore((state) => state.upsertAlarm);
   const deleteAlarm = usePriceAlarmStore((state) => state.deleteAlarm);
+  const checkAlarms = usePriceAlarmStore((state) => state.checkAlarms);
 
   const existingPriceAlarm = product
     ? findMatchingAlarmForItem(priceAlarms, {
@@ -119,6 +122,7 @@ export const ProductFormModal = ({
   const [alarmTargetDraft, setAlarmTargetDraft] = useState<string>(
     existingPriceAlarm ? existingPriceAlarm.targetPrice.toFixed(2).replace(".", ",") : "",
   );
+  const [alarmError, setAlarmError] = useState<string | null>(null);
 
   // Auto-consumption state
   const [autoConsumeEnabled, setAutoConsumeEnabled] = useState<boolean>(
@@ -171,9 +175,15 @@ export const ProductFormModal = ({
       consumeValue: autoConsumeEnabled ? Math.max(0, Number(consumeValue) || 0) : 0,
     };
 
+    const trimmedAlarmDraft = alarmTargetDraft.trim();
+    const parsedTarget = Number.parseFloat(trimmedAlarmDraft.replace(",", "."));
+    if (trimmedAlarmDraft !== "" && (!Number.isFinite(parsedTarget) || parsedTarget <= 0)) {
+      setAlarmError("Informe um limite de preço válido maior que zero ou deixe em branco.");
+      return;
+    }
+
     if (groupId) {
-      const parsedTarget = Number.parseFloat(alarmTargetDraft.replace(",", "."));
-      if (Number.isFinite(parsedTarget) && parsedTarget > 0) {
+      if (trimmedAlarmDraft !== "") {
         void upsertAlarm({
           id: existingPriceAlarm?.id,
           groupId,
@@ -182,8 +192,13 @@ export const ProductFormModal = ({
           itemName: trimmedName,
           targetPrice: parsedTarget,
           active: true,
-        });
-      } else if (existingPriceAlarm && alarmTargetDraft.trim() === "") {
+        }).then(() =>
+          checkAlarms({
+            groupId,
+            stockItems,
+          }),
+        );
+      } else if (existingPriceAlarm) {
         void deleteAlarm(existingPriceAlarm.id);
       }
     }
@@ -482,7 +497,10 @@ export const ProductFormModal = ({
               <Input
                 id="product-price-alarm-target"
                 value={alarmTargetDraft}
-                onChange={(event) => setAlarmTargetDraft(event.target.value)}
+                onChange={(event) => {
+                  setAlarmTargetDraft(event.target.value);
+                  if (alarmError) setAlarmError(null);
+                }}
                 placeholder="Ex: 19,90 (opcional)"
                 inputMode="decimal"
                 data-testid="product-price-alarm-target"
@@ -495,6 +513,7 @@ export const ProductFormModal = ({
                   className="text-error shrink-0"
                   onClick={() => {
                     setAlarmTargetDraft("");
+                    setAlarmError(null);
                     void deleteAlarm(existingPriceAlarm.id);
                   }}
                   data-testid="product-price-alarm-remove"
@@ -503,6 +522,11 @@ export const ProductFormModal = ({
                 </Button>
               )}
             </div>
+            {alarmError && (
+              <p className="text-xs text-error mt-1" data-testid="product-price-alarm-error">
+                {alarmError}
+              </p>
+            )}
             <p className="text-xs text-base-content/60 mt-1">
               {existingPriceAlarm
                 ? `Alarme ativo para preços abaixo de ${formatCurrencyBrl(existingPriceAlarm.targetPrice)}.`

@@ -112,5 +112,10 @@ describe("ProductCard - layout da linha de quantidade/percentual", () => {
     const alarmBtn = screen.getByTestId(`product-alarm-button-${product.id}`);
     alarmBtn.click();
     expect(onConfigureAlarm).toHaveBeenCalledWith(product);
+
+    const footer = screen.getByTestId(`product-card-footer-${product.id}`);
+    const actions = screen.getByTestId(`product-card-actions-${product.id}`);
+    expect(footer.className).toContain("flex-wrap");
+    expect(actions.className).toContain("flex-wrap");
   });
 });

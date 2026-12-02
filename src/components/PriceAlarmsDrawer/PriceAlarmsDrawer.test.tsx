@@ -104,6 +104,9 @@ describe("PriceAlarmsDrawer", () => {
     expect(within(notificationCard).getByText("Arroz Camil 5kg")).toBeInTheDocument();
     expect(within(notificationCard).getByText("R$ 21,50")).toBeInTheDocument();
     expect(within(notificationCard).getByText("R$ 25,00")).toBeInTheDocument();
+    const markReadBtn = screen.getByTestId(`mark-notification-read-${notification.id}`);
+    expect(markReadBtn.parentElement?.className).toContain("flex");
+    expect(markReadBtn.parentElement?.className).toContain("flex-row");
 
     // Edita o limite do alarme
     fireEvent.click(screen.getByTestId(`price-alarm-edit-${alarm.id}`));
@@ -125,7 +128,7 @@ describe("PriceAlarmsDrawer", () => {
     });
   });
 
-  it("preenche o formulario automaticamente quando aberto com draftContext", async () => {
+  it("preenche o formulario automaticamente quando aberto com draftContext e limpa rascunho ao fechar", async () => {
     usePriceAlarmStore.getState().openDrawer({
       sourceType: "stock",
       sourceItemId: "stock-1",
@@ -140,6 +143,17 @@ describe("PriceAlarmsDrawer", () => {
       const targetInput = screen.getByTestId("price-alarm-target-input") as HTMLInputElement;
       expect(nameInput.value).toBe("Café Pilão 500g");
       expect(targetInput.value).toBe("16,50");
+    });
+
+    // Fecha o drawer via ESC (simulando overlay/ESC) e reabre pela Navbar sem draftContext
+    fireEvent.keyDown(window, { key: "Escape" });
+    usePriceAlarmStore.getState().openDrawer();
+
+    await waitFor(() => {
+      const nameInput = screen.getByTestId("price-alarm-name-input") as HTMLInputElement;
+      const targetInput = screen.getByTestId("price-alarm-target-input") as HTMLInputElement;
+      expect(nameInput.value).toBe("");
+      expect(targetInput.value).toBe("");
     });
   });
 });

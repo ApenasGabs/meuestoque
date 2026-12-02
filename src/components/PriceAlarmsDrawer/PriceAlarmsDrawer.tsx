@@ -20,10 +20,12 @@ import { Input } from "../Input/Input";
 import { Label } from "../Label/Label";
 import { loadListItems, type ItemRecord } from "../../lib/webData";
 import {
+  findMatchingAlarmForItem,
   formatCurrencyBrl,
   getEffectiveListItemUnitPrice,
   getNativeNotificationPermission,
   isPriceBelowTarget,
+  normalizeAlarmName,
   requestNativeNotificationPermission,
   type PriceAlarm,
   type PriceAlarmSourceType,
@@ -82,18 +84,42 @@ export const PriceAlarmsDrawer = (): ReactElement => {
     NotificationPermission | "unsupported"
   >(getNativeNotificationPermission);
 
+  const clearLocalFormFields = (): void => {
+    setEditingAlarmId(null);
+    setSourceType("custom");
+    setSourceItemId(null);
+    setItemName("");
+    setTargetPriceDraft("");
+    setSelectedQuickOption("");
+    setFormError(null);
+  };
+
+  const [prevDrawerOpen, setPrevDrawerOpen] = useState<boolean>(drawerOpen);
+  if (drawerOpen !== prevDrawerOpen) {
+    setPrevDrawerOpen(drawerOpen);
+    if (!drawerOpen) {
+      clearLocalFormFields();
+      setFormFeedback(null);
+    }
+  }
+
   const [prevDraftContext, setPrevDraftContext] = useState<DraftAlarmContext | null>(null);
   if (draftContext !== prevDraftContext) {
     setPrevDraftContext(draftContext);
     if (draftContext) {
-      const existing = alarms.find(
-        (alarm) =>
-          alarm.groupId === groupId &&
-          ((draftContext.sourceItemId &&
-            alarm.sourceType === draftContext.sourceType &&
-            alarm.sourceItemId === draftContext.sourceItemId) ||
-            alarm.itemName.toLowerCase() === draftContext.itemName.trim().toLowerCase()),
-      );
+      const existing =
+        draftContext.sourceType !== "custom"
+          ? findMatchingAlarmForItem(alarms, {
+              groupId,
+              sourceType: draftContext.sourceType,
+              sourceItemId: draftContext.sourceItemId,
+              itemName: draftContext.itemName,
+            })
+          : (alarms.find(
+              (alarm) =>
+                alarm.groupId === groupId &&
+                normalizeAlarmName(alarm.itemName) === normalizeAlarmName(draftContext.itemName),
+            ) ?? null);
 
       setEditingAlarmId(existing?.id ?? null);
       setSourceType(draftContext.sourceType);
@@ -111,6 +137,8 @@ export const PriceAlarmsDrawer = (): ReactElement => {
       );
       setFormError(null);
       setFormFeedback(null);
+    } else {
+      clearLocalFormFields();
     }
   }
 
@@ -156,14 +184,14 @@ export const PriceAlarmsDrawer = (): ReactElement => {
   );
 
   const resetForm = (): void => {
-    setEditingAlarmId(null);
-    setSourceType("custom");
-    setSourceItemId(null);
-    setItemName("");
-    setTargetPriceDraft("");
-    setSelectedQuickOption("");
-    setFormError(null);
+    clearLocalFormFields();
     clearDraftContext();
+  };
+
+  const handleCloseDrawer = (): void => {
+    resetForm();
+    setFormFeedback(null);
+    closeDrawer();
   };
 
   const handleSelectQuickItem = (value: string): void => {
@@ -293,7 +321,7 @@ export const PriceAlarmsDrawer = (): ReactElement => {
   return (
     <Drawer
       open={drawerOpen}
-      onClose={closeDrawer}
+      onClose={handleCloseDrawer}
       title="Central de Alarmes de Preço"
       subtitle="Avise quando um item da lista ou estoque cair abaixo do limite"
       width="w-full max-w-md sm:max-w-lg"
@@ -429,7 +457,7 @@ export const PriceAlarmsDrawer = (): ReactElement => {
                   }`}
                   testId={`price-alarm-notification-${notification.id}`}
                 >
-                  <CardBody className="p-2.5 flex-row items-start justify-between gap-2">
+                  <CardBody className="p-2.5 flex flex-row items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-semibold text-sm truncate">

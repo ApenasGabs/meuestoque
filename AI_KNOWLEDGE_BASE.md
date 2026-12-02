@@ -82,7 +82,8 @@ graph TD
 | `src/stores/__tests__/priceAlarmStore.test.ts` | Testes unitários da store Zustand de alarmes e notificações |
 | `src/hooks/__tests__/usePriceAlarmMonitor.test.ts` | Testes unitários da verificação periódica via fake timers |
 | `src/components/PriceAlarmsDrawer/PriceAlarmsDrawer.test.tsx` | Testes de UI da Central de Alarmes (criação, edição, disparo, exclusão e draftContext) |
-| `src/features/inventory/components/productCard/ProductCard.test.tsx` | Teste do botão e badge de alarme no card de estoque |
+| `src/features/inventory/components/productCard/ProductCard.test.tsx` | Teste do botão, badge de alarme e quebra de linha responsiva no card de estoque |
+| `src/features/inventory/components/productFormModal/ProductFormModal.test.tsx` | Testes de validação de limite e disparo imediato de checagem ao salvar alarme no modal de produto |
 | `src/features/inventory/components/shoppingListItem/ShoppingListItem.test.tsx` | Teste do botão e badge de alarme no item da lista de compras |
 
 #### Lógica de Decisão
@@ -92,18 +93,19 @@ REGRA 2: A verificação agrega o menor preço unitário válido entre: (a) list
 REGRA 3: Anti-spam de notificação: um alarme já notificado só gera novo alerta se o preço cair abaixo do último preço notificado (detectedPrice < lastNotifiedPrice) ou após 24h, ou se o usuário alterar o targetPrice.
 REGRA 4: Toda notificação (in-app feed, Toast e Notification API nativa) exibe obrigatoriamente nome do item, preço atual e limite configurado.
 REGRA 5: Persistência híbrida em Zustand (localStorage) + Supabase (price_alarms com RLS por grupo), garantindo operação imediata mesmo antes de eventual aplicação de migration no banco.
+REGRA 6: Matching seguro entre alarmes e itens/histórico bloqueia colisão de sourceItemId distinto no mesmo sourceType e exige compatibilidade de marca e tamanho normalizado (kg/g e l/ml), restringindo o fallback por baseProduct apenas a alarmes custom genéricos sem marca nem tamanho.
 ```
 
 #### Comportamento
 - Usuário configura limite de preço individual diretamente em qualquer item da lista (ícone de sino), no card/modal de edição do estoque ou pela Central de Alarmes na Navbar.
-- O monitor periódico (`usePriceAlarmMonitor`) verifica preços automaticamente na abertura e a cada 5 minutos, além de checar imediatamente após atualizações de preço na lista.
+- O monitor periódico (`usePriceAlarmMonitor`) verifica preços automaticamente na abertura e a cada 5 minutos, além de checar imediatamente após atualizações de preço na lista ou edição no modal de produto.
 - Quando o preço cai abaixo do limite, exibe Toast in-app, incrementa badge na Navbar e nos botões "Alarmes", registra na lista de notificações da Central e dispara `Notification` nativa do navegador se a permissão estiver concedida.
-- A Central de Alarmes permite filtrar/selecionar itens da lista ou estoque, criar alarmes customizados, editar limites, pausar/reativar, verificar manualmente e excluir alarmes.
+- A Central de Alarmes permite filtrar/selecionar itens da lista ou estoque, criar alarmes customizados, editar limites, pausar/reativar, verificar manualmente e excluir alarmes, limpando o rascunho local ao fechar.
 
 #### Checklist de Aceite
 - [x] Lint passando (0 erros ESLint)
 - [x] Typecheck passando (0 erros TypeScript)
-- [x] Testes unitários passando (35 suites, 310 testes verdes)
+- [x] Testes unitários passando (37 suites, 319 testes verdes)
 - [x] Build de produção concluído sem erros
 
 ### 📝 (30/11/2026) Fix/CI: Resiliência do Workflow Release & Deploy e Polyfill de Web Storage para Node 24+ no Vitest (APE-784)
