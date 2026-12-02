@@ -5,9 +5,14 @@ import { Button } from "../../../../components/Button/Button";
 import { Card, CardBody } from "../../../../components/Card/Card";
 import { Drawer } from "../../../../components/Drawer/Drawer";
 import type { InventoryProduct } from "../../types";
-import { EditOutlined, ShoppingCartOutlined, DeleteOutlined } from "@ant-design/icons";
+import { BellFilled, BellOutlined, EditOutlined, ShoppingCartOutlined, DeleteOutlined } from "@ant-design/icons";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import { Checkbox } from "../../../../components/Checkbox/Checkbox";
+import {
+  formatCurrencyBrl,
+  isPriceBelowTarget,
+  type PriceAlarm,
+} from "../../../../services/priceAlarmService";
 
 interface ProductCardProps {
   product: InventoryProduct;
@@ -18,6 +23,8 @@ interface ProductCardProps {
   onOpenCustomConsume?: (product: InventoryProduct) => void;
   onCardClick?: (product: InventoryProduct) => void;
   onViewHistory?: (product: InventoryProduct) => void;
+  priceAlarm?: PriceAlarm | null;
+  onConfigureAlarm?: (product: InventoryProduct) => void;
 }
 
 /**
@@ -48,6 +55,8 @@ export const ProductCard = ({
   onOpenCustomConsume = () => undefined,
   onCardClick,
   onViewHistory,
+  priceAlarm = null,
+  onConfigureAlarm,
 }: ProductCardProps): ReactElement => {
   const longPressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggeredRef = useRef<boolean>(false);
@@ -178,8 +187,8 @@ export const ProductCard = ({
       >
         <div className="flex flex-col gap-1.5">
           {/* Row 1: Name and Status Badges */}
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-start gap-1.5 min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 min-w-0">
+            <div className="flex items-start gap-1.5 min-w-[140px] flex-1">
               {isBulkMode && (
                 <Checkbox
                   checked={selected}
@@ -191,7 +200,7 @@ export const ProductCard = ({
                 {product.name}
               </p>
             </div>
-            <div className="flex flex-wrap gap-1 justify-end shrink-0">
+            <div className="flex flex-wrap gap-1 justify-end max-w-full">
               {isPendingValidity && (
                 <Badge variant="error" size="sm">
                   Validade?
@@ -212,6 +221,19 @@ export const ProductCard = ({
                   {expiryInfo.label}
                 </Badge>
               )}
+              {priceAlarm && (
+                <Badge
+                  variant={
+                    priceAlarm.active &&
+                    isPriceBelowTarget(priceAlarm.lastCheckedPrice, priceAlarm.targetPrice)
+                      ? "success"
+                      : "info"
+                  }
+                  size="sm"
+                >
+                  {`Alarme < ${formatCurrencyBrl(priceAlarm.targetPrice)}`}
+                </Badge>
+              )}
             </div>
           </div>
 
@@ -226,7 +248,10 @@ export const ProductCard = ({
           )}
 
           {/* Row 3: Quantity, Percentage (Centered), and Actions */}
-          <div className="flex items-center justify-between gap-2 -mt-1 relative">
+          <div
+            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 -mt-1 relative"
+            data-testid={`product-card-footer-${product.id}`}
+          >
             <div className="flex items-center gap-2">
               {/* Quantity Indicator / Unit — shows pack count if pack_size is set */}
               {product.packSize && product.packSize > 0 ? (
@@ -288,8 +313,11 @@ export const ProductCard = ({
               </Button>
             </div>
 
-            {/* Icons Actions: 🛒 📊 ✏️ 🗑️ */}
-            <div className="flex items-center gap-0.5">
+            {/* Icons Actions */}
+            <div
+              className="flex flex-wrap items-center justify-end gap-0.5 ml-auto sm:ml-0"
+              data-testid={`product-card-actions-${product.id}`}
+            >
               <Button
                 variant="ghost"
                 size="sm"
@@ -303,6 +331,32 @@ export const ProductCard = ({
               >
                 <ShoppingCartOutlined className="text-base" />
               </Button>
+              {onConfigureAlarm && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onConfigureAlarm(product);
+                  }}
+                  aria-label={`Configurar alarme de preço de ${product.name}`}
+                  className={`h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 ${
+                    priceAlarm?.active
+                      ? isPriceBelowTarget(priceAlarm.lastCheckedPrice, priceAlarm.targetPrice)
+                        ? "text-success"
+                        : "text-warning"
+                      : "opacity-70 hover:opacity-100"
+                  }`}
+                  title="Alarme de preço"
+                  data-testid={`product-alarm-button-${product.id}`}
+                >
+                  {priceAlarm?.active ? (
+                    <BellFilled className="text-base" />
+                  ) : (
+                    <BellOutlined className="text-base" />
+                  )}
+                </Button>
+              )}
               {onViewHistory && (
                 <Button
                   variant="ghost"

@@ -9,6 +9,13 @@ import { Label } from "../../../../components/Label/Label";
 import { Select } from "../../../../components/Select/Select";
 import type { InventoryCategory, InventoryProduct } from "../../types";
 import { PriceHistorySection } from "../priceHistory/PriceHistorySection";
+import {
+  findMatchingAlarmForItem,
+  formatCurrencyBrl,
+} from "../../../../services/priceAlarmService";
+import { useGroupStore } from "../../../../stores/groupStore";
+import { usePriceAlarmStore } from "../../../../stores/priceAlarmStore";
+import { useStockStore } from "../../../../stores/stockStore";
 import type { Unit } from "../../../../types/inventory.types";
 import { toUnit, UNITS } from "../../../../types/inventory.types";
 
@@ -96,6 +103,27 @@ export const ProductFormModal = ({
   const [newCategoryName, setNewCategoryName] = useState<string>("");
   const [customUnit, setCustomUnit] = useState<string>("");
 
+  const groupId = useGroupStore((state) => state.groupId);
+  const stockItems = useStockStore((state) => state.items);
+  const priceAlarms = usePriceAlarmStore((state) => state.alarms);
+  const upsertAlarm = usePriceAlarmStore((state) => state.upsertAlarm);
+  const deleteAlarm = usePriceAlarmStore((state) => state.deleteAlarm);
+  const checkAlarms = usePriceAlarmStore((state) => state.checkAlarms);
+
+  const existingPriceAlarm = product
+    ? findMatchingAlarmForItem(priceAlarms, {
+        groupId,
+        sourceType: "stock",
+        sourceItemId: product.id,
+        itemName: product.name,
+      })
+    : null;
+
+  const [alarmTargetDraft, setAlarmTargetDraft] = useState<string>(
+    existingPriceAlarm ? existingPriceAlarm.targetPrice.toFixed(2).replace(".", ",") : "",
+  );
+  const [alarmError, setAlarmError] = useState<string | null>(null);
+
   // Auto-consumption state
   const [autoConsumeEnabled, setAutoConsumeEnabled] = useState<boolean>(
     (product?.consumeValue ?? 0) > 0,
@@ -146,6 +174,34 @@ export const ProductFormModal = ({
       consumeFrequency,
       consumeValue: autoConsumeEnabled ? Math.max(0, Number(consumeValue) || 0) : 0,
     };
+
+    const trimmedAlarmDraft = alarmTargetDraft.trim();
+    const parsedTarget = Number.parseFloat(trimmedAlarmDraft.replace(",", "."));
+    if (trimmedAlarmDraft !== "" && (!Number.isFinite(parsedTarget) || parsedTarget <= 0)) {
+      setAlarmError("Informe um limite de preço válido maior que zero ou deixe em branco.");
+      return;
+    }
+
+    if (groupId) {
+      if (trimmedAlarmDraft !== "") {
+        void upsertAlarm({
+          id: existingPriceAlarm?.id,
+          groupId,
+          sourceType: "stock",
+          sourceItemId: product?.id ?? null,
+          itemName: trimmedName,
+          targetPrice: parsedTarget,
+          active: true,
+        }).then(() =>
+          checkAlarms({
+            groupId,
+            stockItems,
+          }),
+        );
+      } else if (existingPriceAlarm) {
+        void deleteAlarm(existingPriceAlarm.id);
+      }
+    }
 
     onSave(payload, product?.id);
     onClose();
@@ -433,6 +489,51 @@ export const ProductFormModal = ({
             />
           )}
         </div>
+
+        <Fieldset legend="Alarme de Preço">
+          <div>
+            <Label htmlFor="product-price-alarm-target">Avise-me abaixo de (R$)</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="product-price-alarm-target"
+                value={alarmTargetDraft}
+                onChange={(event) => {
+                  setAlarmTargetDraft(event.target.value);
+                  if (alarmError) setAlarmError(null);
+                }}
+                placeholder="Ex: 19,90 (opcional)"
+                inputMode="decimal"
+                data-testid="product-price-alarm-target"
+              />
+              {existingPriceAlarm && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-error shrink-0"
+                  onClick={() => {
+                    setAlarmTargetDraft("");
+                    setAlarmError(null);
+                    void deleteAlarm(existingPriceAlarm.id);
+                  }}
+                  data-testid="product-price-alarm-remove"
+                >
+                  Remover
+                </Button>
+              )}
+            </div>
+            {alarmError && (
+              <p className="text-xs text-error mt-1" data-testid="product-price-alarm-error">
+                {alarmError}
+              </p>
+            )}
+            <p className="text-xs text-base-content/60 mt-1">
+              {existingPriceAlarm
+                ? `Alarme ativo para preços abaixo de ${formatCurrencyBrl(existingPriceAlarm.targetPrice)}.`
+                : "Defina um valor limite para receber alertas quando o preço cair."}
+            </p>
+          </div>
+        </Fieldset>
 
         <div className="flex gap-2 pt-2">
           <Button type="button" variant="ghost" className="flex-1" onClick={onClose}>

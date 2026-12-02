@@ -1,6 +1,6 @@
-import type { ReactElement, ReactNode } from "react";
+import type { HTMLAttributes, ReactElement, ReactNode } from "react";
 
-interface BadgeProps {
+interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   children: ReactNode;
   variant?:
     | "default"
@@ -30,6 +30,7 @@ export const Badge = ({
   variant = "default",
   size = "md",
   className = "",
+  ...props
 }: BadgeProps): ReactElement => {
   const variantClasses: Record<string, string> = {
     default: "badge",
@@ -52,7 +53,7 @@ export const Badge = ({
   const sizeClass = sizeClasses[size] || sizeClasses.md;
 
   return (
-    <span className={`badge ${variantClass} ${sizeClass} ${className}`.trim()}>
+    <span className={`badge ${variantClass} ${sizeClass} ${className}`.trim()} {...props}>
       {children}
     </span>
   );

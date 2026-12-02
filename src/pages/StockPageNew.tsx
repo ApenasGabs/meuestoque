@@ -6,6 +6,7 @@ import { StockView } from "../features/inventory/components/stockView/StockView"
 import { useInventoryFeatureWeb } from "../features/inventory/useInventoryFeatureWeb";
 import type { InventoryProduct } from "../features/inventory/types";
 import { useGroupStore } from "../stores/groupStore";
+import { usePriceAlarmStore } from "../stores/priceAlarmStore";
 import { useStockStore } from "../stores/stockStore";
 import { Toast } from "../components/Toast/Toast";
 import { bulkUpdateStockValidity } from "../lib/webData";
@@ -22,6 +23,9 @@ export const StockPageNew = (): ReactElement => {
   const navigate = useNavigate();
   const groupId = useGroupStore((state) => state.groupId);
   const fetchItems = useStockStore((state) => state.fetchItems);
+  const priceAlarms = usePriceAlarmStore((state) => state.alarms);
+  const priceAlarmNotifications = usePriceAlarmStore((state) => state.notifications);
+  const openPriceAlarmsDrawer = usePriceAlarmStore((state) => state.openDrawer);
   const [search, setSearch] = useState<string>("");
   const [filters, setFilters] = useState<Array<"low" | "out">>([]);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "warning" } | null>(null);
@@ -149,6 +153,11 @@ export const StockPageNew = (): ReactElement => {
     );
   }
 
+  const groupAlarms = priceAlarms.filter((alarm) => alarm.groupId === groupId);
+  const unreadAlarmCount = priceAlarmNotifications.filter(
+    (notification) => notification.groupId === groupId && !notification.read,
+  ).length;
+
   return (
     <div className="min-h-screen bg-base-200 flex flex-col">
       <div className={`flex-1 overflow-y-auto ${canUseCamera ? "pb-40" : "pb-28"}`}>
@@ -170,6 +179,16 @@ export const StockPageNew = (): ReactElement => {
           onConsumeProduct={(product, portions) => void handleConsumeProduct(product, portions)}
           onAddToShoppingList={handleAddToShoppingList}
           onAddCategory={handleAddCategory}
+          priceAlarms={groupAlarms}
+          triggeredAlarmsCount={unreadAlarmCount}
+          onOpenPriceAlarms={() => openPriceAlarmsDrawer()}
+          onConfigureAlarm={(product) =>
+            openPriceAlarmsDrawer({
+              sourceType: "stock",
+              sourceItemId: product.id,
+              itemName: product.name,
+            })
+          }
           onBulkRemove={async (itemIds: string[]) => {
             try {
               await removeProductsBulk(itemIds);

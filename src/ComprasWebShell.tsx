@@ -3,8 +3,11 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Button } from "./components/Button/Button";
 import { Footer } from "./components/Footer/Footer";
 import { Navbar } from "./components/Navbar/Navbar";
+import { PriceAlarmsDrawer } from "./components/PriceAlarmsDrawer/PriceAlarmsDrawer";
 import { PublicOnly, RequireAuth, RequireGroup } from "./components/RouteGuards";
+import { Toast } from "./components/Toast/Toast";
 import { useAppTitleSync } from "./hooks/useAppTitleSync";
+import { usePriceAlarmMonitor } from "./hooks/usePriceAlarmMonitor";
 import { GroupPage } from "./pages/GroupPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ListPageNew } from "./pages/ListPageNew";
@@ -16,10 +19,11 @@ import { StockPageNew } from "./pages/StockPageNew";
 import { useAuthStore } from "./stores/authStore";
 import { useGroupStore } from "./stores/groupStore";
 import { supabase } from "./lib/supabase";
+import { usePriceAlarmStore } from "./stores/priceAlarmStore";
 import { useSessionStore } from "./stores/sessionStore";
 import { useStockStore } from "./stores/stockStore";
 import { ProfilePage } from "./pages/ProfilePage";
-import { SettingOutlined } from "@ant-design/icons";
+import { BellOutlined, SettingOutlined } from "@ant-design/icons";
 import type { ReactElement } from "react";
 
 const OAuthAuthorizePage = lazy(() =>
@@ -51,8 +55,17 @@ export const ComprasWebShell = () => {
   const stockWarningCount = lowStockCount + outOfStockCount;
 
   const listId = useGroupStore((state) => state.listId);
+  const groupId = useGroupStore((state) => state.groupId);
   const [inListCount, setInListCount] = useState(0);
   const listBadgeCount = listId ? inListCount : 0;
+
+  const openPriceAlarmsDrawer = usePriceAlarmStore((state) => state.openDrawer);
+  const priceAlarmNotifications = usePriceAlarmStore((state) => state.notifications);
+  const activeAlarmToastMessage = usePriceAlarmStore((state) => state.activeToastMessage);
+  const dismissAlarmToast = usePriceAlarmStore((state) => state.dismissToast);
+  const unreadAlarmCount = groupId
+    ? priceAlarmNotifications.filter((n) => n.groupId === groupId && !n.read).length
+    : 0;
 
   useEffect(() => {
     if (!listId) {
@@ -101,9 +114,51 @@ export const ComprasWebShell = () => {
   const showPrivateActions = ready && Boolean(userId);
   const activePath = location.pathname;
 
+  usePriceAlarmMonitor({
+    enabled: showPrivateActions && Boolean(groupId),
+    groupId,
+    listId,
+    stockItems,
+  });
+
   return (
     <div className="min-h-screen bg-base-200 flex flex-col pb-20">
-      <Navbar title={appTitle} />
+      <Navbar title={appTitle}>
+        {showPrivateActions && groupId && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => openPriceAlarmsDrawer()}
+            data-testid="navbar-price-alarms-button"
+            aria-label="Central de Alarmes de Preço"
+            className="gap-1.5"
+          >
+            <BellOutlined className="text-lg" />
+            <span className="hidden sm:inline text-xs">Alarmes</span>
+            {unreadAlarmCount > 0 && (
+              <span
+                className="badge badge-sm badge-success"
+                data-testid="navbar-price-alarms-badge"
+              >
+                {unreadAlarmCount}
+              </span>
+            )}
+          </Button>
+        )}
+      </Navbar>
+
+      <Toast
+        visible={Boolean(activeAlarmToastMessage)}
+        type="info"
+        autoDismissMs={6000}
+        onDismiss={dismissAlarmToast}
+        testId="price-alarm-toast"
+      >
+        {activeAlarmToastMessage}
+      </Toast>
+
+      <PriceAlarmsDrawer />
 
       <main className="flex-1">
         <Routes>

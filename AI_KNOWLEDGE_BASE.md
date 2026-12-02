@@ -43,6 +43,71 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 🔔 (02/12/2026) Feat: Alarme de Preço para Itens da Lista e Estoque (Issue #69)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Navbar / Lista de Compras / Estoque"] -->|"Abre ou pré-preenche"| B["PriceAlarmsDrawer (Central de Alarmes)"]
+    B -->|"CRUD + Persistência"| C["usePriceAlarmStore (Zustand + localStorage)"]
+    C <-->|"Sync resiliente com RLS"| D["Supabase: public.price_alarms"]
+    E["usePriceAlarmMonitor (5 min + mudanças de preço)"] -->|"Aciona verificação"| C
+    C -->|"findBestPriceForAlarm"| F["Fontes de Preço"]
+    F --> F1["Lista de Compras (items)"]
+    F --> F2["Histórico NFC-e & Cotações (store_price_history)"]
+    F --> F3["Últimas Compras (stock_lots)"]
+    F --> F4["Mercado ao Vivo (Tenda Atacado)"]
+    C -->|"Preço < Limite"| G["Toast In-App + Badge Navbar + Notification Nativa"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261202_01_create_price_alarms.sql` | Migration criando tabela `public.price_alarms` com índices, trigger `updated_at` e RLS via `is_group_member(group_id)` |
+| `src/services/priceAlarmService.ts` | Serviço de alarmes: matching por item/produto base, cálculo de preço unitário efetivo, consolidação de menor preço entre lista/histórico/lotes/Tenda, deduplicação de disparo (24h), formatação de notificações e Notification API nativa + CRUD Supabase com fallback |
+| `src/stores/priceAlarmStore.ts` | Store Zustand persistida (`price-alarm-store-web`) com gestão de alarmes, histórico de notificações disparadas, estado da Central e verificação em lote |
+| `src/hooks/usePriceAlarmMonitor.ts` | Hook de monitoramento periódico (intervalo padrão 5 min) montado globalmente no shell autenticado |
+| `src/components/PriceAlarmsDrawer/PriceAlarmsDrawer.tsx` | Central de Alarmes de Preço (Drawer) para listar, adicionar, editar, pausar, excluir, verificar agora e ativar notificações nativas |
+| `src/components/Badge/Badge.tsx` | Suporte a atributos nativos (`HTMLAttributes<HTMLSpanElement>`) incluindo `data-testid` |
+| `src/ComprasWebShell.tsx` | Botão global de Alarmes com badge na `Navbar`, `Toast` de disparo, `PriceAlarmsDrawer` e `usePriceAlarmMonitor` |
+| `src/features/inventory/components/shoppingListItem/ShoppingListItem.tsx` | Botão de alarme por item da lista e badge visual de limite/disparo |
+| `src/features/inventory/components/shoppingListView/ShoppingListView.tsx` | Botão de acesso rápido à Central de Alarmes e repasse de alarmes aos itens |
+| `src/pages/ListPageNew.tsx` | Integração dos alarmes na lista de compras e disparo imediato de verificação ao atualizar preços ou aplicar NFC-e |
+| `src/features/inventory/components/productCard/ProductCard.tsx` | Botão de alarme por item do estoque e badge visual de limite/disparo |
+| `src/features/inventory/components/categorySection/CategorySection.tsx` | Repasse de `priceAlarms` e `onConfigureAlarm` aos cards de produto |
+| `src/features/inventory/components/stockView/StockView.tsx` | Botão de acesso rápido à Central de Alarmes no cabeçalho do estoque |
+| `src/features/inventory/components/productFormModal/ProductFormModal.tsx` | Fieldset "Alarme de Preço" integrado na edição/criação de produto em estoque |
+| `src/pages/StockPageNew.tsx` | Conexão da página de estoque com `usePriceAlarmStore` |
+| `src/services/priceAlarmService.test.ts` | Testes unitários de regra de disparo, matching, agregação de fontes e Notification API |
+| `src/stores/__tests__/priceAlarmStore.test.ts` | Testes unitários da store Zustand de alarmes e notificações |
+| `src/hooks/__tests__/usePriceAlarmMonitor.test.ts` | Testes unitários da verificação periódica via fake timers |
+| `src/components/PriceAlarmsDrawer/PriceAlarmsDrawer.test.tsx` | Testes de UI da Central de Alarmes (criação, edição, disparo, exclusão e draftContext) |
+| `src/features/inventory/components/productCard/ProductCard.test.tsx` | Teste do botão, badge de alarme e quebra de linha responsiva no card de estoque |
+| `src/features/inventory/components/productFormModal/ProductFormModal.test.tsx` | Testes de validação de limite e disparo imediato de checagem ao salvar alarme no modal de produto |
+| `src/features/inventory/components/shoppingListItem/ShoppingListItem.test.tsx` | Teste do botão e badge de alarme no item da lista de compras |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Um alarme dispara apenas quando active = true e currentPrice > 0 e currentPrice < targetPrice (estritamente abaixo do limite).
+REGRA 2: A verificação agrega o menor preço unitário válido entre: (a) lista de compras ativa, (b) histórico store_price_history (últimos 14 dias), (c) lotes recentes em stock_lots e (d) cotação Tenda Atacado (quando habilitada e CEP válido).
+REGRA 3: Anti-spam de notificação: um alarme já notificado só gera novo alerta se o preço cair abaixo do último preço notificado (detectedPrice < lastNotifiedPrice) ou após 24h, ou se o usuário alterar o targetPrice.
+REGRA 4: Toda notificação (in-app feed, Toast e Notification API nativa) exibe obrigatoriamente nome do item, preço atual e limite configurado.
+REGRA 5: Persistência híbrida em Zustand (localStorage) + Supabase (price_alarms com RLS por grupo), garantindo operação imediata mesmo antes de eventual aplicação de migration no banco.
+REGRA 6: Matching seguro entre alarmes e itens/histórico bloqueia colisão de sourceItemId distinto no mesmo sourceType e exige compatibilidade de marca e tamanho normalizado (kg/g e l/ml), restringindo o fallback por baseProduct apenas a alarmes custom genéricos sem marca nem tamanho.
+```
+
+#### Comportamento
+- Usuário configura limite de preço individual diretamente em qualquer item da lista (ícone de sino), no card/modal de edição do estoque ou pela Central de Alarmes na Navbar.
+- O monitor periódico (`usePriceAlarmMonitor`) verifica preços automaticamente na abertura e a cada 5 minutos, além de checar imediatamente após atualizações de preço na lista ou edição no modal de produto.
+- Quando o preço cai abaixo do limite, exibe Toast in-app, incrementa badge na Navbar e nos botões "Alarmes", registra na lista de notificações da Central e dispara `Notification` nativa do navegador se a permissão estiver concedida.
+- A Central de Alarmes permite filtrar/selecionar itens da lista ou estoque, criar alarmes customizados, editar limites, pausar/reativar, verificar manualmente e excluir alarmes, limpando o rascunho local ao fechar.
+
+#### Checklist de Aceite
+- [x] Lint passando (0 erros ESLint)
+- [x] Typecheck passando (0 erros TypeScript)
+- [x] Testes unitários passando (37 suites, 319 testes verdes)
+- [x] Build de produção concluído sem erros
+
 ### 📝 (30/11/2026) Fix/CI: Resiliência do Workflow Release & Deploy e Polyfill de Web Storage para Node 24+ no Vitest (APE-784)
 
 #### Arquitetura

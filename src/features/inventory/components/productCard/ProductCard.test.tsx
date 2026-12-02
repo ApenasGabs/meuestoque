@@ -77,4 +77,45 @@ describe("ProductCard - layout da linha de quantidade/percentual", () => {
     expect(totalPackSpan.className).toContain("text-base-content/75");
     expect(totalPackSpan.className).not.toContain("opacity-60");
   });
+
+  it("exibe badge e botao de alarme de preco quando configurados", () => {
+    const onConfigureAlarm = vi.fn();
+    render(
+      <ProductCard
+        product={product}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+        onConfigureAlarm={onConfigureAlarm}
+        priceAlarm={{
+          id: "alarm-1",
+          groupId: "group-1",
+          createdBy: null,
+          sourceType: "stock",
+          sourceItemId: product.id,
+          itemName: product.name,
+          baseProduct: "Arroz Branco",
+          targetPrice: 24.5,
+          active: true,
+          lastCheckedPrice: 21.0,
+          lastCheckedSource: "Lista de Compras",
+          lastCheckedAt: "2026-12-02T10:00:00.000Z",
+          lastNotifiedPrice: 21.0,
+          lastNotifiedAt: "2026-12-02T10:00:00.000Z",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-02T10:00:00.000Z",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Alarme < R$ 24,50")).toBeInTheDocument();
+    const alarmBtn = screen.getByTestId(`product-alarm-button-${product.id}`);
+    alarmBtn.click();
+    expect(onConfigureAlarm).toHaveBeenCalledWith(product);
+
+    const footer = screen.getByTestId(`product-card-footer-${product.id}`);
+    const actions = screen.getByTestId(`product-card-actions-${product.id}`);
+    expect(footer.className).toContain("flex-wrap");
+    expect(actions.className).toContain("flex-wrap");
+  });
 });

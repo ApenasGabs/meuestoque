@@ -4,11 +4,13 @@ import { Button } from "../../../../components/Button/Button";
 import { Drawer } from "../../../../components/Drawer/Drawer";
 import { Input } from "../../../../components/Input/Input";
 import type { InventoryCategory, InventoryProduct, StockFilter } from "../../types";
+import type { PriceAlarm } from "../../../../services/priceAlarmService";
 import { CategorySection } from "../categorySection/CategorySection";
 import { ConsumptionHistoryDrawer } from "../consumptionHistory/ConsumptionHistoryDrawer";
 import { ProductFormModal } from "../productFormModal/ProductFormModal";
 import { useBulkStore } from "../../../../stores/bulkStore";
-import { XOutlined, DeleteOutlined } from "@ant-design/icons";
+import { BellOutlined, XOutlined, DeleteOutlined } from "@ant-design/icons";
+import { Badge } from "../../../../components/Badge/Badge";
 
 interface StockViewProps {
   products: InventoryProduct[];
@@ -32,6 +34,10 @@ interface StockViewProps {
   onBulkRemove?: (itemIds: string[]) => Promise<void>;
   scannedProductId?: string | null;
   onClearScannedProduct?: () => void;
+  priceAlarms?: PriceAlarm[];
+  onConfigureAlarm?: (product: InventoryProduct) => void;
+  onOpenPriceAlarms?: () => void;
+  triggeredAlarmsCount?: number;
 }
 
 /**
@@ -77,6 +83,10 @@ export const StockView = ({
   onBulkRemove,
   scannedProductId,
   onClearScannedProduct,
+  priceAlarms = [],
+  onConfigureAlarm,
+  onOpenPriceAlarms,
+  triggeredAlarmsCount = 0,
 }: StockViewProps): ReactElement => {
   const [openForm, setOpenForm] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<InventoryProduct | null>(null);
@@ -315,14 +325,33 @@ export const StockView = ({
                   {expiringCount > 0 ? ` · ${expiringCount} vencendo` : ""}
                 </p>
               </div>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setOpenForm(true)}
-                data-testid="add-product-button"
-              >
-                Novo produto
-              </Button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenPriceAlarms && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={onOpenPriceAlarms}
+                    data-testid="stock-price-alarms-button"
+                    className="border border-base-300 gap-1"
+                  >
+                    <BellOutlined />
+                    <span>Alarmes</span>
+                    {triggeredAlarmsCount > 0 && (
+                      <Badge variant="success" size="sm">
+                        {triggeredAlarmsCount}
+                      </Badge>
+                    )}
+                  </Button>
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setOpenForm(true)}
+                  data-testid="add-product-button"
+                >
+                  Novo produto
+                </Button>
+              </div>
             </div>
 
             <div className="flex gap-2">
@@ -390,6 +419,8 @@ export const StockView = ({
               setPendingValidityDate(product.validityDate ?? "");
             }}
             onViewHistory={(product) => setHistoryProduct(product)}
+            priceAlarms={priceAlarms}
+            onConfigureAlarm={onConfigureAlarm}
           />
         )}
 
@@ -426,6 +457,8 @@ export const StockView = ({
                   setOpenForm(true);
                 }}
                 onViewHistory={(product) => setHistoryProduct(product)}
+                priceAlarms={priceAlarms}
+                onConfigureAlarm={onConfigureAlarm}
               />
             );
           })
