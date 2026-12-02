@@ -215,7 +215,7 @@ export const FreezerPage = (): ReactElement => {
   return (
     <div className="min-h-screen bg-base-200 flex flex-col">
       <div className="flex-1 flex flex-col max-w-6xl mx-auto w-full">
-        <div className="px-4 py-3 border-b border-base-300 bg-base-100/95 backdrop-blur space-y-3 sticky top-0 z-10">
+        <div className="px-4 py-3 border-b border-base-300 bg-base-100 space-y-3 sticky top-0 z-10">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <SnowflakeIcon className="w-5 h-5 text-info shrink-0" />
@@ -246,7 +246,7 @@ export const FreezerPage = (): ReactElement => {
           </div>
 
           <div
-            className="grid grid-cols-2 lg:grid-cols-4 gap-2"
+            className="grid grid-cols-2! lg:grid-cols-4! gap-2"
             data-testid="freezer-summary-stats"
           >
             <div className="rounded-lg border border-base-300 bg-base-200/60 px-3 py-2">
@@ -371,7 +371,7 @@ export const FreezerPage = (): ReactElement => {
               </Button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1! md:grid-cols-2! xl:grid-cols-3! gap-3">
               {visibleItems.map((item) => (
                 <FreezerItemCard
                   key={item.id}

@@ -150,7 +150,7 @@ export const FreezerItemCard = memo(({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 rounded-lg bg-base-200/70 p-2.5 text-xs">
+        <div className="grid grid-cols-2! gap-2 rounded-lg bg-base-200/70 p-2.5 text-xs">
           <div>
             <span className="text-base-content/60 block">Quantidade / Porções</span>
             <span className="font-semibold text-base-content" data-testid={`freezer-qty-${item.id}`}>
