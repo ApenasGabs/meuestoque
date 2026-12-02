@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.32.0](https://github.com/ApenasGabs/meuestoque/compare/v1.31.1...v1.32.0) (2026-12-02)
+
+### ✨ Features
+
+* **freezer:** nova aba de Produtos Congelados e mapeamento completo de conservação a frio ([#76](https://github.com/ApenasGabs/meuestoque/issues/76)) ([6997077](https://github.com/ApenasGabs/meuestoque/commit/6997077acb8ab38971426d298f7efea5f3a75321)), closes [#62](https://github.com/ApenasGabs/meuestoque/issues/62) [#62](https://github.com/ApenasGabs/meuestoque/issues/62) [#62](https://github.com/ApenasGabs/meuestoque/issues/62)
+
 ## [1.31.1](https://github.com/ApenasGabs/meuestoque/compare/v1.31.0...v1.31.1) (2026-12-02)
 
 ### 🐛 Bug Fixes
