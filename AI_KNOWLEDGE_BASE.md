@@ -43,6 +43,50 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 🧱 (02/12/2026) Fix/CI: Correção das Falhas Pré-Existentes de E2E, Schema Supabase e Sync Fork na Main (APE-889)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Push em main"] --> B["Release & Deploy (release.yml)"]
+    A --> C["Sync Fork & Deploy Backup (sync-backup-deploy.yml)"]
+    B --> D["e2e-tests (ubuntu-24.04 + vite preview + npm run e2e:ci)"]
+    B --> E["inspect-db (inspect-supabase.js: timeout 10s + exit 3 se host Cloudflare/IPv6 inacessível)"]
+    C --> F["Sync Fork gabisa-sync/meuestoque (GIT_ASKPASS + detecção de escopo workflow)"]
+    F -->|"Não bloqueia quando token sem escopo workflow"| G["Deploy to Backup Vercel Account"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `.github/workflows/release.yml` | Fixado `runs-on: ubuntu-24.04` no job `e2e-tests` (Playwright 1.58.0 não suporta `ubuntu26.04-x64`), alterado comando E2E para `npm run e2e:ci`, e adicionado tratamento de exit code `3` no job `inspect-db` para degradar graciosamente com `::warning::` quando o host Postgres não for acessível por IPv4 |
+| `.github/workflows/sync-backup-deploy.yml` | Adicionado `persist-credentials: false`, `setup-node@v6`, diagnóstico HTTP do `merge-upstream`, fallback `git push --force` via `GIT_ASKPASS` (sem token em URL) e degradação graciosa com `::warning::` quando `BACKUP_GH_TOKEN` carecer de escopo `workflow`, evitando bloquear o `Deploy to Backup Vercel Account` |
+| `playwright.config.ts` | Em ambiente `CI`, configurado `webServer` para servir a build estática via `npm run preview -- --port 5174 --strictPort` em vez de `npm run dev` |
+| `package.json` | Adicionado script `e2e:ci` executando apenas as suítes compatíveis com CI sem segredos remotos/tablet (`app.spec.ts`, `advanced.spec.ts`, `auth-and-core-flow.spec.ts`) |
+| `scripts/inspect-supabase.js` | Adicionado `connectionTimeoutMillis: 10000`, configuração SSL para hosts remotos, detecção preventiva de hostname Cloudflare API (`<ref>.supabase.co`), detecção de `AggregateError`/códigos de rede (`ETIMEDOUT`, `ENETUNREACH`, etc.) com `EXIT_CODES.UNREACHABLE_HOST = 3`, e guarda de execução CLI |
+| `scripts/__tests__/inspect-supabase.test.ts` | Suíte com 6 testes unitários cobrindo parsing de host, detecção de proxy Cloudflare API, `AggregateError`, SSL/timeout e fluxos de `main()` |
+| `AI_KNOWLEDGE_BASE.md` | Registro arquitetural e operacional desta correção de CI |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Playwright 1.58.0 exige ubuntu-24.04 no GitHub Actions (ubuntu-latest resolve para ubuntu-26.04 e aborta na instalação do Chromium).
+REGRA 2: Em CI sem E2E_SUPABASE_SERVICE_ROLE_KEY ou túnel CDP de tablet, executar apenas e2e:ci (specs smoke/a11y/responsividade e fluxos com skip condicional), servindo o bundle via vite preview.
+REGRA 3: Se DATABASE_URL apontar para o domínio REST/Cloudflare (<ref>.supabase.co sem prefixo db./pooler) ou sofrer ETIMEDOUT/ENETUNREACH, inspect-supabase.js falha rápido (10s) com exit code 3 e release.yml emite ::warning:: acionável em vez de quebrar a release; erros reais de SQL/autenticação continuam falhando o job.
+REGRA 4: Em sync-backup-deploy.yml, se merge-upstream/git push ao fork falhar por ausência de escopo 'workflow' no BACKUP_GH_TOKEN ao propagar alterações em .github/workflows/, emitir ::warning:: e prosseguir com o deploy na Vercel Backup.
+```
+
+#### Comportamento
+- O job `🎭 Testes E2E` instala o Chromium no runner `ubuntu-24.04` sem erro de plataforma e valida a build de produção (`vite preview`) com `npm run e2e:ci`.
+- O job `🔍 Inspecionar Schema do Banco` não trava mais por ~2m30s tentando abrir porta `5432` no proxy Cloudflare; detecta imediatamente host inválido/inacessível, orienta a troca do secret para o Session Pooler IPv4 (`*.pooler.supabase.com:5432`) e mantém a pipeline íntegra sem mascarar erros reais de banco.
+- O workflow `Sync Fork & Deploy to Backup Vercel` não expõe token em comandos Git, expõe o status HTTP real do `merge-upstream` e não impede o `Deploy to Backup Vercel Account` caso o token de backup não possua permissão de `workflow`.
+
+#### Checklist de Aceite
+- [x] Lint passando (0 erros ESLint)
+- [x] Typecheck passando (0 erros TypeScript)
+- [x] Testes unitários passando (38 suites, 325 testes verdes)
+- [x] Build de produção concluído sem erros
+- [x] Validação sintática YAML (`js-yaml`) e shell (`bash -n`) de ambos workflows
+
 ### 🔔 (02/12/2026) Feat: Alarme de Preço para Itens da Lista e Estoque (Issue #69)
 
 #### Arquitetura

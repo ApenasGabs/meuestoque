@@ -213,12 +213,30 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: 🔎 Rodar inspeção do Supabase
+        id: run_inspect
         if: steps.db_check.outputs.has_db_url == 'true'
         run: |
+          set +e
           npm run inspect:supabase
+          EXIT_CODE=$?
+          set -e
+
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            echo "inspected=true" >> "$GITHUB_OUTPUT"
+            echo "### 🔍 Inspeção de Schema: SUCESSO" >> "$GITHUB_STEP_SUMMARY"
+            echo "Snapshot do schema Postgres gerado e anexado como artifact." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$EXIT_CODE" -eq 3 ]; then
+            echo "::warning::Inspecao de schema ignorada: endpoint Postgres inacessivel a partir do runner IPv4 ou DATABASE_URL aponta para o host REST/Cloudflare (*.supabase.co). Atualize o secret SUPABASE_DB_URL/DATABASE_URL para o Session Pooler IPv4 (*.pooler.supabase.com:5432)."
+            echo "inspected=false" >> "$GITHUB_OUTPUT"
+            echo "### ⏭️ Inspeção de Schema: IGNORADA (ENDPOINT INACESSÍVEL)" >> "$GITHUB_STEP_SUMMARY"
+            echo "O host configurado em \`SUPABASE_DB_URL\`/\`DATABASE_URL\` não aceita conexão IPv4 na porta 5432 a partir do runner GitHub Actions. Configure a URI do Session Pooler IPv4 do Supabase para habilitar o snapshot automático." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Falha inesperada na inspeção do Supabase (exit code $EXIT_CODE)."
+            exit "$EXIT_CODE"
+          fi
 
       - name: 📦 Publicar snapshot como artifact
-        if: steps.db_check.outputs.has_db_url == 'true'
+        if: steps.db_check.outputs.has_db_url == 'true' && steps.run_inspect.outputs.inspected == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: supabase-inspection
@@ -264,7 +282,7 @@ jobs:
   # ==========================================
   e2e-tests:
     name: 🎭 Testes E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [ release, unit-tests ]
 
     steps:
@@ -310,8 +328,8 @@ jobs:
 
       - name: 🎭 Executar Playwright
         run: |
-          echo "Iniciando testes E2E com Playwright..."
-          npm run e2e
+          echo "Iniciando testes E2E de CI com Playwright..."
+          npm run e2e:ci
 
       - name: "📋 Log: Resumo E2E"
         if: always()
