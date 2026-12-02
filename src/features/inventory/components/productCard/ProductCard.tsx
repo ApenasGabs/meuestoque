@@ -5,9 +5,14 @@ import { Button } from "../../../../components/Button/Button";
 import { Card, CardBody } from "../../../../components/Card/Card";
 import { Drawer } from "../../../../components/Drawer/Drawer";
 import type { InventoryProduct } from "../../types";
-import { EditOutlined, ShoppingCartOutlined, DeleteOutlined } from "@ant-design/icons";
+import { BellFilled, BellOutlined, EditOutlined, ShoppingCartOutlined, DeleteOutlined } from "@ant-design/icons";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import { Checkbox } from "../../../../components/Checkbox/Checkbox";
+import {
+  formatCurrencyBrl,
+  isPriceBelowTarget,
+  type PriceAlarm,
+} from "../../../../services/priceAlarmService";
 
 interface ProductCardProps {
   product: InventoryProduct;
@@ -18,6 +23,8 @@ interface ProductCardProps {
   onOpenCustomConsume?: (product: InventoryProduct) => void;
   onCardClick?: (product: InventoryProduct) => void;
   onViewHistory?: (product: InventoryProduct) => void;
+  priceAlarm?: PriceAlarm | null;
+  onConfigureAlarm?: (product: InventoryProduct) => void;
 }
 
 /**
@@ -48,6 +55,8 @@ export const ProductCard = ({
   onOpenCustomConsume = () => undefined,
   onCardClick,
   onViewHistory,
+  priceAlarm = null,
+  onConfigureAlarm,
 }: ProductCardProps): ReactElement => {
   const longPressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggeredRef = useRef<boolean>(false);
@@ -212,6 +221,19 @@ export const ProductCard = ({
                   {expiryInfo.label}
                 </Badge>
               )}
+              {priceAlarm && (
+                <Badge
+                  variant={
+                    priceAlarm.active &&
+                    isPriceBelowTarget(priceAlarm.lastCheckedPrice, priceAlarm.targetPrice)
+                      ? "success"
+                      : "info"
+                  }
+                  size="sm"
+                >
+                  {`Alarme < ${formatCurrencyBrl(priceAlarm.targetPrice)}`}
+                </Badge>
+              )}
             </div>
           </div>
 
@@ -288,7 +310,7 @@ export const ProductCard = ({
               </Button>
             </div>
 
-            {/* Icons Actions: 🛒 📊 ✏️ 🗑️ */}
+            {/* Icons Actions */}
             <div className="flex items-center gap-0.5">
               <Button
                 variant="ghost"
@@ -303,6 +325,32 @@ export const ProductCard = ({
               >
                 <ShoppingCartOutlined className="text-base" />
               </Button>
+              {onConfigureAlarm && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onConfigureAlarm(product);
+                  }}
+                  aria-label={`Configurar alarme de preço de ${product.name}`}
+                  className={`h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 ${
+                    priceAlarm?.active
+                      ? isPriceBelowTarget(priceAlarm.lastCheckedPrice, priceAlarm.targetPrice)
+                        ? "text-success"
+                        : "text-warning"
+                      : "opacity-70 hover:opacity-100"
+                  }`}
+                  title="Alarme de preço"
+                  data-testid={`product-alarm-button-${product.id}`}
+                >
+                  {priceAlarm?.active ? (
+                    <BellFilled className="text-base" />
+                  ) : (
+                    <BellOutlined className="text-base" />
+                  )}
+                </Button>
+              )}
               {onViewHistory && (
                 <Button
                   variant="ghost"

@@ -210,4 +210,40 @@ describe("ShoppingListItem - Contraste WCAG AA em itens comprados", () => {
     const naLabel = screen.getByText("N/A");
     expect(naLabel.className).toContain("text-base-content/70");
   });
+
+  it("exibe badge e botao de alarme de preco e dispara onConfigureAlarm", () => {
+    const onConfigureAlarm = vi.fn();
+
+    render(
+      <ShoppingListItem
+        item={mockItem}
+        product={mockProduct}
+        onToggle={vi.fn()}
+        onRemove={vi.fn()}
+        onConfigureAlarm={onConfigureAlarm}
+        priceAlarm={{
+          id: "alarm-list-1",
+          groupId: "group-1",
+          createdBy: null,
+          sourceType: "list",
+          sourceItemId: mockItem.id,
+          itemName: mockProduct.name,
+          baseProduct: "Arroz Branco",
+          targetPrice: 18.0,
+          active: true,
+          lastCheckedPrice: 15.5,
+          lastCheckedSource: "Lista de Compras",
+          lastCheckedAt: "2026-12-02T10:00:00.000Z",
+          lastNotifiedPrice: 15.5,
+          lastNotifiedAt: "2026-12-02T10:00:00.000Z",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-02T10:00:00.000Z",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Alarme < R$ 18,00")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`shopping-item-alarm-${mockItem.id}`));
+    expect(onConfigureAlarm).toHaveBeenCalledWith(mockItem, mockProduct);
+  });
 });

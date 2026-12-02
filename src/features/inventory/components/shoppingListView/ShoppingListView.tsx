@@ -7,10 +7,14 @@ import { Input } from "../../../../components/Input/Input";
 import { Label } from "../../../../components/Label/Label";
 import { Select } from "../../../../components/Select/Select";
 import { useBulkStore } from "../../../../stores/bulkStore";
+import {
+  findMatchingAlarmForItem,
+  type PriceAlarm,
+} from "../../../../services/priceAlarmService";
 import type { InventoryProduct, InventoryShoppingListItem } from "../../types";
 import { ShoppingListItem } from "../shoppingListItem/ShoppingListItem";
 import { toUnit, type Unit } from "../../../../types/inventory.types";
-import { XOutlined, DeleteOutlined } from "@ant-design/icons";
+import { BellOutlined, XOutlined, DeleteOutlined } from "@ant-design/icons";
 
 interface SmartShoppingDraft {
   name: string;
@@ -63,6 +67,10 @@ interface ShoppingListViewProps {
   canUseScanner?: boolean;
   smartInput: string;
   onSmartInputChange: (value: string) => void;
+  priceAlarms?: PriceAlarm[];
+  onConfigureAlarm?: (item: InventoryShoppingListItem, product: InventoryProduct) => void;
+  onOpenPriceAlarms?: () => void;
+  triggeredAlarmsCount?: number;
 }
 
 /**
@@ -117,6 +125,10 @@ export const ShoppingListView = ({
   canUseScanner,
   smartInput,
   onSmartInputChange,
+  priceAlarms = [],
+  onConfigureAlarm,
+  onOpenPriceAlarms,
+  triggeredAlarmsCount = 0,
 }: ShoppingListViewProps): ReactElement => {
   // Bulk mode for shopping list (Spec Epic 1 + Epic 2). Mirrors the inventory action
   // bar but operates on shopping_list items via updateListItemValidityDate.
@@ -365,6 +377,23 @@ export const ShoppingListView = ({
                     Preços Tenda
                   </Button>
                 )}
+                {onOpenPriceAlarms && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={onOpenPriceAlarms}
+                    data-testid="list-price-alarms-button"
+                    className="border border-base-300 text-xs sm:text-sm gap-1"
+                  >
+                    <BellOutlined />
+                    <span>Alarmes</span>
+                    {triggeredAlarmsCount > 0 && (
+                      <Badge variant="success" size="sm">
+                        {triggeredAlarmsCount}
+                      </Badge>
+                    )}
+                  </Button>
+                )}
                 {onOpenImportModal && (
                   <Button
                     variant="ghost"
@@ -528,6 +557,12 @@ export const ShoppingListView = ({
               return null;
             }
 
+            const matchingAlarm = findMatchingAlarmForItem(priceAlarms, {
+              sourceType: "list",
+              sourceItemId: item.id,
+              itemName: product.name,
+            });
+
             return (
               <ShoppingListItem
                 key={item.id}
@@ -542,6 +577,8 @@ export const ShoppingListView = ({
                 onUpdateName={onUpdateItemName}
                 onUpdateValidityDate={onUpdateValidityDate}
                 onUpdatePackSize={onUpdatePackSize}
+                priceAlarm={matchingAlarm}
+                onConfigureAlarm={onConfigureAlarm}
               />
             );
           })

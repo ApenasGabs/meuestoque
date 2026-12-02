@@ -3,6 +3,10 @@ import { useState } from "react";
 import { Button } from "../../../../components/Button/Button";
 import { Badge } from "../../../../components/Badge/Badge";
 import type { InventoryProduct } from "../../types";
+import {
+  findMatchingAlarmForItem,
+  type PriceAlarm,
+} from "../../../../services/priceAlarmService";
 import { ProductCard } from "../productCard/ProductCard";
 
 interface CategorySectionProps {
@@ -15,6 +19,8 @@ interface CategorySectionProps {
   onOpenCustomConsume: (product: InventoryProduct) => void;
   onCardClick?: (product: InventoryProduct) => void;
   onViewHistory?: (product: InventoryProduct) => void;
+  priceAlarms?: PriceAlarm[];
+  onConfigureAlarm?: (product: InventoryProduct) => void;
 }
 
 /**
@@ -43,6 +49,8 @@ export const CategorySection = ({
   onOpenCustomConsume,
   onCardClick,
   onViewHistory,
+  priceAlarms = [],
+  onConfigureAlarm,
 }: CategorySectionProps): ReactElement => {
   const [expanded, setExpanded] = useState<boolean>(true);
   const lowStockCount = products.filter((product) => product.quantity <= product.minStock).length;
@@ -78,19 +86,29 @@ export const CategorySection = ({
           className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"
           data-testid="category-products-grid"
         >
-          {products.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onEdit={onEdit}
-              onAddToList={onAddToList}
-              onRemove={onRemove}
-              onConsume={onConsume}
-              onOpenCustomConsume={onOpenCustomConsume}
-              onCardClick={onCardClick}
-              onViewHistory={onViewHistory}
-            />
-          ))}
+          {products.map((product) => {
+            const matchingAlarm = findMatchingAlarmForItem(priceAlarms, {
+              sourceType: "stock",
+              sourceItemId: product.id,
+              itemName: product.name,
+            });
+
+            return (
+              <ProductCard
+                key={product.id}
+                product={product}
+                onEdit={onEdit}
+                onAddToList={onAddToList}
+                onRemove={onRemove}
+                onConsume={onConsume}
+                onOpenCustomConsume={onOpenCustomConsume}
+                onCardClick={onCardClick}
+                onViewHistory={onViewHistory}
+                priceAlarm={matchingAlarm}
+                onConfigureAlarm={onConfigureAlarm}
+              />
+            );
+          })}
         </div>
       )}
     </section>

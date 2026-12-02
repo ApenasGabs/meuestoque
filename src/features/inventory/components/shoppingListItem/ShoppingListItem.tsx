@@ -3,8 +3,14 @@ import type { ReactElement } from "react";
 import { Badge } from "../../../../components/Badge/Badge";
 import { Card, CardBody } from "../../../../components/Card/Card";
 import { Checkbox } from "../../../../components/Checkbox/Checkbox";
+import {
+  formatCurrencyBrl,
+  isPriceBelowTarget,
+  type PriceAlarm,
+} from "../../../../services/priceAlarmService";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import type { InventoryProduct, InventoryShoppingListItem } from "../../types";
+import { BellFilled, BellOutlined } from "@ant-design/icons";
 
 import { UNITS } from "../../../../types/inventory.types";
 import type { Unit } from "../../../../types/inventory.types";
@@ -21,6 +27,8 @@ interface ShoppingListItemProps {
   onUpdateValidityDate?: (id: string, date: string | null, naoAplica?: boolean) => void;
   onUpdatePackSize?: (id: string, packLabel: string | null, packSize: number | null, packUnit: string | null) => void;
   onUpdateName?: (id: string, name: string) => void;
+  priceAlarm?: PriceAlarm | null;
+  onConfigureAlarm?: (item: InventoryShoppingListItem, product: InventoryProduct) => void;
 }
 
 /**
@@ -57,6 +65,8 @@ export const ShoppingListItem = memo(({
   onUpdateValidityDate,
   onUpdatePackSize,
   onUpdateName,
+  priceAlarm = null,
+  onConfigureAlarm,
 }: ShoppingListItemProps): ReactElement => {
   // ── Bulk mode plumbing for the shopping list (Spec Epic 1) ──
   const { isBulkMode, scope, isSelected, toggleItemSelection, enterBulkMode } = useBulkStore();
@@ -366,6 +376,23 @@ export const ShoppingListItem = memo(({
                       No carrinho
                     </Badge>
                   )}
+                  {priceAlarm && (
+                    <Badge
+                      variant={
+                        priceAlarm.active &&
+                        isPriceBelowTarget(
+                          priceAlarm.lastCheckedPrice ?? item.pricePerUnit ?? item.price ?? null,
+                          priceAlarm.targetPrice,
+                        )
+                          ? "success"
+                          : "info"
+                      }
+                      size="sm"
+                      className="shrink-0 text-[10px] h-5"
+                    >
+                      {`Alarme < ${formatCurrencyBrl(priceAlarm.targetPrice)}`}
+                    </Badge>
+                  )}
                 </>
               )}
             </div>
@@ -385,6 +412,31 @@ export const ShoppingListItem = memo(({
               )}
             </div>
           </div>
+
+          {onConfigureAlarm && !listBulk && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onConfigureAlarm(item, product);
+              }}
+              className={`btn btn-ghost btn-xs p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0 ${
+                priceAlarm?.active
+                  ? isPriceBelowTarget(
+                      priceAlarm.lastCheckedPrice ?? item.pricePerUnit ?? item.price ?? null,
+                      priceAlarm.targetPrice,
+                    )
+                    ? "text-success"
+                    : "text-warning"
+                  : "text-base-content/50 hover:text-primary"
+              }`}
+              title="Alarme de preço"
+              aria-label={`Configurar alarme de preço para ${product.name}`}
+              data-testid={`shopping-item-alarm-${item.id}`}
+            >
+              {priceAlarm?.active ? <BellFilled /> : <BellOutlined />}
+            </button>
+          )}
 
           {/* Mobile: botao expandir */}
           <button

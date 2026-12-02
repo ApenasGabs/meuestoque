@@ -31,6 +31,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
+import { usePriceAlarmStore } from "../stores/priceAlarmStore";
 import { useStockStore } from "../stores/stockStore";
 import type { StockItemRecord } from "../lib/webData";
 import type { Unit } from "../types/inventory.types";
@@ -72,6 +73,10 @@ export const ListPageNew = (): ReactElement => {
 
   const stockItems = useStockStore((state) => state.items);
   const fetchStockItems = useStockStore((state) => state.fetchItems);
+  const priceAlarms = usePriceAlarmStore((state) => state.alarms);
+  const priceAlarmNotifications = usePriceAlarmStore((state) => state.notifications);
+  const openPriceAlarmsDrawer = usePriceAlarmStore((state) => state.openDrawer);
+  const checkAlarms = usePriceAlarmStore((state) => state.checkAlarms);
 
   const [shoppingItems, setShoppingItems] = useState<ItemRecord[]>([]);
   const shoppingItemsRef = useRef(shoppingItems);
@@ -129,14 +134,15 @@ export const ListPageNew = (): ReactElement => {
     return diffMs > thirtyDaysMs;
   }, []);
 
-  const refreshItems = useCallback(async (targetListId?: string | null): Promise<void> => {
+  const refreshItems = useCallback(async (targetListId?: string | null): Promise<ItemRecord[]> => {
     if (!targetListId) {
       setShoppingItems([]);
-      return;
+      return [];
     }
 
     const loadedItems = await loadListItems(targetListId);
     setShoppingItems(loadedItems);
+    return loadedItems;
   }, []);
 
   useEffect(() => {
@@ -325,7 +331,10 @@ export const ListPageNew = (): ReactElement => {
           setPendingEan(null);
         }
 
-        await refreshItems(listId);
+        const loadedItems = await refreshItems(listId);
+        if (groupId && payload.price !== null && payload.price > 0) {
+          void checkAlarms({ groupId, listItems: loadedItems, stockItems });
+        }
         setNotice(`"${itemName}" adicionado na lista.`);
       } catch (addError) {
         setError(addError instanceof Error ? addError.message : "Falha ao adicionar item");
@@ -333,7 +342,7 @@ export const ListPageNew = (): ReactElement => {
         setSaving(false);
       }
     },
-    [listId, refreshItems, stockItems, userId, pendingEan, groupId],
+    [checkAlarms, listId, refreshItems, stockItems, userId, pendingEan, groupId],
   );
 
   const handleToggleItemChecked = useCallback(
@@ -518,12 +527,15 @@ export const ListPageNew = (): ReactElement => {
 
       try {
         await updateListItemPrice(itemId, value);
-        await refreshItems(listId);
+        const updatedItems = await refreshItems(listId);
+        if (groupId && value !== null && value > 0) {
+          void checkAlarms({ groupId, listItems: updatedItems, stockItems });
+        }
       } catch (priceError) {
         setError(priceError instanceof Error ? priceError.message : "Falha ao atualizar preço");
       }
     },
-    [listId, refreshItems],
+    [checkAlarms, groupId, listId, refreshItems, stockItems],
   );
 
   const handleUpdateItemUnitPrice = useCallback(
@@ -538,12 +550,15 @@ export const ListPageNew = (): ReactElement => {
 
       try {
         await updateListItemUnitPrice(itemId, unitPrice, parsed.quantity);
-        await refreshItems(listId);
+        const updatedItems = await refreshItems(listId);
+        if (groupId && unitPrice !== null && unitPrice > 0) {
+          void checkAlarms({ groupId, listItems: updatedItems, stockItems });
+        }
       } catch (priceError) {
         setError(priceError instanceof Error ? priceError.message : "Falha ao atualizar preço");
       }
     },
-    [listId, parseListQuantity, refreshItems],
+    [checkAlarms, groupId, listId, parseListQuantity, refreshItems, stockItems],
   );
 
   const fireUpdateItemPrice = useCallback(
@@ -870,7 +885,8 @@ export const ListPageNew = (): ReactElement => {
           payload.purchaseDate,
         );
 
-        await refreshItems(listId);
+        const loadedItems = await refreshItems(listId);
+        void checkAlarms({ groupId, listItems: loadedItems, stockItems });
 
         setNfceAppliedReceipt({
           marketName: payload.marketName,
@@ -887,7 +903,7 @@ export const ListPageNew = (): ReactElement => {
         setNfceProcessing(false);
       }
     },
-    [groupId, listId, refreshItems, userId],
+    [checkAlarms, groupId, listId, refreshItems, stockItems, userId],
   );
 
   if (!groupId) {
@@ -900,6 +916,10 @@ export const ListPageNew = (): ReactElement => {
 
   const checkedCount = shoppingList.filter((item) => item.checked).length;
   const uncheckedCount = shoppingList.filter((item) => !item.checked).length;
+  const groupAlarms = priceAlarms.filter((alarm) => alarm.groupId === groupId);
+  const unreadAlarmCount = priceAlarmNotifications.filter(
+    (notification) => notification.groupId === groupId && !notification.read,
+  ).length;
 
   return (
     <div className="min-h-screen bg-base-200 flex flex-col">
@@ -987,6 +1007,17 @@ export const ListPageNew = (): ReactElement => {
           onScannerOpen={() => setScannerOpen(true)}
           smartInput={smartInput}
           onSmartInputChange={setSmartInput}
+          priceAlarms={groupAlarms}
+          triggeredAlarmsCount={unreadAlarmCount}
+          onOpenPriceAlarms={() => openPriceAlarmsDrawer()}
+          onConfigureAlarm={(item, product) =>
+            openPriceAlarmsDrawer({
+              sourceType: "list",
+              sourceItemId: item.id,
+              itemName: product.name,
+              currentPrice: item.pricePerUnit ?? item.price ?? null,
+            })
+          }
         />
       </div>
 
