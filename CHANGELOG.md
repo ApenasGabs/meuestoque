@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.31.0](https://github.com/ApenasGabs/meuestoque/compare/v1.30.1...v1.31.0) (2026-12-02)
+
+### ✨ Features
+
+* **price-alarm:** adiciona alarme de preço para itens da lista e estoque ([#74](https://github.com/ApenasGabs/meuestoque/issues/74)) ([bf09d5e](https://github.com/ApenasGabs/meuestoque/commit/bf09d5e2b96b183945de0cf19b126ce032487b59)), closes [#69](https://github.com/ApenasGabs/meuestoque/issues/69) [#69](https://github.com/ApenasGabs/meuestoque/issues/69)
+
 ## [1.30.1](https://github.com/ApenasGabs/meuestoque/compare/v1.30.0...v1.30.1) (2026-11-30)
 
 ### 🐛 Bug Fixes
