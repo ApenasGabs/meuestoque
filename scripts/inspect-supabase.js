@@ -231,6 +231,14 @@ const inspect = async (client) => {
 
 /**
  * Entrypoint for CLI execution.
+ *
+ * Sets `process.exitCode` according to `EXIT_CODES`:
+ * - `0` (`SUCCESS`): schema snapshot generated
+ * - `1` (`CONFIG_ERROR`): `DATABASE_URL` and `SUPABASE_DB_URL` missing
+ * - `2` (`QUERY_ERROR`): unexpected SQL, authentication, or filesystem failure
+ * - `3` (`UNREACHABLE_HOST`): Cloudflare API proxy host or network/DNS timeout
+ *
+ * @returns {Promise<void>} Resolves once schema inspection and cleanup complete
  */
 export const main = async () => {
   const databaseUrl = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
@@ -260,7 +268,14 @@ export const main = async () => {
       ? EXIT_CODES.UNREACHABLE_HOST
       : EXIT_CODES.QUERY_ERROR;
   } finally {
-    await client.end().catch(() => undefined);
+    try {
+      await client.end();
+    } catch (endErr) {
+      console.warn(
+        'Warning: failed to close Postgres client cleanly:',
+        endErr && typeof endErr === 'object' && 'message' in endErr && endErr.message ? endErr.message : endErr
+      );
+    }
   }
 };
 

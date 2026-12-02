@@ -35,20 +35,30 @@ jobs:
             exit 0
           fi
 
-          API_RAW=$(curl -sS -w "\n%{http_code}" -X POST \
+          set +e
+          API_RAW=$(curl -sS --connect-timeout 10 --max-time 30 -w "\n%{http_code}" -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $BACKUP_GH_TOKEN" \
             "https://api.github.com/repos/gabisa-sync/meuestoque/merge-upstream" \
             -d '{"branch":"main"}')
-          API_STATUS=$(printf '%s\n' "$API_RAW" | tail -n 1)
-          API_BODY=$(printf '%s\n' "$API_RAW" | sed '$d')
+          CURL_EXIT=$?
+          set -e
 
-          if [ "$API_STATUS" -ge 200 ] && [ "$API_STATUS" -lt 300 ]; then
-            echo "Fork sincronizado via merge-upstream (HTTP $API_STATUS)."
-            exit 0
+          if [ "$CURL_EXIT" -eq 0 ]; then
+            API_STATUS=$(printf '%s\n' "$API_RAW" | tail -n 1)
+            API_BODY=$(printf '%s\n' "$API_RAW" | sed '$d')
+
+            if [ "$API_STATUS" -ge 200 ] && [ "$API_STATUS" -lt 300 ]; then
+              echo "Fork sincronizado via merge-upstream (HTTP $API_STATUS)."
+              exit 0
+            fi
+
+            echo "merge-upstream retornou HTTP $API_STATUS: $API_BODY"
+          else
+            API_STATUS="000"
+            echo "merge-upstream falhou no transporte curl (exit $CURL_EXIT)."
           fi
 
-          echo "merge-upstream retornou HTTP $API_STATUS: $API_BODY"
           echo "Tentando fallback via git push --force..."
 
           git config user.name "Backup Deploy Bot"

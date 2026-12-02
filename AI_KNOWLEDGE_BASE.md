@@ -64,7 +64,7 @@ graph TD
 | `playwright.config.ts` | Em ambiente `CI`, configurado `webServer` para servir a build estática via `npm run preview -- --port 5174 --strictPort` em vez de `npm run dev` |
 | `package.json` | Adicionado script `e2e:ci` executando apenas as suítes compatíveis com CI sem segredos remotos/tablet (`app.spec.ts`, `advanced.spec.ts`, `auth-and-core-flow.spec.ts`) |
 | `scripts/inspect-supabase.js` | Adicionado `connectionTimeoutMillis: 10000`, configuração SSL para hosts remotos, detecção preventiva de hostname Cloudflare API (`<ref>.supabase.co`), detecção de `AggregateError`/códigos de rede (`ETIMEDOUT`, `ENETUNREACH`, etc.) com `EXIT_CODES.UNREACHABLE_HOST = 3`, e guarda de execução CLI |
-| `scripts/__tests__/inspect-supabase.test.ts` | Suíte com 6 testes unitários cobrindo parsing de host, detecção de proxy Cloudflare API, `AggregateError`, SSL/timeout e fluxos de `main()` |
+| `scripts/__tests__/inspect-supabase.test.ts` | Suíte com 7 testes unitários cobrindo parsing de host, detecção de proxy Cloudflare API, `AggregateError`, SSL/timeout, cleanup de cliente e fluxos de `main()` |
 | `AI_KNOWLEDGE_BASE.md` | Registro arquitetural e operacional desta correção de CI |
 
 #### Lógica de Decisão
@@ -83,7 +83,7 @@ REGRA 4: Em sync-backup-deploy.yml, se merge-upstream/git push ao fork falhar po
 #### Checklist de Aceite
 - [x] Lint passando (0 erros ESLint)
 - [x] Typecheck passando (0 erros TypeScript)
-- [x] Testes unitários passando (38 suites, 325 testes verdes)
+- [x] Testes unitários passando (38 suites, 326 testes verdes)
 - [x] Build de produção concluído sem erros
 - [x] Validação sintática YAML (`js-yaml`) e shell (`bash -n`) de ambos workflows
 

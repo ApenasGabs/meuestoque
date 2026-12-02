@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import pg from "pg";
 import {
   EXIT_CODES,
   buildClientConfig,
@@ -103,5 +104,27 @@ describe("inspect-supabase helpers", () => {
 
     expect(process.exitCode).toBe(EXIT_CODES.UNREACHABLE_HOST);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("sbnurprrijjmxntuxvhs.supabase.co"));
+  });
+
+  it("maps AggregateError ETIMEDOUT to EXIT_CODES.UNREACHABLE_HOST and logs disconnect warnings without masking exitCode", async () => {
+    process.env.DATABASE_URL =
+      "postgresql://postgres:secret@aws-0-sa-east-1.pooler.supabase.com:5432/postgres";
+    const aggregateErr = Object.assign(new Error("AggregateError"), {
+      code: "ETIMEDOUT",
+      errors: [Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" })],
+    });
+    vi.spyOn(pg.Client.prototype, "connect").mockRejectedValueOnce(aggregateErr);
+    vi.spyOn(pg.Client.prototype, "end").mockRejectedValueOnce(new Error("already closed"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await main();
+
+    expect(process.exitCode).toBe(EXIT_CODES.UNREACHABLE_HOST);
+    expect(errorSpy).toHaveBeenCalledWith("Failed to inspect schema:", "AggregateError");
+    expect(warnSpy).toHaveBeenCalledWith(
+      "Warning: failed to close Postgres client cleanly:",
+      "already closed",
+    );
   });
 });

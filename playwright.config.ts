@@ -10,9 +10,9 @@ config({
   override: true,
 });
 
-const configuredBaseURL = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:5174";
-const isRemoteMode = process.env.PLAYWRIGHT_REMOTE_MODE === "1";
-const isCI = !!process.env.CI;
+const configuredBaseURL: string = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:5174";
+const isRemoteMode: boolean = process.env.PLAYWRIGHT_REMOTE_MODE === "1";
+const isCI: boolean = !!process.env.CI;
 
 /**
  * Playwright configuration for end-to-end testing
