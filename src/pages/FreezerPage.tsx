@@ -1,0 +1,374 @@
+import type { ReactElement } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { PlusOutlined } from "@ant-design/icons";
+import { Alert } from "../components/Alert/Alert";
+import { Button } from "../components/Button/Button";
+import { SnowflakeIcon } from "../components/Icons/SnowflakeIcon";
+import { Input } from "../components/Input/Input";
+import { Select } from "../components/Select/Select";
+import { Toast } from "../components/Toast/Toast";
+import {
+  computeFreezerSummary,
+  filterFreezerItems,
+  FREEZER_COMPARTMENT_LABELS,
+  type FreezerCompartment,
+  type FreezerFilterChip,
+  type FreezerItem,
+  type FreezerItemInput,
+} from "../domain/freezerRules";
+import { FreezerItemCard } from "../features/freezer/components/FreezerItemCard";
+import { FreezerItemModal } from "../features/freezer/components/FreezerItemModal";
+import { sendFreezerItemToShoppingList } from "../services/freezerService";
+import { useAuthStore } from "../stores/authStore";
+import { useFreezerStore } from "../stores/freezerStore";
+import { useGroupStore } from "../stores/groupStore";
+
+const FILTER_CHIPS: Array<{ id: FreezerFilterChip; label: string }> = [
+  { id: "todos", label: "Todos" },
+  { id: "descongelando", label: "Descongelando Agora" },
+  { id: "vencendo", label: "Vencendo no Freezer" },
+  { id: "pratos_prontos", label: "Pratos Prontos" },
+  { id: "carnes", label: "Carnes" },
+  { id: "por_gaveta", label: "Por Gaveta" },
+  { id: "historico", label: "Histórico" },
+];
+
+/**
+ * Página principal da aba "Congelados" (/freezer) para gestão especializada de conservação a frio.
+ */
+export const FreezerPage = (): ReactElement => {
+  const navigate = useNavigate();
+  const groupId = useGroupStore((state) => state.groupId);
+  const userId = useAuthStore((state) => state.userId);
+
+  const allItems = useFreezerStore((state) => state.items);
+  const loading = useFreezerStore((state) => state.loading);
+  const fetchItems = useFreezerStore((state) => state.fetchItems);
+  const saveItem = useFreezerStore((state) => state.saveItem);
+  const startDefrost = useFreezerStore((state) => state.startDefrost);
+  const markReady = useFreezerStore((state) => state.markReady);
+  const consumePortion = useFreezerStore((state) => state.consumePortion);
+  const discardItem = useFreezerStore((state) => state.discardItem);
+  const deleteItem = useFreezerStore((state) => state.deleteItem);
+
+  const [search, setSearch] = useState<string>("");
+  const [activeChip, setActiveChip] = useState<FreezerFilterChip>("todos");
+  const [selectedCompartment, setSelectedCompartment] =
+    useState<FreezerCompartment>("gaveta_superior_rapido");
+  const [modalOpen, setModalOpen] = useState<boolean>(false);
+  const [editingItem, setEditingItem] = useState<FreezerItem | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    type: "success" | "error" | "info" | "warning";
+  } | null>(null);
+
+  useEffect(() => {
+    if (!groupId) {
+      navigate("/group");
+      return;
+    }
+    void fetchItems(groupId);
+  }, [groupId, fetchItems, navigate]);
+
+  const groupItems = useMemo(
+    () => allItems.filter((item) => item.group_id === groupId),
+    [allItems, groupId],
+  );
+
+  const summary = useMemo(() => computeFreezerSummary(groupItems), [groupItems]);
+
+  const visibleItems = useMemo(
+    () =>
+      filterFreezerItems(groupItems, {
+        search,
+        chip: activeChip,
+        compartment: activeChip === "por_gaveta" ? selectedCompartment : null,
+      }),
+    [groupItems, search, activeChip, selectedCompartment],
+  );
+
+  const handleSaveItem = async (payload: FreezerItemInput): Promise<void> => {
+    if (!groupId) return;
+    await saveItem(payload, groupId, userId);
+    setToast({
+      message: payload.id
+        ? `${payload.nome} atualizado no freezer.`
+        : `${payload.nome} adicionado ao freezer.`,
+      type: "success",
+    });
+  };
+
+  const handleStartDefrost = async (item: FreezerItem): Promise<void> => {
+    await startDefrost(item.id);
+    setToast({
+      message: `${item.nome} movido para descongelamento (prazo: ${item.dias_validade_descongelado} dia(s) na geladeira).`,
+      type: "info",
+    });
+  };
+
+  const handleMarkReady = async (item: FreezerItem): Promise<void> => {
+    await markReady(item.id);
+    setToast({
+      message: `${item.nome} marcado como pronto para consumo.`,
+      type: "success",
+    });
+  };
+
+  const handleConsumePortion = async (item: FreezerItem): Promise<void> => {
+    const updated = await consumePortion(item.id, 1);
+    if (!updated) return;
+    setToast({
+      message:
+        updated.status === "consumido"
+          ? `${item.nome} totalmente consumido.`
+          : `Baixa de 1 ${item.unidade} em ${item.nome} (${updated.quantidade} restante).`,
+      type: "success",
+    });
+  };
+
+  const handleSendToList = async (item: FreezerItem): Promise<void> => {
+    if (!groupId) return;
+    try {
+      const inserted = await sendFreezerItemToShoppingList(groupId, item.nome);
+      setToast({
+        message: inserted
+          ? `${item.nome} adicionado à lista de compras!`
+          : `${item.nome} já está na lista de compras.`,
+        type: inserted ? "success" : "info",
+      });
+    } catch (err) {
+      setToast({
+        message: err instanceof Error ? err.message : "Erro ao enviar para lista de compras.",
+        type: "error",
+      });
+    }
+  };
+
+  const handleDiscard = async (item: FreezerItem): Promise<void> => {
+    await discardItem(item.id);
+    setToast({
+      message: `${item.nome} marcado como descartado.`,
+      type: "warning",
+    });
+  };
+
+  const handleDelete = async (item: FreezerItem): Promise<void> => {
+    await deleteItem(item.id);
+    setToast({
+      message: `${item.nome} removido do freezer.`,
+      type: "info",
+    });
+  };
+
+  if (!groupId) {
+    return <Alert type="warning">Selecione um grupo para acessar o freezer.</Alert>;
+  }
+
+  return (
+    <div className="min-h-screen bg-base-200 flex flex-col">
+      <div className="flex-1 flex flex-col max-w-6xl mx-auto w-full">
+        <div className="px-4 py-3 border-b border-base-300 bg-base-100/95 backdrop-blur space-y-3 sticky top-0 z-10">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <SnowflakeIcon className="w-5 h-5 text-info shrink-0" />
+              <div className="min-w-0">
+                <h1 className="text-base font-semibold truncate" data-testid="freezer-heading">
+                  Congelados
+                </h1>
+                <p className="text-xs text-base-content/60 truncate">
+                  Controle térmico e porções do freezer
+                </p>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setEditingItem(null);
+                setModalOpen(true);
+              }}
+              data-testid="add-freezer-item-button"
+              className="gap-1 shrink-0"
+            >
+              <PlusOutlined />
+              <span>Congelar item</span>
+            </Button>
+          </div>
+
+          <div
+            className="grid grid-cols-2 lg:grid-cols-4 gap-2"
+            data-testid="freezer-summary-stats"
+          >
+            <div className="rounded-lg border border-base-300 bg-base-200/60 px-3 py-2">
+              <span className="text-[11px] uppercase tracking-wide text-base-content/60 block">
+                Itens no freezer
+              </span>
+              <span className="text-lg font-bold" data-testid="freezer-stat-total-items">
+                {summary.totalItems}
+              </span>
+            </div>
+            <div className="rounded-lg border border-base-300 bg-base-200/60 px-3 py-2">
+              <span className="text-[11px] uppercase tracking-wide text-base-content/60 block">
+                Porções disponíveis
+              </span>
+              <span className="text-lg font-bold" data-testid="freezer-stat-total-portions">
+                {summary.totalPortions}
+              </span>
+            </div>
+            <div className="rounded-lg border border-base-300 bg-base-200/60 px-3 py-2">
+              <span className="text-[11px] uppercase tracking-wide text-base-content/60 block">
+                Descongelando
+              </span>
+              <span
+                className="text-lg font-bold text-info"
+                data-testid="freezer-stat-defrosting"
+              >
+                {summary.defrostingCount + summary.readyCount}
+              </span>
+            </div>
+            <div className="rounded-lg border border-base-300 bg-base-200/60 px-3 py-2">
+              <span className="text-[11px] uppercase tracking-wide text-base-content/60 block">
+                Alertas térmicos
+              </span>
+              <span
+                className={`text-lg font-bold ${summary.alertCount > 0 ? "text-warning" : ""}`}
+                data-testid="freezer-stat-alerts"
+              >
+                {summary.alertCount}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Buscar no freezer por nome, tag ou preparo"
+              data-testid="freezer-search"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {FILTER_CHIPS.map((chip) => (
+              <Button
+                key={chip.id}
+                type="button"
+                variant={activeChip === chip.id ? "primary" : "ghost"}
+                size="sm"
+                className="rounded-full"
+                onClick={() => setActiveChip(chip.id)}
+                data-testid={`freezer-filter-${chip.id}`}
+              >
+                {chip.label}
+              </Button>
+            ))}
+          </div>
+
+          {activeChip === "por_gaveta" && (
+            <div className="max-w-xs">
+              <Select
+                size="sm"
+                aria-label="Selecionar gaveta do freezer"
+                value={selectedCompartment}
+                onChange={(e) => setSelectedCompartment(e.target.value as FreezerCompartment)}
+                options={Object.entries(FREEZER_COMPARTMENT_LABELS).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+                data-testid="freezer-compartment-select"
+              />
+            </div>
+          )}
+        </div>
+
+        <div
+          className="flex-1 p-3 sm:p-4 pb-28"
+          data-testid="freezer-items-container"
+        >
+          {loading && groupItems.length === 0 ? (
+            <div className="flex justify-center items-center py-16">
+              <span className="loading loading-spinner loading-md text-primary" />
+            </div>
+          ) : visibleItems.length === 0 ? (
+            <div
+              className="rounded-xl border border-dashed border-base-300 bg-base-100/70 p-8 text-center space-y-3"
+              data-testid="freezer-empty-state"
+            >
+              <div className="flex justify-center">
+                <SnowflakeIcon className="w-8 h-8 text-info/70" />
+              </div>
+              <div className="space-y-1">
+                <p className="font-semibold text-sm">
+                  {groupItems.length === 0
+                    ? "Seu freezer ainda está vazio"
+                    : "Nenhum item encontrado para este filtro"}
+                </p>
+                <p className="text-xs text-base-content/60">
+                  Cadastre marmitas, carnes, polpas ou pratos prontos para acompanhar validades e descongelamento.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setEditingItem(null);
+                  setModalOpen(true);
+                }}
+                data-testid="freezer-empty-add-btn"
+              >
+                Adicionar primeiro item
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {visibleItems.map((item) => (
+                <FreezerItemCard
+                  key={item.id}
+                  item={item}
+                  onStartDefrost={(target) => void handleStartDefrost(target)}
+                  onMarkReady={(target) => void handleMarkReady(target)}
+                  onConsumePortion={(target) => void handleConsumePortion(target)}
+                  onSendToList={(target) => void handleSendToList(target)}
+                  onEdit={(target) => {
+                    setEditingItem(target);
+                    setModalOpen(true);
+                  }}
+                  onDiscard={(target) => void handleDiscard(target)}
+                  onDelete={(target) => void handleDelete(target)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {modalOpen && (
+        <FreezerItemModal
+          key={editingItem?.id ?? "new"}
+          open={modalOpen}
+          item={editingItem}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingItem(null);
+          }}
+          onSave={handleSaveItem}
+        />
+      )}
+
+      {toast && (
+        <Toast
+          visible={Boolean(toast)}
+          type={toast.type}
+          onDismiss={() => setToast(null)}
+          testId="freezer-toast"
+        >
+          {toast.message}
+        </Toast>
+      )}
+    </div>
+  );
+};

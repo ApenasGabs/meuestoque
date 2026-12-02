@@ -25,6 +25,10 @@ import { useStockStore } from "./stores/stockStore";
 import { ProfilePage } from "./pages/ProfilePage";
 import { BellOutlined, SettingOutlined } from "@ant-design/icons";
 import type { ReactElement } from "react";
+import { SnowflakeIcon } from "./components/Icons/SnowflakeIcon";
+import { computeFreezerSummary } from "./domain/freezerRules";
+import { FreezerPage } from "./pages/FreezerPage";
+import { useFreezerStore } from "./stores/freezerStore";
 
 const OAuthAuthorizePage = lazy(() =>
   import("./pages/OAuthAuthorizePage").then((m) => ({ default: m.OAuthAuthorizePage }))
@@ -43,6 +47,8 @@ export const ComprasWebShell = () => {
   const location = useLocation();
   const userId = useAuthStore((state) => state.userId);
   const stockItems = useStockStore((state) => state.items);
+  const freezerItems = useFreezerStore((state) => state.items);
+  const fetchFreezerItems = useFreezerStore((state) => state.fetchItems);
   const ready = useSessionStore((state) => state.ready);
 
   // Synchronizes document.title based on app mode and provides the title for the Navbar
@@ -66,6 +72,14 @@ export const ComprasWebShell = () => {
   const unreadAlarmCount = groupId
     ? priceAlarmNotifications.filter((n) => n.groupId === groupId && !n.read).length
     : 0;
+  const freezerAlertCount = groupId
+    ? computeFreezerSummary(freezerItems.filter((item) => item.group_id === groupId)).alertCount
+    : 0;
+
+  useEffect(() => {
+    if (!ready || !userId || !groupId) return;
+    void fetchFreezerItems(groupId);
+  }, [ready, userId, groupId, fetchFreezerItems]);
 
   useEffect(() => {
     if (!listId) {
@@ -107,6 +121,18 @@ export const ComprasWebShell = () => {
       testId: "nav-stock",
       badgeCount: stockWarningCount,
       ariaLabel: "Meu Estoque",
+    },
+    {
+      label: (
+        <span className="inline-flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1">
+          <SnowflakeIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="text-[10px] sm:text-xs">Congelados</span>
+        </span>
+      ),
+      path: "/freezer",
+      testId: "nav-freezer",
+      badgeCount: freezerAlertCount,
+      ariaLabel: "Produtos Congelados",
     },
     { label: <SettingOutlined style={{ fontSize: '1.25rem' }} />, path: "/profile", testId: "nav-config", ariaLabel: "Configurações" },
   ];
@@ -231,6 +257,16 @@ export const ComprasWebShell = () => {
               <RequireAuth>
                 <RequireGroup>
                   <StockItemDetailsPage />
+                </RequireGroup>
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/freezer"
+            element={
+              <RequireAuth>
+                <RequireGroup>
+                  <FreezerPage />
                 </RequireGroup>
               </RequireAuth>
             }

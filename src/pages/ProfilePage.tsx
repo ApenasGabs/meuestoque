@@ -23,6 +23,7 @@ import {
 } from "../lib/webData";
 import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
+import { useFreezerStore } from "../stores/freezerStore";
 import { useStockStore } from "../stores/stockStore";
 
 export const ProfilePage = (): ReactElement => {
@@ -38,6 +39,7 @@ export const ProfilePage = (): ReactElement => {
   const setAllGroups = useGroupStore((state) => state.setAllGroups);
   const clearAllGroupState = useGroupStore((state) => state.clearAllGroupState);
   const clearStock = useStockStore((state) => state.clearStock);
+  const clearFreezer = useFreezerStore((state) => state.clearFreezer);
   const { fontSize, setFontSize } = useFontSizePreference();
   const storedTheme = getStoredTheme();
   const [members, setMembers] = useState<MemberRecord[]>([]);
@@ -107,6 +109,7 @@ export const ProfilePage = (): ReactElement => {
       useAuthStore.getState().clearUser();
       clearAllGroupState();
       clearStock();
+      clearFreezer();
       navigate("/login");
     } catch (logoutError) {
       setError(logoutError instanceof Error ? logoutError.message : "Falha ao sair");

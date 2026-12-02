@@ -43,6 +43,58 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### ❄️ (02/12/2026) Feat: Nova Aba de Produtos Congelados e Conservação a Frio (Issue #62)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["ComprasWebShell.tsx (Dock + Rota /freezer)"] --> B["FreezerPage.tsx"]
+    B --> C["useFreezerStore (Zustand + persist)"]
+    B --> D["FreezerItemCard.tsx & FreezerItemModal.tsx"]
+    C --> E["freezerService.ts"]
+    D --> F["freezerRules.ts (Presets Térmicos & Alertas)"]
+    E -->|"RLS is_group_member(group_id)"| G[("Supabase: freezer_items")]
+    E -->|"autoAddToShoppingList"| H[("Supabase: items / shopping_lists")]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261202_02_create_freezer_items.sql` | Criação da tabela `freezer_items` com mapeamento completo (origem, categoria, tags, prazos térmicos, porções, embalagem, compartimento, status, método de descongelamento), índices e RLS por `is_group_member(group_id)` |
+| `src/domain/freezerRules.ts` | Tipos, presets de validade por categoria, cálculo seguro de datas locais sem desvio UTC, alertas térmicos no freezer/geladeira, resumo e motor de filtros |
+| `src/services/freezerService.ts` | Camada Supabase (`loadFreezerItemsFromSupabase`, `upsertFreezerItemInSupabase`, `deleteFreezerItemInSupabase`, `sendFreezerItemToShoppingList`) com fallback gracioso caso a migration ainda não esteja aplicada |
+| `src/stores/freezerStore.ts` | Store Zustand persistida para o ciclo completo (`congelado -> descongelando -> pronto -> consumido | descartado`) e ações CRUD |
+| `src/components/Icons/SnowflakeIcon.tsx` | Ícone SVG acessível de floco de neve para navegação e cards |
+| `src/features/freezer/components/FreezerItemCard.tsx` | Card operacional com badges de gaveta, tempo de congelamento, alertas e ações rápidas (Descongelar, Pronto, Consumir -1, Lista, Editar, Descartar, Excluir) |
+| `src/features/freezer/components/FreezerItemModal.tsx` | Modal de cadastro e edição com cálculo automático de validade por categoria e validação inline |
+| `src/pages/FreezerPage.tsx` | Página `/freezer` com estatísticas no topo, busca, chips operacionais e filtro por gaveta |
+| `src/ComprasWebShell.tsx` | Registro da rota `/freezer` protegida por `RequireAuth` + `RequireGroup` e item "Congelados" no menu inferior com badge de alertas térmicos |
+| `src/pages/ProfilePage.tsx` | Limpeza do estado `useFreezerStore` no logout |
+| `src/domain/freezerRules.test.ts` | Testes unitários das regras térmicas, alertas e filtros |
+| `src/stores/freezerStore.test.ts` | Testes unitários da store Zustand e transições de ciclo de vida |
+| `src/pages/FreezerPage.test.tsx` | Testes de integração da `FreezerPage` e `FreezerItemModal` |
+| `AI_KNOWLEDGE_BASE.md` | Registro arquitetural e de regras de negócio desta feature |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Alimentos congelados seguem ciclo de vida próprio: congelado -> descongelando -> pronto -> consumido | descartado.
+REGRA 2: Ao acionar "Descongelar", data_inicio_descongelamento recebe o timestamp atual e limite_consumo_descongelado é calculado somando dias_validade_descongelado para alertar quando o prazo na geladeira estiver próximo (<= 24h) ou vencido.
+REGRA 3: Presets de segurança alimentar (FREEZER_CATEGORY_PRESETS) sugerem automaticamente a validade no freezer e os dias seguros pós-descongelamento ao selecionar categoria ou data de congelamento quando sugestao_automatica_validade está ativo.
+REGRA 4: Baixas via "Consumir (-1)" decrementam quantidade e transicionam automaticamente para status 'consumido' quando o saldo atinge 0.
+REGRA 5: O atalho "Lista" reutiliza autoAddToShoppingList evitando duplicidade na lista de compras ativa do grupo.
+```
+
+#### Comportamento
+- Usuários autenticados com grupo ativo acessam a aba **Congelados** (`/freezer`) diretamente pela barra inferior de navegação, que exibe badge com o total de alertas térmicos.
+- A tela principal exibe métricas consolidadas (itens congelados, porções disponíveis, em descongelamento e alertas), busca por nome/tags/preparo e chips de filtragem rápida incluindo seleção por gaveta/compartimento e histórico.
+- Os cards destacam visualmente itens vencendo no freezer (<= 15 dias) ou próximos do limite de consumo pós-descongelamento na geladeira, oferecendo ações em 1 clique.
+
+#### Checklist de Aceite
+- [x] Lint passando (0 erros ESLint)
+- [x] Typecheck passando (0 erros TypeScript)
+- [x] Testes unitários passando (41 suites, 340 testes verdes)
+- [x] Build de produção concluído com sucesso
+
 ### 🧱 (02/12/2026) Fix/CI: Correção das Falhas Pré-Existentes de E2E, Schema Supabase e Sync Fork na Main (APE-889)
 
 #### Arquitetura
