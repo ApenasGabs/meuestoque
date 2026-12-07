@@ -30,7 +30,7 @@ export const registerInsightTools = (server: unknown) => {
 
       let query = supabase
         .from("stock_movements")
-        .select("criado_em, quantidade, tipo, stock_items!inner(nome, unidade, group_id)")
+        .select("criado_em, quantidade, tipo, stock_items!stock_movements_stock_item_id_fkey!inner(nome, unidade, group_id)")
         .eq("stock_items.group_id", groupId)
         .in("tipo", ["consumo", "saida", "consumo_auto"])
         .gte("criado_em", thresholdISO)
@@ -122,7 +122,7 @@ export const registerInsightTools = (server: unknown) => {
 
       const { data, error } = await supabase
         .from("store_price_history")
-        .select("data_cotacao, preco, loja_nome, filial_id")
+        .select("data_cotacao, preco, loja, filial_nome, filial_id")
         .ilike("produto_nome", `%${(args as { produto?: string }).produto}%`)
         .gte("data_cotacao", threshold.toISOString())
         .order("data_cotacao", { ascending: false })
@@ -362,7 +362,7 @@ export const registerInsightTools = (server: unknown) => {
       let query = supabase
         .from("stock_movements")
         .select(
-          "id, stock_item_id, item_id, tipo, quantidade, custo_unitario_ref, criado_em, stock_items!inner(id, nome, categoria, unidade, group_id)",
+          "id, stock_item_id, item_id, tipo, quantidade, custo_unitario_ref, criado_em, stock_items!stock_movements_stock_item_id_fkey!inner(id, nome, categoria, unidade, group_id)",
         )
         .eq("stock_items.group_id", groupId)
         .lte("criado_em", asOfIso)
