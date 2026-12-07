@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.32.2](https://github.com/ApenasGabs/meuestoque/compare/v1.32.1...v1.32.2) (2026-12-07)
+
+### 🐛 Bug Fixes
+
+* 🐛 corrigir queries Supabase (PGRST201 e loja_nome) ([#82](https://github.com/ApenasGabs/meuestoque/issues/82)) ([387416f](https://github.com/ApenasGabs/meuestoque/commit/387416fc79088e4a713090c51e7237d0b561179d))
+
 ## [1.32.1](https://github.com/ApenasGabs/meuestoque/compare/v1.32.0...v1.32.1) (2026-12-07)
 
 ### 🐛 Bug Fixes
