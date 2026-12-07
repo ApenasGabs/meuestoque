@@ -138,6 +138,37 @@ describe("MCP Auth & Friendly Group Resolution", () => {
     errorSpy.mockRestore();
   });
 
+  it("logs code and sanitized message when group_members query fails without leaking keys", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    rpcMock.mockResolvedValue({
+      data: [{ user_id: "user-123", access_token: "jwt-123", scopes: ["read"] }],
+      error: null,
+    });
+    createClientMock.mockImplementation(() => ({
+      rpc: rpcMock,
+      from: vi.fn(() => ({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockResolvedValue({
+          data: null,
+          error: {
+            code: "PGRST500",
+            message: `DB error with ${VALID_KEY} and Bearer secret.jwt.token`,
+          },
+        }),
+      })),
+    }));
+
+    await expect(authenticateRequest(`Bearer ${VALID_KEY}`)).rejects.toThrow(
+      "Erro interno ao validar grupos do usuario",
+    );
+    expect(errorSpy).toHaveBeenCalledWith("[MCP Auth] Erro ao buscar grupos:", {
+      code: "PGRST500",
+      message: "DB error with mest_*** and Bearer ***",
+    });
+
+    errorSpy.mockRestore();
+  });
+
   it("resolves group by UUID or case-insensitive/accent-insensitive name and lists clear names on ambiguity", () => {
     const groups = [
       { id: "11111111-1111-4111-8111-111111111111", nome: "Casa Principal" },
