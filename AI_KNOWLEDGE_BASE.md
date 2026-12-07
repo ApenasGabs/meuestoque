@@ -43,6 +43,44 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 🐛 (07/12/2026) Fix: Mitigação de Memory Leak no `/api/mcp`, Logs de Auth e Limite de RAM (Issue #77)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Request /api/mcp ou /api/oauth/token"] --> B["getAnonClient() (Singleton Supabase Anon)"]
+    B -->|"RPC exchange_mcp_api_key"| C["Supabase Postgres"]
+    A -->|"Falha na troca"| D["sanitizeAuthErrorText() -> console.error(code, message)"]
+    E["docker-compose.yml (512M)"] -->|"--max-old-space-size=384"| F["dist-server/index.mjs"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/auth.ts` | Reutilização de singleton `anonClient` em `authenticateApiKey`, `detectSessionInUrl: false`, `resetAnonClientForTests` e log estruturado com `code` + `message` sanitizado (`sanitizeAuthErrorText`) |
+| `api/oauth/token.ts` | Reutilização de singleton `anonClient` na troca de código OAuth (`exchange_mcp_oauth_code`) |
+| `docker-compose.yml` | Aumento do limite de memória do container de `256M` para `512M` e flag `--max-old-space-size=384` no comando Node |
+| `package.json` | Adicionada flag `--max-old-space-size=384` no script `start` |
+| `src/mcp/__tests__/mcp.test.ts` | Testes unitários para reutilização do client anon e log sanitizado de erro sem vazamento de chaves |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Reutilizar um único SupabaseClient anon por processo (getAnonClient) em vez de instanciar createClient() a cada request MCP/OAuth.
+REGRA 2: Em erro de exchange_mcp_api_key ou group_members, registrar { code, message } com redação de mest_pat_/mest_oa_/Bearer.
+REGRA 3: Limitar heap V8 (--max-old-space-size=384) dentro de container 512M para evitar pressão de GC e OOM restarts.
+```
+
+#### Comportamento
+- Chamadas consecutivas a `/api/mcp` com `mest_pat_*` / `mest_oa_*` reutilizam o mesmo client anon para `exchange_mcp_api_key`.
+- Falhas de rede/timeout na troca da chave passam a logar `code` (`"unknown"` se vazio) e `message` sanitizada sem expor tokens.
+- O servidor Node inicia com teto explícito de old-space (`384 MB`) compatível com limite de container `512M` (aplicar também em `/var/lib/casaos/apps/meuestoque/docker-compose.yml` no host Dell).
+
+#### Checklist de Aceite
+- [x] Lint passando (`npm run lint`)
+- [x] Typecheck passando (`npm run typecheck`)
+- [x] Testes unitários passando (`npm test` — 41 arquivos, 344 testes)
+- [x] Build de produção e servidor passando (`npm run build` e `npm run build:server`)
+
 ### ❄️ (02/12/2026) Feat: Nova Aba de Produtos Congelados e Conservação a Frio (Issue #62)
 
 #### Arquitetura
