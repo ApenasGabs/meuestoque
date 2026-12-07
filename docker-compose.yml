@@ -15,7 +15,7 @@ services:
       - /DATA/Projetos/meuestoque/.env
     volumes:
       - /DATA/Projetos/meuestoque:/app
-    command: ["node", "dist-server/index.mjs"]
+    command: ["node", "--max-old-space-size=384", "dist-server/index.mjs"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3007/health || exit 1"]
       interval: 30s
@@ -24,7 +24,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 512M
 
 x-casaos:
   architectures:
