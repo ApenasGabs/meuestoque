@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { authenticateRequest, McpAuthError, resolveGroupId } from "../auth";
+import { authenticateRequest, McpAuthError, resetAnonClientForTests, resolveGroupId } from "../auth";
 import { extractWriteContext } from "../context";
 import { registerStockTools, computeStockNameSimilarity } from "../tools/stock";
 import { registerInsightTools } from "../tools/insights";
@@ -30,6 +30,7 @@ const buildFakeClient = (
 });
 
 beforeEach(() => {
+  resetAnonClientForTests();
   rpcMock.mockReset();
   createClientMock.mockReset();
   createClientMock.mockImplementation(() => buildFakeClient());
@@ -103,6 +104,38 @@ describe("MCP Auth & Friendly Group Resolution", () => {
     expect(ctx.userId).toBe("u3");
     expect(ctx.authMethod).toBe("api_key");
     expect(rpcMock).toHaveBeenCalledWith("exchange_mcp_api_key", { p_key: OAUTH_KEY });
+  });
+
+  it("reuses a single anon Supabase client across multiple API key exchanges", async () => {
+    rpcMock.mockResolvedValue({
+      data: [{ access_token: "short.jwt.token", user_id: "u2", scopes: ["read"] }],
+      error: null,
+    });
+
+    await authenticateRequest(`Bearer ${VALID_KEY}`);
+    await authenticateRequest(`Bearer ${VALID_KEY}`);
+
+    // 1 anon client (reutilizado) + 2 buildClient com JWT autenticado = 3 chamadas
+    expect(createClientMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("logs code and sanitized message when exchange_mcp_api_key fails without leaking keys", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    rpcMock.mockResolvedValue({
+      data: null,
+      error: {
+        code: "",
+        message: `FetchError: timeout calling RPC with ${VALID_KEY} and Bearer secret.jwt.token`,
+      },
+    });
+
+    await expect(authenticateRequest(`Bearer ${VALID_KEY}`)).rejects.toThrow("Unauthorized");
+    expect(errorSpy).toHaveBeenCalledWith("[MCP Auth] Falha na troca da chave:", {
+      code: "unknown",
+      message: "FetchError: timeout calling RPC with mest_*** and Bearer ***",
+    });
+
+    errorSpy.mockRestore();
   });
 
   it("resolves group by UUID or case-insensitive/accent-insensitive name and lists clear names on ambiguity", () => {

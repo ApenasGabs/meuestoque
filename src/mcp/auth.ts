@@ -99,8 +99,32 @@ interface ExchangeRow {
 const buildClient = (accessToken: string): SupabaseClient =>
   createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
+
+let anonClient: SupabaseClient | null = null;
+
+const getAnonClient = (): SupabaseClient => {
+  if (!anonClient) {
+    anonClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+  }
+  return anonClient;
+};
+
+/**
+ * Reseta o client anon reutilizado em memoria (uso exclusivo em testes unitarios).
+ */
+export const resetAnonClientForTests = (): void => {
+  anonClient = null;
+};
+
+const sanitizeAuthErrorText = (value: string | undefined): string =>
+  (value ?? "")
+    .replace(/mest_(?:pat|oa)_[A-Za-z0-9_-]+/g, "mest_***")
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer ***")
+    .trim();
 
 const authenticateApiKey = async (
   apiKey: string,
@@ -109,14 +133,17 @@ const authenticateApiKey = async (
     throw new McpAuthError("Unauthorized");
   }
 
-  const anon = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const anon = getAnonClient();
   const { data, error } = await anon.rpc("exchange_mcp_api_key", { p_key: apiKey });
   const row = (Array.isArray(data) ? data[0] : null) as ExchangeRow | null;
 
   if (error || !row?.access_token) {
-    if (error) console.error("[MCP Auth] Falha na troca da chave:", error.code);
+    if (error) {
+      console.error("[MCP Auth] Falha na troca da chave:", {
+        code: error.code || "unknown",
+        message: sanitizeAuthErrorText(error.message) || "unknown",
+      });
+    }
     throw new McpAuthError("Unauthorized");
   }
 
@@ -167,7 +194,10 @@ export const authenticateRequest = async (
     .eq("user_id", userId);
 
   if (memberError) {
-    console.error("[MCP Auth] Erro ao buscar grupos:", memberError.code);
+    console.error("[MCP Auth] Erro ao buscar grupos:", {
+      code: memberError.code || "unknown",
+      message: sanitizeAuthErrorText(memberError.message) || "unknown",
+    });
     throw new Error("Erro interno ao validar grupos do usuario");
   }
 
