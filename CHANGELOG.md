@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.32.3](https://github.com/ApenasGabs/meuestoque/compare/v1.32.2...v1.32.3) (2026-12-07)
+
+### 🐛 Bug Fixes
+
+* **nfce:** restaurar consulta pública de NFC-e da SEFAZ-SP no servidor Dell ([#80](https://github.com/ApenasGabs/meuestoque/issues/80)) ([42a24b3](https://github.com/ApenasGabs/meuestoque/commit/42a24b3e3c9529b7c42576a3e94aee6652f1b516))
+
+### 🧪 Tests
+
+* **mcp:** 🧪 atender apontamentos do review no PR [#81](https://github.com/ApenasGabs/meuestoque/issues/81) ([#83](https://github.com/ApenasGabs/meuestoque/issues/83)) ([9d26b36](https://github.com/ApenasGabs/meuestoque/commit/9d26b3626be3db0ad299d955853ded704dbbd82c))
+
 ## [1.32.2](https://github.com/ApenasGabs/meuestoque/compare/v1.32.1...v1.32.2) (2026-12-07)
 
 ### 🐛 Bug Fixes
