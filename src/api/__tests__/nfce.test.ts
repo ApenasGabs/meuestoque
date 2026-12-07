@@ -172,4 +172,96 @@ describe("api/nfce Edge Function", () => {
     expect(body.data.emitente).toBe("SUPERMERCADO TESTE");
     expect(body.data.itens).toHaveLength(1);
   });
+
+  it("deve retornar 422 quando a SEFAZ retornar Request Rejected do WAF", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(
+      new Response("<html><head><title>Request Rejected</title></head><body>The requested URL was rejected.</body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+    );
+
+    const chave = "35261000000000000000652080000474581006519038";
+    const req = new Request("http://localhost/api/nfce", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chave }),
+    });
+
+    const res = await handleNfce(req);
+
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("rejeitada pela SEFAZ");
+  });
+
+  it("deve seguir redirecionamento autorizado na SEFAZ-SP preservando cookies de sessão", async () => {
+    const validHtml = `
+      <html>
+        <body>
+          <div class="txtTopo">SUPERMERCADO REDIRECT</div>
+          <table id="tabResult">
+            <tr id="Item + 1">
+              <td>
+                <span class="txtTit">ARROZ BRANCO 5KG</span>
+                <span class="RCod">456</span>
+                <span class="Rqtd">Qtde.: 1</span>
+                <span class="RUN">UN: PC</span>
+                <span class="RvlUnit">Vl. Unit.: 24,50</span>
+              </td>
+              <td><span class="valor">24,50</span></td>
+            </tr>
+          </table>
+          <span class="totalNumb">24,50</span>
+        </body>
+      </html>
+    `;
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: {
+            location: "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx",
+            "set-cookie": "ASP.NET_SessionId=abc123; path=/; HttpOnly",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(validHtml, {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        }),
+      );
+    globalThis.fetch = fetchMock;
+
+    const chave = "35261000000000000000652080000474581006519038";
+    const req = new Request("http://localhost/api/nfce", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chave }),
+    });
+
+    const res = await handleNfce(req);
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondCallInit = fetchMock.mock.calls[1]?.[1] as { headers?: Record<string, string> };
+    expect(secondCallInit?.headers?.Cookie).toContain("ASP.NET_SessionId=abc123");
+  });
+
+  it("deve rejeitar imediatamente fetchWithNodeHttps quando o AbortSignal já estiver abortado", async () => {
+    const { fetchWithNodeHttps } = await import("../../../api/nfce");
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      fetchWithNodeHttps(
+        "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx",
+        {},
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
 });

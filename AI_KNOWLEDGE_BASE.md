@@ -43,6 +43,44 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 🐛 (07/12/2026) Fix: Restauração da Consulta Pública NFC-e SEFAZ-SP no Servidor Dell (Issue #78)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Cliente /api/nfce"] --> B["Validação SSRF (ALLOWED_HOSTS + HTTPS + 44 dígitos)"]
+    B --> C{"Runtime Node.js (não-teste)?"}
+    C -->|"Sim (Dell / Node 22)"| D["fetchWithNodeHttps (node:https + node:zlib + Cookie Jar)"]
+    C -->|"Não (Vercel Edge / Vitest)"| E["fetchWithWebFetch (globalThis.fetch)"]
+    D --> F["SEFAZ-SP (WAF F5 BIG-IP ASM -> 200 OK)"]
+    E --> F
+    F --> G["parseNfceHtml -> JSON estruturado"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `api/nfce.ts` | Diagnóstico do bloqueio F5 BIG-IP ASM (causado pelo fingerprint HTTP/TLS do `undici` em `fetch()` do Node 22, não por IP/ASN); adicionado transporte `fetchWithNodeHttps` via `node:https`/`node:zlib`, headers modernos de navegador, suporte a redirecionamentos com `Cookie` jar e manutenção da allowlist SSRF e timeout |
+| `src/api/__tests__/nfce.test.ts` | Adicionados testes unitários para rejeição WAF (`422`), encaminhamento de cookies em redirecionamento autorizado (`302`) e abort imediato em `fetchWithNodeHttps` |
+| `AI_KNOWLEDGE_BASE.md` | Registro do diagnóstico F5 WAF e arquitetura dual-transport do `/api/nfce` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Em runtime Node.js (fora de testes), /api/nfce usa node:https (fetchWithNodeHttps) em vez de globalThis.fetch (undici), pois o WAF F5 BIG-IP ASM da SEFAZ-SP rejeita o fingerprint do undici com "<title>Request Rejected</title>" enquanto aceita node:https/curl saindo do mesmo IP do servidor Dell.
+REGRA 2: Em runtime Edge (Vercel) ou ambiente de teste (NODE_ENV=test / VITEST), o endpoint utiliza globalThis.fetch mantendo compatibilidade com Edge e mocks de testes.
+REGRA 3: Todos os redirecionamentos (até 3 hops) continuam estritamente validados contra ALLOWED_HOSTS e protocolo HTTPS, preservando cookies de sessão/F5 entre saltos.
+```
+
+#### Comportamento
+- Consultas a `ConsultaPublica.aspx` e `ConsultaQRCode.aspx` saindo do servidor Dell (Node 22) passam pelo WAF F5 BIG-IP ASM da SEFAZ-SP sem retornar `Request Rejected`.
+- Proteção SSRF (allowlist `www.nfce.fazenda.sp.gov.br`, `nfce.fazenda.sp.gov.br`, `satsp.fazenda.sp.gov.br`), validação de chave de 44 dígitos e timeout de 8s permanecem preservados.
+
+#### Checklist de Aceite
+- [x] Lint passando (`npm run lint`)
+- [x] Typecheck passando (`npm run typecheck`)
+- [x] Testes unitários passando (`npm test`)
+- [x] Build de produção e servidor passando (`npm run build` e `npm run build:server`)
+
 ### 🐛 (07/12/2026) Fix: Desambiguação de FK em `stock_movements` (PGRST201) e Alinhamento de Coluna em `store_price_history` (Issue #79)
 
 #### Arquitetura
