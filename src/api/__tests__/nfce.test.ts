@@ -264,4 +264,129 @@ describe("api/nfce Edge Function", () => {
       ),
     ).rejects.toMatchObject({ name: "AbortError" });
   });
+
+  it("deve decodificar resposta gzip e extrair cookies/location via fetchWithNodeHttps", async () => {
+    const { fetchWithNodeHttps } = await import("../../../api/nfce");
+    const gzipBytes = new Uint8Array([
+      31, 139, 8, 0, 0, 0, 0, 0, 0, 3, 179, 201, 40, 201, 205, 177, 179, 73, 202,
+      79, 169, 180, 243, 203, 47, 73, 84, 240, 247, 182, 209, 7, 243, 108, 244,
+      193, 82, 0, 95, 26, 198, 160, 33, 0, 0, 0,
+    ]);
+
+    const mockHttps = {
+      request: (
+        _url: string,
+        _options: { method: string; headers: Record<string, string>; signal?: AbortSignal },
+        callback: (res: {
+          statusCode?: number;
+          headers: Record<string, string | string[] | undefined>;
+          on: (event: string, listener: (chunk?: Uint8Array | Error) => void) => void;
+        }) => void,
+      ) => {
+        const reqListeners: Record<string, (err: Error) => void> = {};
+        return {
+          on: (event: string, listener: (err: Error) => void) => {
+            reqListeners[event] = listener;
+          },
+          destroy: (err?: Error) => {
+            if (err && reqListeners.error) reqListeners.error(err);
+          },
+          end: () => {
+            const resListeners: Record<string, (chunk?: Uint8Array | Error) => void> = {};
+            callback({
+              statusCode: 302,
+              headers: {
+                location: "/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx",
+                "set-cookie": ["ASP.NET_SessionId=xyz789; path=/; HttpOnly"],
+                "content-encoding": "gzip",
+                "content-type": "text/html; charset=utf-8",
+              },
+              on: (event, listener) => {
+                resListeners[event] = listener;
+              },
+            });
+            resListeners.data?.(gzipBytes);
+            resListeners.end?.();
+          },
+        };
+      },
+    };
+
+    const controller = new AbortController();
+    const result = await fetchWithNodeHttps(
+      "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx",
+      { Accept: "text/html" },
+      controller.signal,
+      mockHttps,
+    );
+
+    expect(result.status).toBe(302);
+    expect(result.location).toBe("/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx");
+    expect(result.setCookies).toEqual(["ASP.NET_SessionId=xyz789; path=/; HttpOnly"]);
+    expect(result.body).toBe("<html><body>Nota OK</body></html>");
+  });
+
+  it("deve rejeitar fetchWithNodeHttps quando abortado após o início da requisição", async () => {
+    const { fetchWithNodeHttps } = await import("../../../api/nfce");
+    const mockHttps = {
+      request: (
+        _url: string,
+        options: { method: string; headers: Record<string, string>; signal?: AbortSignal },
+      ) => {
+        const reqListeners: Record<string, (err: Error) => void> = {};
+        options.signal?.addEventListener("abort", () => {
+          const abortErr = new Error("The operation was aborted");
+          abortErr.name = "AbortError";
+          reqListeners.error?.(abortErr);
+        });
+        return {
+          on: (event: string, listener: (err: Error) => void) => {
+            reqListeners[event] = listener;
+          },
+          destroy: () => {},
+          end: () => {},
+        };
+      },
+    };
+
+    const controller = new AbortController();
+    const pending = fetchWithNodeHttps(
+      "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx",
+      {},
+      controller.signal,
+      mockHttps,
+    );
+
+    setTimeout(() => controller.abort(), 5);
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("deve encerrar após atingir o limite máximo de redirecionamentos (4º redirect)", async () => {
+    const redirectResponse = () =>
+      new Response(null, {
+        status: 302,
+        headers: {
+          location: "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx",
+        },
+      });
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(redirectResponse())
+      .mockResolvedValueOnce(redirectResponse())
+      .mockResolvedValueOnce(redirectResponse())
+      .mockResolvedValueOnce(redirectResponse());
+    globalThis.fetch = fetchMock;
+
+    const chave = "35261000000000000000652080000474581006519038";
+    const req = new Request("http://localhost/api/nfce", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chave }),
+    });
+
+    const res = await handleNfce(req);
+    expect(res.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });

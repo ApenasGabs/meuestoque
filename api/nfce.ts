@@ -56,7 +56,7 @@ interface NodeClientRequest {
   end: () => void;
 }
 
-interface NodeHttpsModule {
+export interface NodeHttpsModule {
   request: (
     url: string,
     options: { method: string; headers: Record<string, string>; signal?: AbortSignal },
@@ -137,14 +137,27 @@ const decodeResponseBody = async (
  * @param url - URL HTTPS autorizada da SEFAZ-SP
  * @param headers - Cabeçalhos HTTP de navegador
  * @param signal - AbortSignal para controle de timeout
+ * @param httpsModule - Implementação opcional de `node:https` para injeção em testes
  * @returns Resposta normalizada com status, redirecionamento, cookies e HTML
+ * @throws {Error} Quando o `signal` é abortado (`AbortError`), ocorre falha de rede/stream,
+ * erro ao importar módulos nativos (`node:https`/`node:zlib`) ou falha na descompressão do corpo.
+ * @example
+ * ```ts
+ * const controller = new AbortController();
+ * const res = await fetchWithNodeHttps(
+ *   "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx",
+ *   { Accept: "text/html" },
+ *   controller.signal,
+ * );
+ * ```
  */
 export const fetchWithNodeHttps = async (
   url: string,
   headers: Record<string, string>,
   signal: AbortSignal,
+  httpsModule?: NodeHttpsModule,
 ): Promise<UpstreamResponse> => {
-  const https = await importNodeModule<NodeHttpsModule>("node:https");
+  const https = httpsModule ?? (await importNodeModule<NodeHttpsModule>("node:https"));
 
   return new Promise<UpstreamResponse>((resolve, reject) => {
     if (signal.aborted) {
