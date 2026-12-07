@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.32.1](https://github.com/ApenasGabs/meuestoque/compare/v1.32.0...v1.32.1) (2026-12-07)
+
+### 🐛 Bug Fixes
+
+* **mcp:** 🐛 reutilizar client anon Supabase, melhorar log de auth e ajustar limite de RAM ([#81](https://github.com/ApenasGabs/meuestoque/issues/81)) ([9a5c5ae](https://github.com/ApenasGabs/meuestoque/commit/9a5c5ae60719c0708ceef89e5f8e91a1b636cca7))
+
 ## [1.32.0](https://github.com/ApenasGabs/meuestoque/compare/v1.31.1...v1.32.0) (2026-12-02)
 
 ### ✨ Features
