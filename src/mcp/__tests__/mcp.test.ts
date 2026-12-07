@@ -1821,12 +1821,13 @@ describe("MCP Issue #70 Temporal Ledger (get_stock_as_of)", () => {
     const lteMock = vi.fn(() => ({ order: orderMock }));
     const eqMock = vi.fn(() => ({ lte: lteMock }));
 
+    const selectMock = vi.fn(() => ({ eq: eqMock }));
     const fakeSupabase = {
       rpc: rpcMock,
       from: vi.fn((table: string) => {
         expect(table).toBe("stock_movements");
         return {
-          select: vi.fn(() => ({ eq: eqMock })),
+          select: selectMock,
         };
       }),
     };
@@ -1847,6 +1848,9 @@ describe("MCP Issue #70 Temporal Ledger (get_stock_as_of)", () => {
       extra,
     );
 
+    expect(selectMock).toHaveBeenCalledWith(
+      expect.stringContaining("stock_items!stock_movements_stock_item_id_fkey!inner("),
+    );
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.total_itens).toBe(1);
     expect(parsed.itens[0].quantidade_as_of).toBe(7);
@@ -1869,6 +1873,98 @@ describe("MCP Issue #70 Temporal Ledger (get_stock_as_of)", () => {
     await expect(
       tools["get_stock_as_of"]({ as_of: "data-invalida" }, extra),
     ).rejects.toThrow("Parâmetro 'as_of' inválido");
+  });
+});
+
+describe("MCP Issue #79 Supabase Query Fixes (insights.ts)", () => {
+  it("get_consumption_history disambiguates stock_items FK via stock_movements_stock_item_id_fkey", async () => {
+    const { tools } = setupInsightTools();
+    const rows = [
+      {
+        criado_em: "2026-12-01T12:00:00.000Z",
+        quantidade: 2,
+        tipo: "consumo",
+        stock_items: { nome: "Arroz 5kg", unidade: "Pct", group_id: "g1" },
+      },
+    ];
+    const limitMock = vi.fn().mockResolvedValue({ data: rows, error: null });
+    const orderMock = vi.fn(() => ({ limit: limitMock }));
+    const gteMock = vi.fn(() => ({ order: orderMock }));
+    const inMock = vi.fn(() => ({ gte: gteMock }));
+    const eqMock = vi.fn(() => ({ in: inMock }));
+    const selectMock = vi.fn(() => ({ eq: eqMock }));
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        expect(table).toBe("stock_movements");
+        return { select: selectMock };
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const result = await tools["get_consumption_history"]({ dias: 30 }, extra);
+    expect(selectMock).toHaveBeenCalledWith(
+      "criado_em, quantidade, tipo, stock_items!stock_movements_stock_item_id_fkey!inner(nome, unidade, group_id)",
+    );
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed).toEqual([
+      {
+        data: "2026-12-01T12:00:00.000Z",
+        nome: "Arroz 5kg",
+        unidade: "Pct",
+        quantidade: 2,
+      },
+    ]);
+  });
+
+  it("get_price_trend selects valid store_price_history columns (loja, filial_nome, filial_id) instead of loja_nome", async () => {
+    const { tools } = setupInsightTools();
+    const rows = [
+      {
+        data_cotacao: "2026-12-01",
+        preco: 24.9,
+        loja: "tenda",
+        filial_nome: "Tenda Campinas",
+        filial_id: 12,
+      },
+    ];
+    const limitMock = vi.fn().mockResolvedValue({ data: rows, error: null });
+    const orderMock = vi.fn(() => ({ limit: limitMock }));
+    const gteMock = vi.fn(() => ({ order: orderMock }));
+    const ilikeMock = vi.fn(() => ({ gte: gteMock }));
+    const selectMock = vi.fn<(cols: string) => { ilike: typeof ilikeMock }>(() => ({
+      ilike: ilikeMock,
+    }));
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        expect(table).toBe("store_price_history");
+        return { select: selectMock };
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const result = await tools["get_price_trend"]({ produto: "Arroz", dias: 30 }, extra);
+    expect(selectMock).toHaveBeenCalledWith("data_cotacao, preco, loja, filial_nome, filial_id");
+    expect(selectMock.mock.calls[0]?.[0]).not.toContain("loja_nome");
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed).toEqual(rows);
   });
 });
 

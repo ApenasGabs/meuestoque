@@ -43,6 +43,38 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 🐛 (07/12/2026) Fix: Desambiguação de FK em `stock_movements` (PGRST201) e Alinhamento de Coluna em `store_price_history` (Issue #79)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["MCP Tools (src/mcp/tools/insights.ts)"] -->|"get_consumption_history / get_stock_as_of"| B["stock_movements -> stock_items!stock_movements_stock_item_id_fkey!inner"]
+    A -->|"get_price_trend"| C["store_price_history (loja, filial_nome, filial_id)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/tools/insights.ts` | Desambiguado embed de `stock_items` em `stock_movements` usando `stock_items!stock_movements_stock_item_id_fkey!inner(...)` em `get_consumption_history` e `get_stock_as_of`; substituída coluna inexistente `loja_nome` por `loja, filial_nome, filial_id` em `get_price_trend` |
+| `src/mcp/__tests__/mcp.test.ts` | Adicionados testes unitários para `get_consumption_history` e `get_price_trend`, além de asserção explícita da FK desambiguada no fallback de `get_stock_as_of` |
+| `AI_KNOWLEDGE_BASE.md` | Registro da correção das queries PostgREST/Postgres da Issue #79 |
+
+#### Lógica de Decisão
+```text
+REGRA 1: A tabela stock_movements possui duas FKs para stock_items (item_id legada e stock_item_id canônica V2). Todo embed PostgREST em stock_movements deve explicitar stock_items!stock_movements_stock_item_id_fkey!inner(...) para evitar PGRST201.
+REGRA 2: A tabela store_price_history (migration 20260913_01) expõe as colunas loja e filial_nome (não loja_nome). Consultas devem selecionar loja, filial_nome e filial_id.
+```
+
+#### Comportamento
+- `get_consumption_history` e o fallback de `get_stock_as_of` executam join explícito via `stock_movements_stock_item_id_fkey`, eliminando erros `PGRST201`.
+- `get_price_trend` consulta `data_cotacao, preco, loja, filial_nome, filial_id`, eliminando erros SQL `42703` (`column store_price_history.loja_nome does not exist`).
+
+#### Checklist de Aceite
+- [x] Lint passando (`npm run lint`)
+- [x] Typecheck passando (`npm run typecheck`)
+- [x] Testes unitários passando (`npm test`)
+- [x] Build de produção concluído sem erros (`npm run build`)
+
 ### ❄️ (02/12/2026) Feat: Nova Aba de Produtos Congelados e Conservação a Frio (Issue #62)
 
 #### Arquitetura
