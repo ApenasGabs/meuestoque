@@ -115,6 +115,7 @@ const getAnonClient = (): SupabaseClient => {
 
 /**
  * Reseta o client anon reutilizado em memoria (uso exclusivo em testes unitarios).
+ * @returns Nao retorna valor.
  */
 export const resetAnonClientForTests = (): void => {
   anonClient = null;
