@@ -55,6 +55,11 @@ export const McpKeysSection = ({ appName, appTitle }: McpKeysSectionProps): Reac
   const [copied, setCopied] = useState<string | null>(null);
 
   const mcpUrl = `https://${appName}.apenasgabs.dev/api/mcp`;
+  const coreProfileUrl = (() => {
+    const url = new URL(mcpUrl);
+    url.searchParams.set("profile", "core");
+    return url.toString();
+  })();
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -224,7 +229,7 @@ export const McpKeysSection = ({ appName, appTitle }: McpKeysSectionProps): Reac
             </code>
             <p className="text-xs text-base-content/70" data-testid="mcp-key-profile-hint">
               Dica para agentes com janela enxuta: use{" "}
-              <code className="font-mono">{mcpUrl}?profile=core</code> (15 tools essenciais) ou
+              <code className="font-mono">{coreProfileUrl}</code> (15 tools essenciais) ou
               combine perfis como <code className="font-mono">?profile=core,analytics</code>.
             </p>
             <div className="flex flex-wrap gap-2">

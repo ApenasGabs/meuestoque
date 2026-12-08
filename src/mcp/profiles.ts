@@ -59,17 +59,22 @@ const isMcpProfile = (value: string): value is McpProfile =>
 /**
  * Parses the `?profile=` query parameter into validated MCP profiles.
  * Empty or missing values default to `["full"]` for backwards compatibility.
+ *
+ * @param rawProfile - Raw query parameter value from `?profile=`.
+ * @returns Parsed profile list and canonical cache key, or validation error details.
+ * @example
+ * const parsed = parseMcpProfiles("core,analytics");
  */
 export const parseMcpProfiles = (rawProfile: string | null | undefined): ParsedMcpProfiles => {
-  const trimmed = rawProfile?.trim() ?? "";
+  const trimmed: string = rawProfile?.trim() ?? "";
   if (!trimmed) {
     return { ok: true, profiles: ["full"], key: "full" };
   }
 
-  const tokens = trimmed
+  const tokens: string[] = trimmed
     .split(",")
-    .map((part) => part.trim().toLowerCase())
-    .filter((part) => part.length > 0);
+    .map((part: string): string => part.trim().toLowerCase())
+    .filter((part: string): boolean => part.length > 0);
 
   if (tokens.length === 0) {
     return {
@@ -79,7 +84,7 @@ export const parseMcpProfiles = (rawProfile: string | null | undefined): ParsedM
     };
   }
 
-  const invalidProfiles = tokens.filter((token) => !isMcpProfile(token));
+  const invalidProfiles: string[] = tokens.filter((token: string): boolean => !isMcpProfile(token));
   if (invalidProfiles.length > 0) {
     return {
       ok: false,
@@ -88,24 +93,29 @@ export const parseMcpProfiles = (rawProfile: string | null | undefined): ParsedM
     };
   }
 
-  const unique = Array.from(new Set(tokens)) as McpProfile[];
+  const unique: McpProfile[] = Array.from(new Set(tokens)) as McpProfile[];
   if (unique.includes("full")) {
     return { ok: true, profiles: ["full"], key: "full" };
   }
 
-  const sorted = [...unique].sort();
+  const sorted: McpProfile[] = [...unique].sort();
   return { ok: true, profiles: sorted, key: sorted.join(",") };
 };
 
 /**
  * Returns the set of allowed tool names for the given profiles, or `null` when all tools are enabled (`full`).
+ *
+ * @param profiles - Validated MCP profiles active for the request.
+ * @returns Set of allowed tool names, or `null` when all tools are enabled.
+ * @example
+ * const allowed = getAllowedToolsForProfiles(["core"]);
  */
 export const getAllowedToolsForProfiles = (profiles: readonly McpProfile[]): Set<string> | null => {
   if (profiles.includes("full")) {
     return null;
   }
 
-  const allowed = new Set<string>();
+  const allowed: Set<string> = new Set<string>();
   for (const profile of profiles) {
     if (profile === "full") continue;
     for (const toolName of PROFILE_TOOL_MAP[profile]) {
@@ -115,31 +125,34 @@ export const getAllowedToolsForProfiles = (profiles: readonly McpProfile[]): Set
   return allowed;
 };
 
-interface RegisterToolCapableServer {
-  registerTool: (name: string, config: unknown, handler: unknown) => unknown;
+export interface RegisterToolCapableServer {
+  registerTool(name: string, config: unknown, handler: unknown): unknown;
 }
 
 /**
  * Wraps an MCP server instance so only tools present in `allowedTools` are registered.
  * When `allowedTools` is `null`, returns the original server unchanged.
+ *
+ * @param server - Target MCP server exposing `registerTool`.
+ * @param allowedTools - Whitelist of tool names to register, or `null` for unrestricted registration.
+ * @returns Profile-scoped server wrapper or the original server when unrestricted.
+ * @example
+ * const scoped = createProfileScopedServer(server, getAllowedToolsForProfiles(["core"]));
  */
-export const createProfileScopedServer = <TServer>(
-  server: TServer,
+export const createProfileScopedServer = (
+  server: RegisterToolCapableServer,
   allowedTools: Set<string> | null,
-): TServer => {
+): RegisterToolCapableServer => {
   if (allowedTools === null) {
     return server;
   }
 
-  const target = server as unknown as RegisterToolCapableServer;
-  const scoped: RegisterToolCapableServer = {
+  return {
     registerTool: (name: string, config: unknown, handler: unknown): unknown => {
       if (allowedTools.has(name)) {
-        return target.registerTool(name, config, handler);
+        return server.registerTool(name, config, handler);
       }
       return undefined;
     },
   };
-
-  return scoped as unknown as TServer;
 };

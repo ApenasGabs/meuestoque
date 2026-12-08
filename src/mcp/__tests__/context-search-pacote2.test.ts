@@ -371,6 +371,7 @@ describe("MCP Pacote 2/3 — Context, Search, Pagination & Compact Mode (Issue #
     const scopedRes = await contextTool.handler({ group_id: "casa" }, multiGroupExtra);
     const parsedScoped = JSON.parse(scopedRes.content[0].text);
     expect(parsedScoped.grupo_ativo_id).toBe("g1");
+    expect(parsedScoped.grupo_ativo_nome).toBe("Casa");
     expect(parsedScoped.categorias_estoque).toEqual(["Bebidas", "Grãos"]);
     expect(parsedScoped.unidades_usadas).toEqual(["Kg", "L"]);
 
@@ -412,6 +413,8 @@ describe("MCP Pacote 2/3 — Context, Search, Pagination & Compact Mode (Issue #
     const res = await tools.get("get_shopping_list")!.handler({}, extra);
     const parsed = JSON.parse(res.content[0].text);
     expect(parsed).toEqual({
+      group_id: "g1",
+      group_name: "Casa",
       list_id: "list-123",
       items: [],
     });

@@ -7,7 +7,12 @@ import {
   paginateItems,
   paginationInputFields,
 } from "../pagination";
-import { mcpErrorResult, mcpJsonResult, resolveGroupOrError } from "../responses";
+import {
+  mcpDatabaseErrorResult,
+  mcpErrorResult,
+  mcpJsonResult,
+  resolveGroupOrError,
+} from "../responses";
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -123,10 +128,10 @@ export const registerInsightTools = (server: unknown) => {
         return query;
       });
       if (error) {
-        console.error(error);
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao carregar histórico de consumo: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_consumption_history",
+          "Falha ao carregar histórico de consumo.",
+          error,
         );
       }
 
@@ -198,10 +203,10 @@ export const registerInsightTools = (server: unknown) => {
         .lte("data_compra", (args as { ate: string }).ate);
 
       if (error) {
-        console.error(error);
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao carregar resumo de gastos: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_spending_summary",
+          "Falha ao carregar resumo de gastos.",
+          error,
         );
       }
 
@@ -272,10 +277,10 @@ export const registerInsightTools = (server: unknown) => {
         .limit(30);
 
       if (error) {
-        console.error(error);
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao consultar tendência de preços: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_price_trend",
+          "Falha ao consultar tendência de preços.",
+          error,
         );
       }
       return mcpJsonResult(data || []);
@@ -346,10 +351,10 @@ export const registerInsightTools = (server: unknown) => {
         return query.order("data_compra", { ascending: false });
       });
       if (error) {
-        console.error(error);
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao carregar histórico de compras: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_purchase_history",
+          "Falha ao carregar histórico de compras.",
+          error,
         );
       }
 
@@ -453,7 +458,7 @@ export const registerInsightTools = (server: unknown) => {
       if ("errorResult" in groupResolution) {
         return groupResolution.errorResult;
       }
-      const { groupId } = groupResolution;
+      const { groupId, groupName } = groupResolution;
 
       const rawAsOf = String((args as { as_of?: string }).as_of ?? "").trim();
       const normalizedAsOf = /^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)
@@ -536,6 +541,7 @@ export const registerInsightTools = (server: unknown) => {
           return mcpJsonResult({
             as_of: asOfIso,
             group_id: groupId,
+            group_name: groupName ?? null,
             total_itens: filteredRows.length,
             valor_total_estimado: Number(
               filteredRows.reduce((acc, r) => acc + r.valor_estimado_as_of, 0).toFixed(2),
@@ -549,9 +555,10 @@ export const registerInsightTools = (server: unknown) => {
         }
 
         if (rpcError && rpcError.code !== "PGRST202" && rpcError.code !== "42883") {
-          return mcpErrorResult(
-            "DATABASE_ERROR",
-            `Falha ao consultar snapshot temporal do estoque: ${rpcError.message || rpcError.code || "erro no banco de dados"}`,
+          return mcpDatabaseErrorResult(
+            "get_stock_as_of.rpc",
+            "Falha ao consultar snapshot temporal do estoque.",
+            rpcError,
           );
         }
       }
@@ -572,9 +579,10 @@ export const registerInsightTools = (server: unknown) => {
 
       const { data, error } = await query;
       if (error) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao reconstruir snapshot temporal do estoque: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_stock_as_of.fallback",
+          "Falha ao reconstruir snapshot temporal do estoque.",
+          error,
         );
       }
 
@@ -688,6 +696,7 @@ export const registerInsightTools = (server: unknown) => {
       return mcpJsonResult({
         as_of: asOfIso,
         group_id: groupId,
+        group_name: groupName ?? null,
         total_itens: filteredSnapshot.length,
         valor_total_estimado: Number(
           filteredSnapshot.reduce((acc, r) => acc + r.valor_estimado_as_of, 0).toFixed(2),

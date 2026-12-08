@@ -266,7 +266,9 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
       const res = await tools.list_freezer_items.handler({}, makeAuthExtra(supabase, ["read"]));
       expect(res.isError).toBe(true);
       expect(res.content[0].text).toContain("[DATABASE_ERROR]");
-      expect(res.content[0].text).toContain("Falha ao listar itens do freezer: permission denied");
+      expect(res.content[0].text).toContain("Falha ao listar itens do freezer.");
+      expect(res.content[0].text).not.toContain("permission denied");
+      expect(res.content[0].text).not.toContain("42501");
     });
   });
 

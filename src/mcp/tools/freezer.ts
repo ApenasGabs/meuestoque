@@ -23,7 +23,13 @@ import {
 import { type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
 import { GROUP_ID_DESCRIPTION } from "../pagination";
-import { mcpErrorResult, mcpJsonResult, resolveGroupOrError, type McpToolResult } from "../responses";
+import {
+  mcpDatabaseErrorResult,
+  mcpErrorResult,
+  mcpJsonResult,
+  resolveGroupOrError,
+  type McpToolResult,
+} from "../responses";
 
 interface McpServerLike {
   registerTool: (name: string, config: unknown, handler: unknown) => void;
@@ -298,7 +304,7 @@ export const registerFreezerTools = (server: unknown): void => {
       if ("errorResult" in groupResolution) {
         return groupResolution.errorResult;
       }
-      const { groupId } = groupResolution;
+      const { groupId, groupName } = groupResolution;
 
       let query = supabase
         .from("freezer_items")
@@ -323,9 +329,10 @@ export const registerFreezerTools = (server: unknown): void => {
 
       const { data, error } = await query;
       if (error) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao listar itens do freezer: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "list_freezer_items",
+          "Falha ao listar itens do freezer.",
+          error,
         );
       }
 
@@ -360,6 +367,7 @@ export const registerFreezerTools = (server: unknown): void => {
 
       return jsonTextResult({
         group_id: groupId,
+        group_name: groupName ?? null,
         total_itens: formatted.length,
         total_porcoes: totalPortions,
         itens: formatted,
@@ -559,9 +567,10 @@ export const registerFreezerTools = (server: unknown): void => {
         .single();
 
       if (error || !data) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao cadastrar item congelado '${nome}': ${error?.message || error?.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "add_freezer_item",
+          `Falha ao cadastrar item congelado '${nome}'.`,
+          error,
         );
       }
 
@@ -626,9 +635,10 @@ export const registerFreezerTools = (server: unknown): void => {
         .maybeSingle();
 
       if (fetchError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao localizar item do freezer (ID: ${typedArgs.item_id}): ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "freezer.fetchItem",
+          "Falha ao localizar item do freezer.",
+          fetchError,
         );
       }
       if (!existingRow) {
@@ -674,9 +684,10 @@ export const registerFreezerTools = (server: unknown): void => {
         .maybeSingle();
 
       if (updateError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao iniciar descongelamento do item '${existing.nome}': ${updateError.message || updateError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "start_freezer_thaw.update",
+          `Falha ao iniciar descongelamento do item '${existing.nome}'.`,
+          updateError,
         );
       }
       if (!updatedRow) {
@@ -702,7 +713,7 @@ export const registerFreezerTools = (server: unknown): void => {
         "Consome porções de um item congelado (abatendo quantidade e promovendo para 'consumido' ao zerar) ou altera status (pronto, consumido, descartado, congelado). Use quando: registrar consumo de porções ou finalizar/descartar o item. Não use quando: iniciar descongelamento de um item 'congelado' (use start_freezer_thaw para calcular o prazo seguro).",
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
       },
       inputSchema: z.object({
@@ -782,9 +793,10 @@ export const registerFreezerTools = (server: unknown): void => {
         .maybeSingle();
 
       if (fetchError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao localizar item do freezer (ID: ${typedArgs.item_id}): ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "freezer.fetchItem",
+          "Falha ao localizar item do freezer.",
+          fetchError,
         );
       }
       if (!existingRow) {
@@ -891,9 +903,10 @@ export const registerFreezerTools = (server: unknown): void => {
         .maybeSingle();
 
       if (updateError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao atualizar item congelado '${existing.nome}': ${updateError.message || updateError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "update_freezer_item_status.update",
+          `Falha ao atualizar item congelado '${existing.nome}'.`,
+          updateError,
         );
       }
       if (!updatedRow) {
@@ -956,7 +969,7 @@ export const registerFreezerTools = (server: unknown): void => {
       if ("errorResult" in groupResolution) {
         return groupResolution.errorResult;
       }
-      const { groupId } = groupResolution;
+      const { groupId, groupName } = groupResolution;
 
       const windowDays = typedArgs.expiring_in_days ?? FREEZER_EXPIRING_SOON_DAYS;
 
@@ -968,9 +981,10 @@ export const registerFreezerTools = (server: unknown): void => {
         .order("validade_congelado", { ascending: true });
 
       if (error) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao carregar alertas do freezer: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_freezer_alerts",
+          "Falha ao carregar alertas do freezer.",
+          error,
         );
       }
 
@@ -1023,6 +1037,7 @@ export const registerFreezerTools = (server: unknown): void => {
 
       return jsonTextResult({
         group_id: groupId,
+        group_name: groupName ?? null,
         janela_dias: windowDays,
         resumo: {
           total_itens_ativos: summary.totalItems,
