@@ -13,10 +13,12 @@ import {
   parseLocalIsoDate,
   type DefrostMethod,
   type FreezerCategory,
+  type FreezerExpiryAlert,
   type FreezerItem,
   type FreezerOrigin,
   type FreezerPackaging,
   type FreezerStatus,
+  type FreezerUnit,
 } from "../../domain/freezerRules";
 import { resolveGroupId, type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
@@ -54,6 +56,33 @@ interface FreezerItemRow {
   observacoes: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface FreezerItemMcpView {
+  id: string;
+  group_id: string;
+  nome: string;
+  origem: FreezerOrigin;
+  categoria_freezer: FreezerCategory;
+  tags: string[];
+  data_congelamento: string;
+  validade_congelado: string;
+  dias_validade_descongelado: number;
+  sugestao_automatica_validade: boolean;
+  quantidade: number;
+  unidade: FreezerUnit;
+  porcoes_por_recipiente: number;
+  porcoes_disponiveis: number;
+  peso_estimado: number | null;
+  tipo_embalagem: FreezerPackaging;
+  compartimento: string;
+  compartimento_label: string;
+  status: FreezerStatus;
+  data_inicio_descongelamento: string | null;
+  limite_consumo_descongelado: string | null;
+  metodo_descongelamento: DefrostMethod;
+  observacoes: string | null;
+  alerta: FreezerExpiryAlert;
 }
 
 const FREEZER_ORIGIN_SCHEMA = z.enum(["caseiro", "industrializado"]);
@@ -96,6 +125,8 @@ const DEFROST_METHOD_SCHEMA = z.enum([
 ]);
 
 const ACTIVE_FREEZER_STATUSES: FreezerStatus[] = ["congelado", "descongelando", "pronto"];
+const MIN_CONSUMED_PORTIONS = 0.01;
+const MIN_QUANTITY_STEP = 0.001;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 const roundQuantity = (value: number): number => Math.round(Math.max(0, value) * 1000) / 1000;
@@ -147,7 +178,7 @@ const mapRowToFreezerItem = (row: FreezerItemRow): FreezerItem => ({
   updated_at: row.updated_at,
 });
 
-const formatFreezerItemForMcp = (item: FreezerItem, now: Date) => {
+const formatFreezerItemForMcp = (item: FreezerItem, now: Date): FreezerItemMcpView => {
   const alert = getFreezerExpiryAlert(item, now);
   return {
     id: item.id,
@@ -193,9 +224,17 @@ const textResult = (text: string): McpToolResult => ({
 });
 
 /**
- * Registra as tools MCP de gerenciamento de Produtos Congelados (`freezer_items`).
+ * Registra as tools MCP de gerenciamento de Produtos Congelados (`freezer_items`)
+ * no servidor MCP (`list_freezer_items`, `add_freezer_item`, `start_freezer_thaw`,
+ * `update_freezer_item_status` e `get_freezer_alerts`).
  *
  * @param server - Instancia do servidor MCP fornecida por `createMcpHandler`
+ * @returns Nao retorna valor; os handlers registrados validam escopo, grupo e regras de dominio
+ * @throws {Error} Os handlers registrados lancam erros amigaveis de autenticacao/escopo, validacao, conflito concorrente ou banco de dados
+ * @example
+ * const mcp = createMcpHandler((server) => {
+ *   registerFreezerTools(server);
+ * });
  */
 export const registerFreezerTools = (server: unknown): void => {
   const mcpServer = server as McpServerLike;
@@ -242,7 +281,10 @@ export const registerFreezerTools = (server: unknown): void => {
           ),
       }),
     },
-    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+    async (
+      args: Record<string, unknown>,
+      extra: { authInfo?: AuthenticatedContext },
+    ): Promise<McpToolResult> => {
       const context = extractContext(extra);
       const { supabase } = context;
       const typedArgs = args as {
@@ -315,9 +357,8 @@ export const registerFreezerTools = (server: unknown): void => {
       }
 
       const formatted = items.map((item) => formatFreezerItemForMcp(item, now));
-      const totalPortions = Math.round(
-        formatted.reduce((acc, item) => acc + item.porcoes_disponiveis, 0) * 100,
-      ) / 100;
+      const totalPortions =
+        Math.round(formatted.reduce((acc, item) => acc + item.porcoes_disponiveis, 0) * 100) / 100;
 
       return jsonTextResult({
         group_id: groupId,
@@ -402,7 +443,10 @@ export const registerFreezerTools = (server: unknown): void => {
         observacoes: z.string().nullable().optional().describe("Observacoes de preparo ou uso"),
       }),
     },
-    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+    async (
+      args: Record<string, unknown>,
+      extra: { authInfo?: AuthenticatedContext },
+    ): Promise<McpToolResult> => {
       const context = extractWriteContext(extra);
       const { supabase, userId } = context;
       const typedArgs = args as {
@@ -525,7 +569,7 @@ export const registerFreezerTools = (server: unknown): void => {
     {
       title: "Start Freezer Thaw",
       description:
-        "Inicia o ciclo de descongelamento de um item do freezer, registrando horario de inicio, metodo e prazo limite seguro de consumo na geladeira",
+        "Inicia o ciclo de descongelamento de um item congelado, registrando horario de inicio, metodo e prazo limite seguro de consumo na geladeira",
       inputSchema: z.object({
         group_id: z
           .string()
@@ -543,7 +587,10 @@ export const registerFreezerTools = (server: unknown): void => {
           .describe("Sobrescreve os dias seguros de consumo apos descongelamento (opcional)"),
       }),
     },
-    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+    async (
+      args: Record<string, unknown>,
+      extra: { authInfo?: AuthenticatedContext },
+    ): Promise<McpToolResult> => {
       const context = extractWriteContext(extra);
       const { supabase } = context;
       const typedArgs = args as {
@@ -578,9 +625,12 @@ export const registerFreezerTools = (server: unknown): void => {
       }
 
       const existing = mapRowToFreezerItem(existingRow as FreezerItemRow);
-      if (existing.status === "consumido" || existing.status === "descartado") {
+      if (existing.status !== "congelado") {
+        const deadlineDetail = existing.limite_consumo_descongelado
+          ? ` (prazo limite original: ${existing.limite_consumo_descongelado})`
+          : "";
         throw new Error(
-          `Nao e possivel iniciar descongelamento do item '${existing.nome}' pois seu status atual e '${existing.status}'.`,
+          `Nao e possivel iniciar descongelamento do item '${existing.nome}' pois seu status atual e '${existing.status}'${deadlineDetail}. Apenas itens com status 'congelado' podem iniciar descongelamento.`,
         );
       }
 
@@ -604,12 +654,18 @@ export const registerFreezerTools = (server: unknown): void => {
         })
         .eq("id", typedArgs.item_id)
         .eq("group_id", groupId)
+        .eq("status", "congelado")
         .select("*")
-        .single();
+        .maybeSingle();
 
-      if (updateError || !updatedRow) {
+      if (updateError) {
         throw new Error(
-          `Falha ao iniciar descongelamento do item '${existing.nome}': ${updateError?.message || updateError?.code || "erro no banco de dados"}`,
+          `Falha ao iniciar descongelamento do item '${existing.nome}': ${updateError.message || updateError.code || "erro no banco de dados"}`,
+        );
+      }
+      if (!updatedRow) {
+        throw new Error(
+          `Conflito de atualizacao concorrente ao iniciar descongelamento de '${existing.nome}'. Tente novamente.`,
         );
       }
 
@@ -638,10 +694,10 @@ export const registerFreezerTools = (server: unknown): void => {
         ),
         porcoes_consumidas: z
           .number()
-          .positive()
+          .min(MIN_CONSUMED_PORTIONS)
           .optional()
           .describe(
-            "Quantidade de porcoes consumidas para descontar proporcionalmente de porcoes_por_recipiente. Quando zerar, o status muda automaticamente para 'consumido'",
+            "Quantidade de porcoes consumidas (minimo 0.01) para descontar proporcionalmente de porcoes_por_recipiente. Quando zerar, o status muda automaticamente para 'consumido'",
           ),
         observacoes: z
           .string()
@@ -650,7 +706,10 @@ export const registerFreezerTools = (server: unknown): void => {
           .describe("Observacoes opcionais a atualizar no item"),
       }),
     },
-    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+    async (
+      args: Record<string, unknown>,
+      extra: { authInfo?: AuthenticatedContext },
+    ): Promise<McpToolResult> => {
       const context = extractWriteContext(extra);
       const { supabase } = context;
       const typedArgs = args as {
@@ -675,9 +734,12 @@ export const registerFreezerTools = (server: unknown): void => {
 
       if (
         typedArgs.porcoes_consumidas !== undefined &&
-        (!Number.isFinite(typedArgs.porcoes_consumidas) || typedArgs.porcoes_consumidas <= 0)
+        (!Number.isFinite(typedArgs.porcoes_consumidas) ||
+          typedArgs.porcoes_consumidas < MIN_CONSUMED_PORTIONS)
       ) {
-        throw new Error("Parametro 'porcoes_consumidas' deve ser um numero maior que zero.");
+        throw new Error(
+          `Parametro 'porcoes_consumidas' deve ser um numero maior ou igual a ${MIN_CONSUMED_PORTIONS}.`,
+        );
       }
 
       const { data: existingRow, error: fetchError } = await supabase
@@ -709,7 +771,15 @@ export const registerFreezerTools = (server: unknown): void => {
         const portionsPerUnit = Math.max(1, existing.porcoes_por_recipiente || 1);
         const currentPortions = getTotalAvailablePortions(existing);
         const nextPortions = Math.max(0, currentPortions - typedArgs.porcoes_consumidas);
-        nextQty = nextPortions <= 0.001 ? 0 : roundQuantity(nextPortions / portionsPerUnit);
+        nextQty =
+          nextPortions <= MIN_QUANTITY_STEP
+            ? 0
+            : roundQuantity(nextPortions / portionsPerUnit);
+
+        if (existing.quantidade > 0 && nextQty >= existing.quantidade) {
+          nextQty = roundQuantity(Math.max(0, existing.quantidade - MIN_QUANTITY_STEP));
+        }
+
         if (nextQty <= 0) {
           nextStatus = "consumido";
         }
@@ -753,12 +823,18 @@ export const registerFreezerTools = (server: unknown): void => {
         .update(updatePayload)
         .eq("id", typedArgs.item_id)
         .eq("group_id", groupId)
+        .eq("updated_at", existing.updated_at)
         .select("*")
-        .single();
+        .maybeSingle();
 
-      if (updateError || !updatedRow) {
+      if (updateError) {
         throw new Error(
-          `Falha ao atualizar item congelado '${existing.nome}': ${updateError?.message || updateError?.code || "erro no banco de dados"}`,
+          `Falha ao atualizar item congelado '${existing.nome}': ${updateError.message || updateError.code || "erro no banco de dados"}`,
+        );
+      }
+      if (!updatedRow) {
+        throw new Error(
+          `Conflito de atualizacao concorrente ao atualizar '${existing.nome}'. Consulte o item novamente e repita a operacao.`,
         );
       }
 
@@ -801,7 +877,10 @@ export const registerFreezerTools = (server: unknown): void => {
           ),
       }),
     },
-    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+    async (
+      args: Record<string, unknown>,
+      extra: { authInfo?: AuthenticatedContext },
+    ): Promise<McpToolResult> => {
       const context = extractContext(extra);
       const { supabase } = context;
       const typedArgs = args as {
@@ -834,10 +913,10 @@ export const registerFreezerTools = (server: unknown): void => {
       const items = ((data ?? []) as FreezerItemRow[]).map(mapRowToFreezerItem);
       const summary = computeFreezerSummary(items, now);
 
-      const vencidosNoFreezer: ReturnType<typeof formatFreezerItemForMcp>[] = [];
-      const vencendoNoFreezer: ReturnType<typeof formatFreezerItemForMcp>[] = [];
-      const descongelandoVencidos: ReturnType<typeof formatFreezerItemForMcp>[] = [];
-      const descongelandoUrgentes: ReturnType<typeof formatFreezerItemForMcp>[] = [];
+      const vencidosNoFreezer: FreezerItemMcpView[] = [];
+      const vencendoNoFreezer: FreezerItemMcpView[] = [];
+      const descongelandoVencidos: FreezerItemMcpView[] = [];
+      const descongelandoUrgentes: FreezerItemMcpView[] = [];
 
       for (const item of items) {
         const alert = getFreezerExpiryAlert(item, now);

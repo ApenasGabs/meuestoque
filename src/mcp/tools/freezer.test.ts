@@ -123,6 +123,12 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
     expect(
       tools.start_freezer_thaw.config.inputSchema.safeParse({ item_id: ITEM_ID }).success,
     ).toBe(true);
+    expect(
+      tools.update_freezer_item_status.config.inputSchema.safeParse({
+        item_id: ITEM_ID,
+        porcoes_consumidas: 0.0005,
+      }).success,
+    ).toBe(false);
   });
 
   describe("list_freezer_items", () => {
@@ -334,7 +340,7 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         }),
         eq: vi.fn().mockReturnThis(),
         select: vi.fn().mockReturnThis(),
-        single: vi.fn(async () => ({
+        maybeSingle: vi.fn(async () => ({
           data: { ...existingRow, ...(updatePayload ?? {}) },
           error: null,
         })),
@@ -360,6 +366,7 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
       });
       expect(selectChain.eq).toHaveBeenCalledWith("id", ITEM_ID);
       expect(selectChain.eq).toHaveBeenCalledWith("group_id", GROUP_ID);
+      expect(updateChain.eq).toHaveBeenCalledWith("status", "congelado");
 
       const parsed = JSON.parse(res.content[0].text) as {
         mensagem: string;
@@ -369,7 +376,7 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
       expect(parsed.item.limite_consumo_descongelado).toBe("2026-12-10T12:00:00.000Z");
     });
 
-    it("rejects thawing an item that is already consumido or not found", async () => {
+    it("rejects thawing when item is missing, consumido, or already descongelando/pronto", async () => {
       const { tools } = setupFreezerTools();
 
       const missingChain = createSelectQueryMock({ data: null, error: null });
@@ -390,17 +397,33 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
           makeAuthExtra({ from: vi.fn().mockReturnValue(consumedChain) }, ["read", "write"]),
         ),
       ).rejects.toThrow("Nao e possivel iniciar descongelamento");
+
+      const alreadyThawingChain = createSelectQueryMock({
+        data: makeRow({
+          status: "descongelando",
+          data_inicio_descongelamento: "2026-12-07T08:00:00.000Z",
+          limite_consumo_descongelado: "2026-12-09T08:00:00.000Z",
+        }),
+        error: null,
+      });
+      await expect(
+        tools.start_freezer_thaw.handler(
+          { item_id: ITEM_ID },
+          makeAuthExtra({ from: vi.fn().mockReturnValue(alreadyThawingChain) }, ["read", "write"]),
+        ),
+      ).rejects.toThrow("2026-12-09T08:00:00.000Z");
     });
   });
 
   describe("update_freezer_item_status", () => {
-    it("decrements quantity proportionally when consuming portions and keeps active status when balance remains", async () => {
+    it("decrements quantity proportionally using optimistic locking on updated_at", async () => {
       const { tools } = setupFreezerTools();
       let updatePayload: Record<string, unknown> | null = null;
       const existingRow = makeRow({
         quantidade: 2,
         porcoes_por_recipiente: 4,
         status: "congelado",
+        updated_at: "2026-12-01T10:00:00.000Z",
       });
 
       const selectChain = createSelectQueryMock({ data: existingRow, error: null });
@@ -411,7 +434,7 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         }),
         eq: vi.fn().mockReturnThis(),
         select: vi.fn().mockReturnThis(),
-        single: vi.fn(async () => ({
+        maybeSingle: vi.fn(async () => ({
           data: { ...existingRow, ...(updatePayload ?? {}) },
           error: null,
         })),
@@ -429,6 +452,7 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         quantidade: 1.5,
         status: "congelado",
       });
+      expect(updateChain.eq).toHaveBeenCalledWith("updated_at", "2026-12-01T10:00:00.000Z");
 
       const parsed = JSON.parse(res.content[0].text) as {
         mensagem: string;
@@ -437,6 +461,38 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
       expect(parsed.item.quantidade).toBe(1.5);
       expect(parsed.item.porcoes_disponiveis).toBe(6);
       expect(parsed.item.status).toBe("congelado");
+    });
+
+    it("throws concurrency conflict error when optimistic lock misses", async () => {
+      const { tools } = setupFreezerTools();
+      const existingRow = makeRow({ quantidade: 2, porcoes_por_recipiente: 4 });
+      const selectChain = createSelectQueryMock({ data: existingRow, error: null });
+      const updateChain = {
+        update: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+      };
+      const supabase = {
+        from: vi.fn().mockReturnValueOnce(selectChain).mockReturnValueOnce(updateChain),
+      };
+
+      await expect(
+        tools.update_freezer_item_status.handler(
+          { item_id: ITEM_ID, porcoes_consumidas: 1 },
+          makeAuthExtra(supabase, ["read", "write"]),
+        ),
+      ).rejects.toThrow("Conflito de atualizacao concorrente");
+    });
+
+    it("rejects sub-minimum fractional portions", async () => {
+      const { tools } = setupFreezerTools();
+      await expect(
+        tools.update_freezer_item_status.handler(
+          { item_id: ITEM_ID, porcoes_consumidas: 0.001 },
+          makeAuthExtra({ from: vi.fn() }, ["read", "write"]),
+        ),
+      ).rejects.toThrow("maior ou igual a 0.01");
     });
 
     it("transitions to consumido automatically when consumed portions exhaust balance", async () => {
@@ -458,7 +514,7 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         }),
         eq: vi.fn().mockReturnThis(),
         select: vi.fn().mockReturnThis(),
-        single: vi.fn(async () => ({
+        maybeSingle: vi.fn(async () => ({
           data: { ...existingRow, ...(updatePayload ?? {}) },
           error: null,
         })),
@@ -505,7 +561,7 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         }),
         eq: vi.fn().mockReturnThis(),
         select: vi.fn().mockReturnThis(),
-        single: vi.fn(async () => ({
+        maybeSingle: vi.fn(async () => ({
           data: { ...existingRow, ...(updatePayload ?? {}) },
           error: null,
         })),

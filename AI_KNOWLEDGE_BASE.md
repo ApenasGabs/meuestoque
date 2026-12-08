@@ -68,8 +68,8 @@ graph TD
 REGRA 1: Tools de leitura (list_freezer_items, get_freezer_alerts) exigem contexto autenticado (extractContext); tools de mutação (add_freezer_item, start_freezer_thaw, update_freezer_item_status) exigem escopo 'write' via extractWriteContext.
 REGRA 2: Toda tool valida o grupo via resolveGroupId(context.groups, group_id) e aplica .eq('group_id', groupId) em todas as consultas e updates em freezer_items (defesa em profundidade somada ao RLS).
 REGRA 3: Em add_freezer_item, quando validade_congelado, dias_validade_descongelado ou metodo_descongelamento são omitidos, os valores são derivados automaticamente dos presets de FREEZER_CATEGORY_PRESETS e computeSuggestedFreezerExpiry.
-REGRA 4: Em start_freezer_thaw, o item transita para 'descongelando' com data_inicio_descongelamento = now e limite_consumo_descongelado = computeDefrostDeadlineIso(now, dias_validade_descongelado), bloqueando itens já 'consumido' ou 'descartado'.
-REGRA 5: Em update_freezer_item_status, informar porcoes_consumidas desconta proporcionalmente de quantidade (porcoes_por_recipiente) e promove automaticamente o status para 'consumido' quando o saldo zera.
+REGRA 4: Em start_freezer_thaw, apenas itens com status 'congelado' podem iniciar descongelamento (transita para 'descongelando' com data_inicio_descongelamento = now e limite_consumo_descongelado = computeDefrostDeadlineIso(now, dias_validade_descongelado)), impedindo a renovação acidental de prazo pós-descongelamento já em curso.
+REGRA 5: Em update_freezer_item_status, informar porcoes_consumidas (mínimo 0.01) desconta proporcionalmente de quantidade (porcoes_por_recipiente) com optimistic locking em updated_at e promove automaticamente o status para 'consumido' quando o saldo zera.
 ```
 
 #### Comportamento
