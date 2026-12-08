@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.35.1](https://github.com/ApenasGabs/meuestoque/compare/v1.35.0...v1.35.1) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **mcp:** hardening consolidado pós-auditoria retroativa (APE-1074) ([#93](https://github.com/ApenasGabs/meuestoque/issues/93)) ([65bc573](https://github.com/ApenasGabs/meuestoque/commit/65bc573184be31aa518d1093749a0f2057571c67))
+
 ## [1.35.0](https://github.com/ApenasGabs/meuestoque/compare/v1.34.0...v1.35.0) (2026-12-08)
 
 ### ✨ Features
