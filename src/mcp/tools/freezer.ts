@@ -1,0 +1,897 @@
+import { z } from "zod";
+import {
+  computeDefrostDeadlineIso,
+  computeFreezerSummary,
+  computeSuggestedFreezerExpiry,
+  formatLocalIsoDate,
+  FREEZER_CATEGORY_PRESETS,
+  FREEZER_EXPIRING_SOON_DAYS,
+  getCompartmentLabel,
+  getFreezerExpiryAlert,
+  getTotalAvailablePortions,
+  normalizeFreezerUnit,
+  parseLocalIsoDate,
+  type DefrostMethod,
+  type FreezerCategory,
+  type FreezerItem,
+  type FreezerOrigin,
+  type FreezerPackaging,
+  type FreezerStatus,
+} from "../../domain/freezerRules";
+import { resolveGroupId, type AuthenticatedContext } from "../auth";
+import { extractContext, extractWriteContext } from "../context";
+
+interface McpServerLike {
+  registerTool: (name: string, config: unknown, handler: unknown) => void;
+}
+
+interface McpToolResult {
+  content: Array<{ type: "text"; text: string }>;
+}
+
+interface FreezerItemRow {
+  id: string;
+  group_id: string;
+  created_by: string | null;
+  nome: string;
+  origem: FreezerOrigin;
+  categoria_freezer: FreezerCategory;
+  tags: string[] | null;
+  data_congelamento: string;
+  validade_congelado: string;
+  dias_validade_descongelado: number;
+  sugestao_automatica_validade: boolean;
+  quantidade: number | string;
+  unidade: string;
+  porcoes_por_recipiente: number;
+  peso_estimado: number | null;
+  tipo_embalagem: FreezerPackaging;
+  compartimento: string;
+  status: FreezerStatus;
+  data_inicio_descongelamento: string | null;
+  limite_consumo_descongelado: string | null;
+  metodo_descongelamento: DefrostMethod;
+  observacoes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const FREEZER_ORIGIN_SCHEMA = z.enum(["caseiro", "industrializado"]);
+
+const FREEZER_CATEGORY_SCHEMA = z.enum([
+  "pratos_prontos",
+  "carnes_aves_peixes",
+  "legumes_vegetais",
+  "frutas_polpas",
+  "paes_massas",
+  "molhos_caldos",
+  "sobremesas_sorvetes",
+  "outros",
+]);
+
+const FREEZER_UNIT_SCHEMA = z.enum(["pote", "pct", "un", "kg", "g", "porcao", "porção"]);
+
+const FREEZER_PACKAGING_SCHEMA = z.enum([
+  "pote_plastico",
+  "saco_ziploc",
+  "embalagem_vacuo",
+  "pote_vidro",
+  "marmita_aluminio",
+  "filme_plastico",
+]);
+
+const FREEZER_STATUS_SCHEMA = z.enum([
+  "congelado",
+  "descongelando",
+  "pronto",
+  "consumido",
+  "descartado",
+]);
+
+const DEFROST_METHOD_SCHEMA = z.enum([
+  "geladeira_lento",
+  "microondas",
+  "direto_panela",
+  "banho_maria",
+]);
+
+const ACTIVE_FREEZER_STATUSES: FreezerStatus[] = ["congelado", "descongelando", "pronto"];
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+const roundQuantity = (value: number): number => Math.round(Math.max(0, value) * 1000) / 1000;
+
+const isValidIsoDate = (dateStr: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  return parseLocalIsoDate(dateStr) !== null;
+};
+
+const normalizeTags = (rawTags: string[] | undefined): string[] => {
+  if (!Array.isArray(rawTags)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const tag of rawTags) {
+    const clean = String(tag).trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+  }
+  return result;
+};
+
+const mapRowToFreezerItem = (row: FreezerItemRow): FreezerItem => ({
+  id: row.id,
+  group_id: row.group_id,
+  created_by: row.created_by,
+  nome: row.nome,
+  origem: row.origem,
+  categoria_freezer: row.categoria_freezer,
+  tags: Array.isArray(row.tags) ? row.tags : [],
+  data_congelamento: row.data_congelamento.slice(0, 10),
+  validade_congelado: row.validade_congelado.slice(0, 10),
+  dias_validade_descongelado: Number(row.dias_validade_descongelado) || 0,
+  sugestao_automatica_validade: Boolean(row.sugestao_automatica_validade),
+  quantidade: Number(row.quantidade) || 0,
+  unidade: normalizeFreezerUnit(row.unidade),
+  porcoes_por_recipiente: Math.max(1, Number(row.porcoes_por_recipiente) || 1),
+  peso_estimado: row.peso_estimado !== null ? Number(row.peso_estimado) : null,
+  tipo_embalagem: row.tipo_embalagem,
+  compartimento: row.compartimento,
+  status: row.status,
+  data_inicio_descongelamento: row.data_inicio_descongelamento,
+  limite_consumo_descongelado: row.limite_consumo_descongelado,
+  metodo_descongelamento: row.metodo_descongelamento,
+  observacoes: row.observacoes,
+  created_at: row.created_at,
+  updated_at: row.updated_at,
+});
+
+const formatFreezerItemForMcp = (item: FreezerItem, now: Date) => {
+  const alert = getFreezerExpiryAlert(item, now);
+  return {
+    id: item.id,
+    group_id: item.group_id,
+    nome: item.nome,
+    origem: item.origem,
+    categoria_freezer: item.categoria_freezer,
+    tags: item.tags,
+    data_congelamento: item.data_congelamento,
+    validade_congelado: item.validade_congelado,
+    dias_validade_descongelado: item.dias_validade_descongelado,
+    sugestao_automatica_validade: item.sugestao_automatica_validade,
+    quantidade: item.quantidade,
+    unidade: item.unidade,
+    porcoes_por_recipiente: item.porcoes_por_recipiente,
+    porcoes_disponiveis: getTotalAvailablePortions(item),
+    peso_estimado: item.peso_estimado,
+    tipo_embalagem: item.tipo_embalagem,
+    compartimento: item.compartimento,
+    compartimento_label: getCompartmentLabel(item.compartimento),
+    status: item.status,
+    data_inicio_descongelamento: item.data_inicio_descongelamento,
+    limite_consumo_descongelado: item.limite_consumo_descongelado,
+    metodo_descongelamento: item.metodo_descongelamento,
+    observacoes: item.observacoes,
+    alerta: alert,
+  };
+};
+
+const getFrozenDaysRemaining = (item: FreezerItem, now: Date): number | null => {
+  const expiryDate = parseLocalIsoDate(item.validade_congelado);
+  if (!expiryDate) return null;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.ceil((expiryDate.getTime() - today.getTime()) / MS_PER_DAY);
+};
+
+const jsonTextResult = (payload: unknown): McpToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+});
+
+const textResult = (text: string): McpToolResult => ({
+  content: [{ type: "text", text }],
+});
+
+/**
+ * Registra as tools MCP de gerenciamento de Produtos Congelados (`freezer_items`).
+ *
+ * @param server - Instancia do servidor MCP fornecida por `createMcpHandler`
+ */
+export const registerFreezerTools = (server: unknown): void => {
+  const mcpServer = server as McpServerLike;
+
+  mcpServer.registerTool(
+    "list_freezer_items",
+    {
+      title: "List Freezer Items",
+      description:
+        "Lista os produtos congelados do freezer do grupo com filtros por status, categoria, compartimento, vencimento proximo ou busca textual",
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        status: FREEZER_STATUS_SCHEMA.optional().describe(
+          "Filtrar por status (congelado, descongelando, pronto, consumido, descartado). Por padrao lista apenas itens ativos",
+        ),
+        categoria_freezer: FREEZER_CATEGORY_SCHEMA.optional().describe(
+          "Filtrar por categoria do freezer",
+        ),
+        compartimento: z
+          .string()
+          .optional()
+          .describe("Filtrar por compartimento/gaveta do freezer (ex: gaveta_meio_1, porta)"),
+        expiring_in_days: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Filtrar itens ativos que vencem em ate N dias (no freezer ou no prazo pos-descongelamento)",
+          ),
+        search: z
+          .string()
+          .optional()
+          .describe("Busca parcial case-insensitive em nome, tags ou observacoes"),
+        incluir_historico: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe(
+            "Se true, inclui tambem itens consumidos e descartados quando status nao for informado",
+          ),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractContext(extra);
+      const { supabase } = context;
+      const typedArgs = args as {
+        group_id?: string;
+        status?: FreezerStatus;
+        categoria_freezer?: FreezerCategory;
+        compartimento?: string;
+        expiring_in_days?: number;
+        search?: string;
+        incluir_historico?: boolean;
+      };
+
+      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
+      if (resolved.error || !resolved.groupId) {
+        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      }
+      const groupId = resolved.groupId;
+
+      let query = supabase
+        .from("freezer_items")
+        .select("*")
+        .eq("group_id", groupId)
+        .order("validade_congelado", { ascending: true });
+
+      if (typedArgs.status) {
+        query = query.eq("status", typedArgs.status);
+      } else if (!typedArgs.incluir_historico) {
+        query = query.in("status", ACTIVE_FREEZER_STATUSES);
+      }
+
+      if (typedArgs.categoria_freezer) {
+        query = query.eq("categoria_freezer", typedArgs.categoria_freezer);
+      }
+
+      const compartimento = typedArgs.compartimento?.trim();
+      if (compartimento) {
+        query = query.eq("compartimento", compartimento);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        throw new Error(
+          `Falha ao listar itens do freezer: ${error.message || error.code || "erro no banco de dados"}`,
+        );
+      }
+
+      const now = new Date();
+      let items = ((data ?? []) as FreezerItemRow[]).map(mapRowToFreezerItem);
+
+      const searchQuery = typedArgs.search?.trim().toLowerCase();
+      if (searchQuery) {
+        items = items.filter((item) => {
+          const matchesName = item.nome.toLowerCase().includes(searchQuery);
+          const matchesTags = item.tags.some((tag) => tag.toLowerCase().includes(searchQuery));
+          const matchesNotes = (item.observacoes ?? "").toLowerCase().includes(searchQuery);
+          return matchesName || matchesTags || matchesNotes;
+        });
+      }
+
+      if (typedArgs.expiring_in_days !== undefined) {
+        const maxDays = typedArgs.expiring_in_days;
+        items = items.filter((item) => {
+          if (item.status === "consumido" || item.status === "descartado") {
+            return false;
+          }
+          const alert = getFreezerExpiryAlert(item, now);
+          if (alert.daysRemaining === null) return false;
+          return alert.daysRemaining <= maxDays;
+        });
+      }
+
+      const formatted = items.map((item) => formatFreezerItemForMcp(item, now));
+      const totalPortions = Math.round(
+        formatted.reduce((acc, item) => acc + item.porcoes_disponiveis, 0) * 100,
+      ) / 100;
+
+      return jsonTextResult({
+        group_id: groupId,
+        total_itens: formatted.length,
+        total_porcoes: totalPortions,
+        itens: formatted,
+      });
+    },
+  );
+
+  mcpServer.registerTool(
+    "add_freezer_item",
+    {
+      title: "Add Freezer Item",
+      description:
+        "Cadastra um novo produto congelado no freezer, calculando automaticamente validade no freezer, dias pos-descongelamento e metodo sugerido pela categoria quando omitidos",
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        nome: z.string().min(1).describe("Nome do alimento ou preparo congelado"),
+        origem: FREEZER_ORIGIN_SCHEMA.optional()
+          .default("caseiro")
+          .describe("Origem do produto: caseiro ou industrializado"),
+        categoria_freezer: FREEZER_CATEGORY_SCHEMA.optional()
+          .default("outros")
+          .describe("Categoria do freezer usada para presets de validade"),
+        tags: z.array(z.string()).optional().default([]).describe("Tags opcionais do item"),
+        data_congelamento: z
+          .string()
+          .optional()
+          .describe("Data de congelamento YYYY-MM-DD (padrao: hoje)"),
+        validade_congelado: z
+          .string()
+          .optional()
+          .describe(
+            "Data de validade no freezer YYYY-MM-DD. Se omitida, e calculada automaticamente conforme a categoria",
+          ),
+        dias_validade_descongelado: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Dias seguros na geladeira apos descongelamento. Se omitido, usa o preset da categoria",
+          ),
+        quantidade: z
+          .number()
+          .min(0)
+          .optional()
+          .default(1)
+          .describe("Quantidade de recipientes/unidades (padrao: 1)"),
+        unidade: FREEZER_UNIT_SCHEMA.optional()
+          .default("pote")
+          .describe("Unidade de medida (pote, pct, un, kg, g, porcao)"),
+        porcoes_por_recipiente: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .default(1)
+          .describe("Numero de porcoes por recipiente/unidade (padrao: 1)"),
+        peso_estimado: z
+          .number()
+          .int()
+          .min(0)
+          .nullable()
+          .optional()
+          .describe("Peso estimado em gramas (opcional)"),
+        tipo_embalagem: FREEZER_PACKAGING_SCHEMA.optional()
+          .default("pote_plastico")
+          .describe("Tipo de embalagem utilizada"),
+        compartimento: z
+          .string()
+          .optional()
+          .default("gaveta_meio_1")
+          .describe("Compartimento ou gaveta do freezer"),
+        metodo_descongelamento: DEFROST_METHOD_SCHEMA.optional().describe(
+          "Metodo preferencial de descongelamento. Se omitido, usa o preset da categoria",
+        ),
+        observacoes: z.string().nullable().optional().describe("Observacoes de preparo ou uso"),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractWriteContext(extra);
+      const { supabase, userId } = context;
+      const typedArgs = args as {
+        group_id?: string;
+        nome?: string;
+        origem?: FreezerOrigin;
+        categoria_freezer?: FreezerCategory;
+        tags?: string[];
+        data_congelamento?: string;
+        validade_congelado?: string;
+        dias_validade_descongelado?: number;
+        quantidade?: number;
+        unidade?: string;
+        porcoes_por_recipiente?: number;
+        peso_estimado?: number | null;
+        tipo_embalagem?: FreezerPackaging;
+        compartimento?: string;
+        metodo_descongelamento?: DefrostMethod;
+        observacoes?: string | null;
+      };
+
+      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
+      if (resolved.error || !resolved.groupId) {
+        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      }
+      const groupId = resolved.groupId;
+
+      const nome = (typedArgs.nome ?? "").trim();
+      if (!nome) {
+        throw new Error("Informe o nome do produto congelado.");
+      }
+
+      const now = new Date();
+      const dataCongelamento = typedArgs.data_congelamento?.trim() || formatLocalIsoDate(now);
+      if (!isValidIsoDate(dataCongelamento)) {
+        throw new Error(
+          "Parametro 'data_congelamento' invalido. Informe uma data no formato YYYY-MM-DD.",
+        );
+      }
+
+      const categoria: FreezerCategory = typedArgs.categoria_freezer ?? "outros";
+      const preset = FREEZER_CATEGORY_PRESETS[categoria] ?? FREEZER_CATEGORY_PRESETS.outros;
+
+      const hasExplicitExpiry = Boolean(typedArgs.validade_congelado?.trim());
+      const validadeCongelado = hasExplicitExpiry
+        ? typedArgs.validade_congelado!.trim()
+        : computeSuggestedFreezerExpiry(dataCongelamento, categoria);
+
+      if (!isValidIsoDate(validadeCongelado)) {
+        throw new Error(
+          "Parametro 'validade_congelado' invalido. Informe uma data no formato YYYY-MM-DD.",
+        );
+      }
+
+      const rawQuantity = typedArgs.quantidade ?? 1;
+      if (!Number.isFinite(rawQuantity) || rawQuantity < 0) {
+        throw new Error("Informe uma quantidade valida (maior ou igual a zero).");
+      }
+
+      const diasValidadeDescongelado =
+        typedArgs.dias_validade_descongelado !== undefined
+          ? Math.max(0, Math.round(typedArgs.dias_validade_descongelado))
+          : preset.defrostedDays;
+
+      const metodoDescongelamento: DefrostMethod =
+        typedArgs.metodo_descongelamento ?? preset.defaultMethod;
+
+      const porcoesPorRecipiente = Math.max(1, Math.round(typedArgs.porcoes_por_recipiente ?? 1));
+      const pesoEstimado =
+        typedArgs.peso_estimado !== undefined && typedArgs.peso_estimado !== null
+          ? Math.max(0, Math.round(typedArgs.peso_estimado))
+          : null;
+
+      const insertPayload = {
+        group_id: groupId,
+        created_by: userId,
+        nome,
+        origem: typedArgs.origem ?? "caseiro",
+        categoria_freezer: categoria,
+        tags: normalizeTags(typedArgs.tags),
+        data_congelamento: dataCongelamento,
+        validade_congelado: validadeCongelado,
+        dias_validade_descongelado: diasValidadeDescongelado,
+        sugestao_automatica_validade: !hasExplicitExpiry,
+        quantidade: roundQuantity(rawQuantity),
+        unidade: normalizeFreezerUnit(typedArgs.unidade ?? "pote"),
+        porcoes_por_recipiente: porcoesPorRecipiente,
+        peso_estimado: pesoEstimado,
+        tipo_embalagem: typedArgs.tipo_embalagem ?? "pote_plastico",
+        compartimento: typedArgs.compartimento?.trim() || "gaveta_meio_1",
+        status: "congelado" as FreezerStatus,
+        data_inicio_descongelamento: null,
+        limite_consumo_descongelado: null,
+        metodo_descongelamento: metodoDescongelamento,
+        observacoes: typedArgs.observacoes?.trim() ? typedArgs.observacoes.trim() : null,
+      };
+
+      const { data, error } = await supabase
+        .from("freezer_items")
+        .insert(insertPayload)
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw new Error(
+          `Falha ao cadastrar item congelado '${nome}': ${error?.message || error?.code || "erro no banco de dados"}`,
+        );
+      }
+
+      const created = mapRowToFreezerItem(data as FreezerItemRow);
+      return jsonTextResult({
+        mensagem: `Item congelado '${created.nome}' cadastrado com validade ate ${created.validade_congelado}.`,
+        item: formatFreezerItemForMcp(created, now),
+      });
+    },
+  );
+
+  mcpServer.registerTool(
+    "start_freezer_thaw",
+    {
+      title: "Start Freezer Thaw",
+      description:
+        "Inicia o ciclo de descongelamento de um item do freezer, registrando horario de inicio, metodo e prazo limite seguro de consumo na geladeira",
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        item_id: z.string().uuid().describe("UUID do item congelado"),
+        metodo_descongelamento: DEFROST_METHOD_SCHEMA.optional().describe(
+          "Metodo de descongelamento (opcional; mantem o atual se omitido)",
+        ),
+        dias_validade_descongelado: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Sobrescreve os dias seguros de consumo apos descongelamento (opcional)"),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractWriteContext(extra);
+      const { supabase } = context;
+      const typedArgs = args as {
+        group_id?: string;
+        item_id: string;
+        metodo_descongelamento?: DefrostMethod;
+        dias_validade_descongelado?: number;
+      };
+
+      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
+      if (resolved.error || !resolved.groupId) {
+        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      }
+      const groupId = resolved.groupId;
+
+      const { data: existingRow, error: fetchError } = await supabase
+        .from("freezer_items")
+        .select("*")
+        .eq("id", typedArgs.item_id)
+        .eq("group_id", groupId)
+        .maybeSingle();
+
+      if (fetchError) {
+        throw new Error(
+          `Falha ao localizar item do freezer (ID: ${typedArgs.item_id}): ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+        );
+      }
+      if (!existingRow) {
+        throw new Error(
+          `Item congelado nao encontrado no grupo especificado (ID: ${typedArgs.item_id}).`,
+        );
+      }
+
+      const existing = mapRowToFreezerItem(existingRow as FreezerItemRow);
+      if (existing.status === "consumido" || existing.status === "descartado") {
+        throw new Error(
+          `Nao e possivel iniciar descongelamento do item '${existing.nome}' pois seu status atual e '${existing.status}'.`,
+        );
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const effectiveDefrostDays =
+        typedArgs.dias_validade_descongelado !== undefined
+          ? Math.max(0, Math.round(typedArgs.dias_validade_descongelado))
+          : existing.dias_validade_descongelado;
+      const limiteConsumo = computeDefrostDeadlineIso(nowIso, effectiveDefrostDays);
+      const metodo = typedArgs.metodo_descongelamento ?? existing.metodo_descongelamento;
+
+      const { data: updatedRow, error: updateError } = await supabase
+        .from("freezer_items")
+        .update({
+          status: "descongelando",
+          data_inicio_descongelamento: nowIso,
+          limite_consumo_descongelado: limiteConsumo,
+          metodo_descongelamento: metodo,
+          dias_validade_descongelado: effectiveDefrostDays,
+        })
+        .eq("id", typedArgs.item_id)
+        .eq("group_id", groupId)
+        .select("*")
+        .single();
+
+      if (updateError || !updatedRow) {
+        throw new Error(
+          `Falha ao iniciar descongelamento do item '${existing.nome}': ${updateError?.message || updateError?.code || "erro no banco de dados"}`,
+        );
+      }
+
+      const updated = mapRowToFreezerItem(updatedRow as FreezerItemRow);
+      return jsonTextResult({
+        mensagem: `Descongelamento iniciado para '${updated.nome}' (${updated.metodo_descongelamento}). Prazo limite para consumo: ${updated.limite_consumo_descongelado}.`,
+        item: formatFreezerItemForMcp(updated, now),
+      });
+    },
+  );
+
+  mcpServer.registerTool(
+    "update_freezer_item_status",
+    {
+      title: "Update Freezer Item Status or Consume Portions",
+      description:
+        "Consome porcoes de um item congelado (abatendo quantidade proporcionalmente e mudando para 'consumido' quando zerar) ou atualiza seu status para pronto, consumido, descartado, descongelando ou congelado",
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        item_id: z.string().uuid().describe("UUID do item congelado"),
+        status: FREEZER_STATUS_SCHEMA.optional().describe(
+          "Novo status desejado (congelado, descongelando, pronto, consumido, descartado)",
+        ),
+        porcoes_consumidas: z
+          .number()
+          .positive()
+          .optional()
+          .describe(
+            "Quantidade de porcoes consumidas para descontar proporcionalmente de porcoes_por_recipiente. Quando zerar, o status muda automaticamente para 'consumido'",
+          ),
+        observacoes: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("Observacoes opcionais a atualizar no item"),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractWriteContext(extra);
+      const { supabase } = context;
+      const typedArgs = args as {
+        group_id?: string;
+        item_id: string;
+        status?: FreezerStatus;
+        porcoes_consumidas?: number;
+        observacoes?: string | null;
+      };
+
+      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
+      if (resolved.error || !resolved.groupId) {
+        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      }
+      const groupId = resolved.groupId;
+
+      if (!typedArgs.status && typedArgs.porcoes_consumidas === undefined) {
+        throw new Error(
+          "Informe 'status' ou 'porcoes_consumidas' para atualizar o item congelado.",
+        );
+      }
+
+      if (
+        typedArgs.porcoes_consumidas !== undefined &&
+        (!Number.isFinite(typedArgs.porcoes_consumidas) || typedArgs.porcoes_consumidas <= 0)
+      ) {
+        throw new Error("Parametro 'porcoes_consumidas' deve ser um numero maior que zero.");
+      }
+
+      const { data: existingRow, error: fetchError } = await supabase
+        .from("freezer_items")
+        .select("*")
+        .eq("id", typedArgs.item_id)
+        .eq("group_id", groupId)
+        .maybeSingle();
+
+      if (fetchError) {
+        throw new Error(
+          `Falha ao localizar item do freezer (ID: ${typedArgs.item_id}): ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+        );
+      }
+      if (!existingRow) {
+        throw new Error(
+          `Item congelado nao encontrado no grupo especificado (ID: ${typedArgs.item_id}).`,
+        );
+      }
+
+      const existing = mapRowToFreezerItem(existingRow as FreezerItemRow);
+      const now = new Date();
+      const nowIso = now.toISOString();
+
+      let nextQty = existing.quantidade;
+      let nextStatus: FreezerStatus = typedArgs.status ?? existing.status;
+
+      if (typedArgs.porcoes_consumidas !== undefined) {
+        const portionsPerUnit = Math.max(1, existing.porcoes_por_recipiente || 1);
+        const currentPortions = getTotalAvailablePortions(existing);
+        const nextPortions = Math.max(0, currentPortions - typedArgs.porcoes_consumidas);
+        nextQty = nextPortions <= 0.001 ? 0 : roundQuantity(nextPortions / portionsPerUnit);
+        if (nextQty <= 0) {
+          nextStatus = "consumido";
+        }
+      } else if (nextStatus === "consumido") {
+        nextQty = 0;
+      }
+
+      let defrostStart = existing.data_inicio_descongelamento;
+      let defrostDeadline = existing.limite_consumo_descongelado;
+
+      if (nextStatus === "descongelando" || nextStatus === "pronto") {
+        if (!defrostStart) {
+          defrostStart = nowIso;
+        }
+        if (!defrostDeadline) {
+          defrostDeadline = computeDefrostDeadlineIso(
+            defrostStart,
+            existing.dias_validade_descongelado,
+          );
+        }
+      } else if (nextStatus === "congelado") {
+        defrostStart = null;
+        defrostDeadline = null;
+      }
+
+      const updatePayload: Record<string, unknown> = {
+        status: nextStatus,
+        quantidade: nextQty,
+        data_inicio_descongelamento: defrostStart,
+        limite_consumo_descongelado: defrostDeadline,
+      };
+
+      if (typedArgs.observacoes !== undefined) {
+        updatePayload.observacoes = typedArgs.observacoes?.trim()
+          ? typedArgs.observacoes.trim()
+          : null;
+      }
+
+      const { data: updatedRow, error: updateError } = await supabase
+        .from("freezer_items")
+        .update(updatePayload)
+        .eq("id", typedArgs.item_id)
+        .eq("group_id", groupId)
+        .select("*")
+        .single();
+
+      if (updateError || !updatedRow) {
+        throw new Error(
+          `Falha ao atualizar item congelado '${existing.nome}': ${updateError?.message || updateError?.code || "erro no banco de dados"}`,
+        );
+      }
+
+      const updated = mapRowToFreezerItem(updatedRow as FreezerItemRow);
+      const formatted = formatFreezerItemForMcp(updated, now);
+
+      const message =
+        typedArgs.porcoes_consumidas !== undefined
+          ? updated.status === "consumido"
+            ? `Consumidas ${typedArgs.porcoes_consumidas} porcao(oes) de '${updated.nome}'. Saldo zerado e status atualizado para 'consumido'.`
+            : `Consumidas ${typedArgs.porcoes_consumidas} porcao(oes) de '${updated.nome}'. Restam ${formatted.porcoes_disponiveis} porcao(oes) (${updated.quantidade} ${updated.unidade}).`
+          : `Status de '${updated.nome}' atualizado para '${updated.status}'.`;
+
+      return jsonTextResult({
+        mensagem: message,
+        item: formatted,
+      });
+    },
+  );
+
+  mcpServer.registerTool(
+    "get_freezer_alerts",
+    {
+      title: "Get Freezer Alerts",
+      description:
+        "Retorna resumo consolidado de alertas do freezer: itens congelados vencidos, vencendo em breve e itens em descongelamento/prontos vencidos ou perto do limite de consumo na geladeira",
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        expiring_in_days: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .default(FREEZER_EXPIRING_SOON_DAYS)
+          .describe(
+            "Janela em dias para alertas de itens congelados vencendo em breve (padrao: 15)",
+          ),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractContext(extra);
+      const { supabase } = context;
+      const typedArgs = args as {
+        group_id?: string;
+        expiring_in_days?: number;
+      };
+
+      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
+      if (resolved.error || !resolved.groupId) {
+        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      }
+      const groupId = resolved.groupId;
+
+      const windowDays = typedArgs.expiring_in_days ?? FREEZER_EXPIRING_SOON_DAYS;
+
+      const { data, error } = await supabase
+        .from("freezer_items")
+        .select("*")
+        .eq("group_id", groupId)
+        .in("status", ACTIVE_FREEZER_STATUSES)
+        .order("validade_congelado", { ascending: true });
+
+      if (error) {
+        throw new Error(
+          `Falha ao carregar alertas do freezer: ${error.message || error.code || "erro no banco de dados"}`,
+        );
+      }
+
+      const now = new Date();
+      const items = ((data ?? []) as FreezerItemRow[]).map(mapRowToFreezerItem);
+      const summary = computeFreezerSummary(items, now);
+
+      const vencidosNoFreezer: ReturnType<typeof formatFreezerItemForMcp>[] = [];
+      const vencendoNoFreezer: ReturnType<typeof formatFreezerItemForMcp>[] = [];
+      const descongelandoVencidos: ReturnType<typeof formatFreezerItemForMcp>[] = [];
+      const descongelandoUrgentes: ReturnType<typeof formatFreezerItemForMcp>[] = [];
+
+      for (const item of items) {
+        const alert = getFreezerExpiryAlert(item, now);
+
+        if (item.status === "descongelando" || item.status === "pronto") {
+          if (alert.reason === "defrost_expired") {
+            descongelandoVencidos.push(formatFreezerItemForMcp(item, now));
+          } else if (alert.reason === "defrost_urgent") {
+            descongelandoUrgentes.push(formatFreezerItemForMcp(item, now));
+          }
+          continue;
+        }
+
+        const daysRemaining = getFrozenDaysRemaining(item, now);
+        if (daysRemaining === null) continue;
+
+        if (daysRemaining <= 0) {
+          vencidosNoFreezer.push(formatFreezerItemForMcp(item, now));
+        } else if (daysRemaining <= windowDays) {
+          const formatted = formatFreezerItemForMcp(item, now);
+          if (formatted.alerta.reason === "none") {
+            formatted.alerta = {
+              level: "warning",
+              reason: "freezer_expiring",
+              label:
+                daysRemaining === 1 ? "Vence amanha no freezer" : `Vence em ${daysRemaining}d`,
+              daysRemaining,
+            };
+          }
+          vencendoNoFreezer.push(formatted);
+        }
+      }
+
+      const totalAlertas =
+        vencidosNoFreezer.length +
+        vencendoNoFreezer.length +
+        descongelandoVencidos.length +
+        descongelandoUrgentes.length;
+
+      return jsonTextResult({
+        group_id: groupId,
+        janela_dias: windowDays,
+        resumo: {
+          total_itens_ativos: summary.totalItems,
+          total_porcoes_disponiveis: summary.totalPortions,
+          em_descongelamento: summary.defrostingCount,
+          prontos_para_consumo: summary.readyCount,
+          total_alertas: totalAlertas,
+        },
+        vencidos_no_freezer: vencidosNoFreezer,
+        vencendo_no_freezer: vencendoNoFreezer,
+        descongelando_vencidos: descongelandoVencidos,
+        descongelando_urgentes: descongelandoUrgentes,
+      });
+    },
+  );
+};
