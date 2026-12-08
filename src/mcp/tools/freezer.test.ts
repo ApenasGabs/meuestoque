@@ -5,7 +5,7 @@ import { computeSuggestedFreezerExpiry } from "../../domain/freezerRules";
 type ToolHandler = (
   args: Record<string, unknown>,
   extra: unknown,
-) => Promise<{ content: Array<{ type: string; text: string }> }>;
+) => Promise<{ isError?: boolean; content: Array<{ type: string; text: string }> }>;
 
 interface RegisteredToolMeta {
   config: {
@@ -343,12 +343,13 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
       const { tools } = setupFreezerTools();
       const supabase = { from: vi.fn() };
 
-      await expect(
-        tools.add_freezer_item.handler(
-          { nome: "Sopa de Legumes", validade_congelado: "2026-02-30" },
-          makeAuthExtra(supabase, ["read", "write"]),
-        ),
-      ).rejects.toThrow("Parametro 'validade_congelado' invalido");
+      const res = await tools.add_freezer_item.handler(
+        { nome: "Sopa de Legumes", validade_congelado: "2026-02-30" },
+        makeAuthExtra(supabase, ["read", "write"]),
+      );
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toContain("INVALID_INPUT");
+      expect(res.content[0].text).toContain("Parametro 'validade_congelado' invalido");
     });
   });
 
@@ -420,23 +421,25 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
       const { tools } = setupFreezerTools();
 
       const missingChain = createSelectQueryMock({ data: null, error: null });
-      await expect(
-        tools.start_freezer_thaw.handler(
-          { item_id: ITEM_ID },
-          makeAuthExtra({ from: vi.fn().mockReturnValue(missingChain) }, ["read", "write"]),
-        ),
-      ).rejects.toThrow("Item congelado nao encontrado");
+      const missingRes = await tools.start_freezer_thaw.handler(
+        { item_id: ITEM_ID },
+        makeAuthExtra({ from: vi.fn().mockReturnValue(missingChain) }, ["read", "write"]),
+      );
+      expect(missingRes.isError).toBe(true);
+      expect(missingRes.content[0].text).toContain("NOT_FOUND");
+      expect(missingRes.content[0].text).toContain("Item congelado nao encontrado");
 
       const consumedChain = createSelectQueryMock({
         data: makeRow({ status: "consumido" }),
         error: null,
       });
-      await expect(
-        tools.start_freezer_thaw.handler(
-          { item_id: ITEM_ID },
-          makeAuthExtra({ from: vi.fn().mockReturnValue(consumedChain) }, ["read", "write"]),
-        ),
-      ).rejects.toThrow("Nao e possivel iniciar descongelamento");
+      const consumedRes = await tools.start_freezer_thaw.handler(
+        { item_id: ITEM_ID },
+        makeAuthExtra({ from: vi.fn().mockReturnValue(consumedChain) }, ["read", "write"]),
+      );
+      expect(consumedRes.isError).toBe(true);
+      expect(consumedRes.content[0].text).toContain("CONFLICT");
+      expect(consumedRes.content[0].text).toContain("Nao e possivel iniciar descongelamento");
 
       const alreadyThawingChain = createSelectQueryMock({
         data: makeRow({
@@ -446,12 +449,13 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         }),
         error: null,
       });
-      await expect(
-        tools.start_freezer_thaw.handler(
-          { item_id: ITEM_ID },
-          makeAuthExtra({ from: vi.fn().mockReturnValue(alreadyThawingChain) }, ["read", "write"]),
-        ),
-      ).rejects.toThrow("2026-12-09T08:00:00.000Z");
+      const thawingRes = await tools.start_freezer_thaw.handler(
+        { item_id: ITEM_ID },
+        makeAuthExtra({ from: vi.fn().mockReturnValue(alreadyThawingChain) }, ["read", "write"]),
+      );
+      expect(thawingRes.isError).toBe(true);
+      expect(thawingRes.content[0].text).toContain("CONFLICT");
+      expect(thawingRes.content[0].text).toContain("2026-12-09T08:00:00.000Z");
     });
   });
 
@@ -480,12 +484,13 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         const selectChain = createSelectQueryMock({ data: makeRow(badState), error: null });
         const supabase = { from: vi.fn().mockReturnValue(selectChain) };
 
-        await expect(
-          tools.update_freezer_item_status.handler(
-            { item_id: ITEM_ID, porcoes_consumidas: 1 },
-            makeAuthExtra(supabase, ["read", "write"]),
-          ),
-        ).rejects.toThrow("Nao e possivel consumir porcoes");
+        const res = await tools.update_freezer_item_status.handler(
+          { item_id: ITEM_ID, porcoes_consumidas: 1 },
+          makeAuthExtra(supabase, ["read", "write"]),
+        );
+        expect(res.isError).toBe(true);
+        expect(res.content[0].text).toContain("CONFLICT");
+        expect(res.content[0].text).toContain("Nao e possivel consumir porcoes");
         expect(supabase.from).toHaveBeenCalledTimes(1);
       }
     });
@@ -495,12 +500,13 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
 
       for (const badStatus of ["descartado", "congelado"]) {
         const supabase = { from: vi.fn() };
-        await expect(
-          tools.update_freezer_item_status.handler(
-            { item_id: ITEM_ID, porcoes_consumidas: 1, status: badStatus },
-            makeAuthExtra(supabase, ["read", "write"]),
-          ),
-        ).rejects.toThrow("Combinacao contraditoria");
+        const res = await tools.update_freezer_item_status.handler(
+          { item_id: ITEM_ID, porcoes_consumidas: 1, status: badStatus },
+          makeAuthExtra(supabase, ["read", "write"]),
+        );
+        expect(res.isError).toBe(true);
+        expect(res.content[0].text).toContain("INVALID_INPUT");
+        expect(res.content[0].text).toContain("Combinacao contraditoria");
         expect(supabase.from).not.toHaveBeenCalled();
       }
 
@@ -508,26 +514,28 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         data: makeRow({ quantidade: 2, porcoes_por_recipiente: 4, status: "pronto" }),
         error: null,
       });
-      await expect(
-        tools.update_freezer_item_status.handler(
-          { item_id: ITEM_ID, porcoes_consumidas: 1, status: "consumido" },
-          makeAuthExtra({ from: vi.fn().mockReturnValue(partialSelectChain) }, ["read", "write"]),
-        ),
-      ).rejects.toThrow("Combinacao contraditoria");
+      const partialRes = await tools.update_freezer_item_status.handler(
+        { item_id: ITEM_ID, porcoes_consumidas: 1, status: "consumido" },
+        makeAuthExtra({ from: vi.fn().mockReturnValue(partialSelectChain) }, ["read", "write"]),
+      );
+      expect(partialRes.isError).toBe(true);
+      expect(partialRes.content[0].text).toContain("INVALID_INPUT");
+      expect(partialRes.content[0].text).toContain("Combinacao contraditoria");
 
       const exhaustingSelectChain = createSelectQueryMock({
         data: makeRow({ quantidade: 1, porcoes_por_recipiente: 2, status: "descongelando" }),
         error: null,
       });
-      await expect(
-        tools.update_freezer_item_status.handler(
-          { item_id: ITEM_ID, porcoes_consumidas: 2, status: "pronto" },
-          makeAuthExtra(
-            { from: vi.fn().mockReturnValue(exhaustingSelectChain) },
-            ["read", "write"],
-          ),
+      const exhaustingRes = await tools.update_freezer_item_status.handler(
+        { item_id: ITEM_ID, porcoes_consumidas: 2, status: "pronto" },
+        makeAuthExtra(
+          { from: vi.fn().mockReturnValue(exhaustingSelectChain) },
+          ["read", "write"],
         ),
-      ).rejects.toThrow("Combinacao contraditoria");
+      );
+      expect(exhaustingRes.isError).toBe(true);
+      expect(exhaustingRes.content[0].text).toContain("INVALID_INPUT");
+      expect(exhaustingRes.content[0].text).toContain("Combinacao contraditoria");
     });
 
     it("decrements quantity proportionally using optimistic locking on updated_at", async () => {
@@ -591,22 +599,24 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         from: vi.fn().mockReturnValueOnce(selectChain).mockReturnValueOnce(updateChain),
       };
 
-      await expect(
-        tools.update_freezer_item_status.handler(
-          { item_id: ITEM_ID, porcoes_consumidas: 1 },
-          makeAuthExtra(supabase, ["read", "write"]),
-        ),
-      ).rejects.toThrow("Conflito de atualizacao concorrente");
+      const conflictRes = await tools.update_freezer_item_status.handler(
+        { item_id: ITEM_ID, porcoes_consumidas: 1 },
+        makeAuthExtra(supabase, ["read", "write"]),
+      );
+      expect(conflictRes.isError).toBe(true);
+      expect(conflictRes.content[0].text).toContain("CONFLICT");
+      expect(conflictRes.content[0].text).toContain("Conflito de atualizacao concorrente");
     });
 
     it("rejects sub-minimum fractional portions", async () => {
       const { tools } = setupFreezerTools();
-      await expect(
-        tools.update_freezer_item_status.handler(
-          { item_id: ITEM_ID, porcoes_consumidas: 0.001 },
-          makeAuthExtra({ from: vi.fn() }, ["read", "write"]),
-        ),
-      ).rejects.toThrow("maior ou igual a 0.01");
+      const res = await tools.update_freezer_item_status.handler(
+        { item_id: ITEM_ID, porcoes_consumidas: 0.001 },
+        makeAuthExtra({ from: vi.fn() }, ["read", "write"]),
+      );
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toContain("INVALID_INPUT");
+      expect(res.content[0].text).toContain("maior ou igual a 0.01");
     });
 
     it("transitions to consumido automatically when consumed portions exhaust balance", async () => {
@@ -658,12 +668,13 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
 
     it("marks item as pronto or descartado and rejects empty update args", async () => {
       const { tools } = setupFreezerTools();
-      await expect(
-        tools.update_freezer_item_status.handler(
-          { item_id: ITEM_ID },
-          makeAuthExtra({ from: vi.fn() }, ["read", "write"]),
-        ),
-      ).rejects.toThrow("Informe 'status' ou 'porcoes_consumidas'");
+      const emptyRes = await tools.update_freezer_item_status.handler(
+        { item_id: ITEM_ID },
+        makeAuthExtra({ from: vi.fn() }, ["read", "write"]),
+      );
+      expect(emptyRes.isError).toBe(true);
+      expect(emptyRes.content[0].text).toContain("INVALID_INPUT");
+      expect(emptyRes.content[0].text).toContain("Informe 'status' ou 'porcoes_consumidas'");
 
       let updatePayload: Record<string, unknown> | null = null;
       const existingRow = makeRow({ status: "congelado", dias_validade_descongelado: 3 });

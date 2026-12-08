@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { resolveGroupId, type AuthenticatedContext, type McpUserGroup } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
+import {
+  errorResult,
+  jsonTextResult,
+  resolveGroupErrorResult,
+  type McpToolResult,
+} from "../responses";
 import { toUnit } from "../../types/inventory.types";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -205,23 +211,25 @@ const verifyItemGroupAccess = (
   itemGroupId: string | undefined | null,
   groups: McpUserGroup[] | undefined,
   requestedGroupInput?: string,
-): void => {
+): McpToolResult | null => {
   const groupList = Array.isArray(groups) ? groups : [];
 
   if (requestedGroupInput) {
     const resolved = resolveGroupId(groupList, requestedGroupInput);
     if (resolved.error || !resolved.groupId) {
-      throw new Error(resolved.error ?? "Acesso negado ao grupo especificado.");
+      return resolveGroupErrorResult(resolved);
     }
     if (itemGroupId && itemGroupId !== resolved.groupId) {
-      throw new Error("Acesso negado ao grupo especificado.");
+      return errorResult("GROUP_ACCESS_DENIED", "Acesso negado ao grupo especificado.");
     }
-    return;
+    return null;
   }
 
   if (itemGroupId && groupList.length > 0 && !groupList.some((g) => g.id === itemGroupId)) {
-    throw new Error("Acesso negado ao grupo especificado.");
+    return errorResult("GROUP_ACCESS_DENIED", "Acesso negado ao grupo especificado.");
   }
+
+  return null;
 };
 
 export const registerStockTools = (server: unknown) => {
@@ -231,6 +239,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Get Stock Items",
       description:
         "Lista itens do estoque baseados num filtro (todos, em_estoque, baixo, vencendo, vencido, sem_validade, zerado)",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -239,7 +252,7 @@ export const registerStockTools = (server: unknown) => {
         filtro: z
           .enum(["todos", "em_estoque", "baixo", "vencendo", "vencido", "sem_validade", "zerado"])
           .default("todos"),
-        dias_vencimento: z.number().int().default(7),
+        dias_vencimento: z.number().int().min(0).max(365).default(7),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -247,9 +260,7 @@ export const registerStockTools = (server: unknown) => {
       const { supabase } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return {
-          content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }],
-        };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -317,6 +328,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Consume Stock Item",
       description:
         "Registra a saída ou baixa de um ou mais itens do estoque por consumo habitual, descarte de vencido ou perda, com suporte a baixa total ('consumir_tudo') e operação em lote",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -331,6 +347,7 @@ export const registerStockTools = (server: unknown) => {
         quantidade: z
           .number()
           .positive()
+          .max(100000)
           .optional()
           .describe("Quantidade a dar baixa (obrigatória se consumir_tudo for false e itens não for informado)"),
         consumir_tudo: z
@@ -341,7 +358,7 @@ export const registerStockTools = (server: unknown) => {
           .array(
             z.object({
               item_id: z.string().uuid().describe("ID do item"),
-              quantidade: z.number().positive().optional().describe("Quantidade a baixar"),
+              quantidade: z.number().positive().max(100000).optional().describe("Quantidade a baixar"),
               consumir_tudo: z
                 .boolean()
                 .optional()
@@ -371,7 +388,7 @@ export const registerStockTools = (server: unknown) => {
       if (rawGroupId && Array.isArray(context.groups) && context.groups.length > 0) {
         const resolved = resolveGroupId(context.groups, rawGroupId);
         if (resolved.error) {
-          throw new Error(resolved.error);
+          return resolveGroupErrorResult(resolved);
         }
       }
 
@@ -411,7 +428,8 @@ export const registerStockTools = (server: unknown) => {
       }
 
       if (targets.length === 0) {
-        throw new Error(
+        return errorResult(
+          "INVALID_INPUT",
           "Informe ao menos um item ('item_id', 'item_ids' ou 'itens') para dar baixa no estoque.",
         );
       }
@@ -437,10 +455,14 @@ export const registerStockTools = (server: unknown) => {
 
       for (const t of targets) {
         if (!UUID_REGEX.test(t.item_id)) {
-          throw new Error("Todos os IDs de itens informados devem ser UUIDs válidos.");
+          return errorResult(
+            "INVALID_INPUT",
+            "Todos os IDs de itens informados devem ser UUIDs válidos.",
+          );
         }
         if (!t.consumir_tudo && (!t.quantidade || t.quantidade <= 0)) {
-          throw new Error(
+          return errorResult(
+            "INVALID_INPUT",
             "Informe uma quantidade positiva ou utilize 'consumir_tudo: true' para dar baixa.",
           );
         }
@@ -472,11 +494,12 @@ export const registerStockTools = (server: unknown) => {
 
         foundItems = (Array.isArray(dbItems) ? dbItems : []) as StockRow[];
         if (foundItems.length !== targetIds.length) {
-          throw new Error("Um ou mais itens de estoque não foram encontrados.");
+          return errorResult("NOT_FOUND", "Um ou mais itens de estoque não foram encontrados.");
         }
 
         for (const it of foundItems) {
-          verifyItemGroupAccess(it.group_id, context.groups, rawGroupId);
+          const accessError = verifyItemGroupAccess(it.group_id, context.groups, rawGroupId);
+          if (accessError) return accessError;
         }
       }
 
@@ -562,6 +585,11 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Get Expiring Items",
       description: "Lista itens que vencem nos próximos N dias ou apenas itens já vencidos",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -579,9 +607,7 @@ export const registerStockTools = (server: unknown) => {
       const { supabase } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return {
-          content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }],
-        };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -621,6 +647,11 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Get Low Stock Items",
       description: "Lista itens abaixo da quantidade mínima configurada",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -633,9 +664,7 @@ export const registerStockTools = (server: unknown) => {
       const { supabase } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return {
-          content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }],
-        };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -667,6 +696,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Update Stock Item Validity",
       description:
         "Atualiza a data de validade de um ou mais itens do estoque, calcula validade relativa por prazo em dias ('prazo_dias') ou marca como 'Não se aplica' (não perecível)",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -692,7 +726,8 @@ export const registerStockTools = (server: unknown) => {
         prazo_dias: z
           .number()
           .int()
-          .positive()
+          .min(1)
+          .max(3650)
           .optional()
           .describe(
             "Prazo de validade em dias a partir da data de compra ou de hoje (ex: 14 para 2 semanas, 365 para 1 ano)",
@@ -716,7 +751,7 @@ export const registerStockTools = (server: unknown) => {
       if (groupId && Array.isArray(groups) && groups.length > 0) {
         const resolved = resolveGroupId(groups, groupId);
         if (resolved.error) {
-          throw new Error(resolved.error);
+          return resolveGroupErrorResult(resolved);
         }
       }
 
@@ -730,11 +765,17 @@ export const registerStockTools = (server: unknown) => {
       );
 
       if (itemIds.length === 0) {
-        throw new Error("Informe ao menos um item ('item_id' ou 'item_ids') para atualizar a validade.");
+        return errorResult(
+          "INVALID_INPUT",
+          "Informe ao menos um item ('item_id' ou 'item_ids') para atualizar a validade.",
+        );
       }
 
       if (!itemIds.every((id) => UUID_REGEX.test(id))) {
-        throw new Error("Todos os IDs de itens informados devem ser UUIDs válidos.");
+        return errorResult(
+          "INVALID_INPUT",
+          "Todos os IDs de itens informados devem ser UUIDs válidos.",
+        );
       }
 
       const naoAplica = Boolean((args as { nao_aplica?: boolean }).nao_aplica);
@@ -749,16 +790,23 @@ export const registerStockTools = (server: unknown) => {
 
       if (!naoAplica) {
         if (!dataValidade && prazoDias === undefined) {
-          throw new Error(
+          return errorResult(
+            "INVALID_INPUT",
             "Informe 'data_validade' (YYYY-MM-DD), 'prazo_dias' (número de dias) ou defina 'nao_aplica' como true para itens não perecíveis.",
           );
         }
         if (dataValidade) {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(dataValidade)) {
-            throw new Error("Formato inválido para 'data_validade'. Use YYYY-MM-DD.");
+            return errorResult(
+              "INVALID_INPUT",
+              "Formato inválido para 'data_validade'. Use YYYY-MM-DD.",
+            );
           }
           if (!isValidIsoDate(dataValidade)) {
-            throw new Error("Data de validade inválida. Informe uma data real no formato YYYY-MM-DD.");
+            return errorResult(
+              "INVALID_INPUT",
+              "Data de validade inválida. Informe uma data real no formato YYYY-MM-DD.",
+            );
           }
         }
       }
@@ -908,6 +956,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Add Stock Item",
       description:
         "Cria um item no estoque (ex: carga de estoque inicial pré-existente) e registra movimentação auditada",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -915,10 +968,11 @@ export const registerStockTools = (server: unknown) => {
           .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
         nome: z.string().min(1).describe("Nome do item de estoque"),
         categoria: z.string().default("Outros").describe("Categoria do item"),
-        quantidade: z.number().min(0).default(1).describe("Quantidade inicial em estoque"),
+        quantidade: z.number().min(0).max(100000).default(1).describe("Quantidade inicial em estoque"),
         quantidade_minima: z
           .number()
           .min(0)
+          .max(100000)
           .default(0)
           .describe("Quantidade mínima para alerta de reposição"),
         unidade: z
@@ -952,25 +1006,28 @@ export const registerStockTools = (server: unknown) => {
 
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        throw new Error(resolved.error ?? "Acesso negado ao grupo especificado.");
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
       const nome = String((args as { nome?: string }).nome ?? "").trim();
       if (!nome) {
-        throw new Error("Informe o nome do item de estoque.");
+        return errorResult("INVALID_INPUT", "Informe o nome do item de estoque.");
       }
 
       const quantidade = Number((args as { quantidade?: number }).quantidade ?? 1);
       if (Number.isNaN(quantidade) || quantidade < 0) {
-        throw new Error("A quantidade deve ser maior ou igual a zero.");
+        return errorResult("INVALID_INPUT", "A quantidade deve ser maior ou igual a zero.");
       }
 
       const quantidadeMinima = Number(
         (args as { quantidade_minima?: number }).quantidade_minima ?? 0,
       );
       if (Number.isNaN(quantidadeMinima) || quantidadeMinima < 0) {
-        throw new Error("A quantidade mínima deve ser maior ou igual a zero.");
+        return errorResult(
+          "INVALID_INPUT",
+          "A quantidade mínima deve ser maior ou igual a zero.",
+        );
       }
 
       const naoAplica = Boolean((args as { nao_aplica?: boolean }).nao_aplica);
@@ -978,7 +1035,10 @@ export const registerStockTools = (server: unknown) => {
 
       if (!naoAplica && rawValidade) {
         if (!isValidIsoDate(rawValidade)) {
-          throw new Error("Data de validade inválida. Informe uma data real no formato YYYY-MM-DD.");
+          return errorResult(
+            "INVALID_INPUT",
+            "Data de validade inválida. Informe uma data real no formato YYYY-MM-DD.",
+          );
         }
       }
 
@@ -1066,13 +1126,18 @@ export const registerStockTools = (server: unknown) => {
       title: "Set Stock Quantity",
       description:
         "Realiza a correção auditada de quantidade de um item do estoque (inventário ou erro na nota fiscal) e registra auditoria em stock_movements com tipo = 'ajuste'",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
           .optional()
           .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
         item_id: z.string().uuid().describe("ID do item de estoque"),
-        quantidade: z.number().min(0).describe("Nova quantidade correta em estoque (>= 0)"),
+        quantidade: z.number().min(0).max(100000).describe("Nova quantidade correta em estoque (>= 0)"),
         motivo: z
           .string()
           .optional()
@@ -1089,19 +1154,22 @@ export const registerStockTools = (server: unknown) => {
 
       const itemId = String((args as { item_id?: string }).item_id ?? "");
       if (!UUID_REGEX.test(itemId)) {
-        throw new Error("ID do item inválido. Informe um UUID válido.");
+        return errorResult("INVALID_INPUT", "ID do item inválido. Informe um UUID válido.");
       }
 
       const novaQuantidade = Number((args as { quantidade?: number }).quantidade);
       if (Number.isNaN(novaQuantidade) || !Number.isFinite(novaQuantidade) || novaQuantidade < 0) {
-        throw new Error("A quantidade deve ser um número maior ou igual a zero.");
+        return errorResult(
+          "INVALID_INPUT",
+          "A quantidade deve ser um número maior ou igual a zero.",
+        );
       }
 
       const rawGroupId = (args as { group_id?: string }).group_id;
       if (rawGroupId) {
         const resolved = resolveGroupId(context.groups, rawGroupId);
         if (resolved.error) {
-          throw new Error(resolved.error);
+          return resolveGroupErrorResult(resolved);
         }
       }
 
@@ -1117,14 +1185,15 @@ export const registerStockTools = (server: unknown) => {
         );
       }
       if (!existingItem) {
-        throw new Error("Item de estoque não encontrado.");
+        return errorResult("NOT_FOUND", "Item de estoque não encontrado.");
       }
 
-      verifyItemGroupAccess(
+      const accessError = verifyItemGroupAccess(
         (existingItem as { group_id?: string }).group_id,
         context.groups,
         rawGroupId,
       );
+      if (accessError) return accessError;
 
       const previousQuantity = Number((existingItem as { quantidade?: number }).quantidade ?? 0);
       const unidade = String((existingItem as { unidade?: string }).unidade ?? "Un");
@@ -1184,6 +1253,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Update Stock Item",
       description:
         "Edita metadados de um item de estoque (nome, categoria, unidade, quantidade mínima, auto_adicionar_lista)",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -1193,7 +1267,7 @@ export const registerStockTools = (server: unknown) => {
         nome: z.string().min(1).optional().describe("Novo nome do item"),
         categoria: z.string().min(1).optional().describe("Nova categoria do item"),
         unidade: z.string().min(1).optional().describe("Nova unidade de medida"),
-        quantidade_minima: z.number().min(0).optional().describe("Nova quantidade mínima"),
+        quantidade_minima: z.number().min(0).max(100000).optional().describe("Nova quantidade mínima"),
         auto_adicionar_lista: z
           .boolean()
           .optional()
@@ -1206,14 +1280,14 @@ export const registerStockTools = (server: unknown) => {
 
       const itemId = String((args as { item_id?: string }).item_id ?? "");
       if (!UUID_REGEX.test(itemId)) {
-        throw new Error("ID do item inválido. Informe um UUID válido.");
+        return errorResult("INVALID_INPUT", "ID do item inválido. Informe um UUID válido.");
       }
 
       const rawGroupId = (args as { group_id?: string }).group_id;
       if (rawGroupId) {
         const resolved = resolveGroupId(context.groups, rawGroupId);
         if (resolved.error) {
-          throw new Error(resolved.error);
+          return resolveGroupErrorResult(resolved);
         }
       }
 
@@ -1222,7 +1296,7 @@ export const registerStockTools = (server: unknown) => {
       if ((args as { nome?: string }).nome !== undefined) {
         const nome = String((args as { nome?: string }).nome).trim();
         if (!nome) {
-          throw new Error("O nome do item não pode ser vazio.");
+          return errorResult("INVALID_INPUT", "O nome do item não pode ser vazio.");
         }
         updatePayload.nome = nome;
       }
@@ -1230,7 +1304,7 @@ export const registerStockTools = (server: unknown) => {
       if ((args as { categoria?: string }).categoria !== undefined) {
         const categoria = String((args as { categoria?: string }).categoria).trim();
         if (!categoria) {
-          throw new Error("A categoria não pode ser vazia.");
+          return errorResult("INVALID_INPUT", "A categoria não pode ser vazia.");
         }
         updatePayload.categoria = categoria;
       }
@@ -1242,7 +1316,10 @@ export const registerStockTools = (server: unknown) => {
       if ((args as { quantidade_minima?: number }).quantidade_minima !== undefined) {
         const qMin = Number((args as { quantidade_minima?: number }).quantidade_minima);
         if (Number.isNaN(qMin) || qMin < 0) {
-          throw new Error("A quantidade mínima deve ser maior ou igual a zero.");
+          return errorResult(
+            "INVALID_INPUT",
+            "A quantidade mínima deve ser maior ou igual a zero.",
+          );
         }
         updatePayload.quantidade_minima = qMin;
       }
@@ -1254,7 +1331,8 @@ export const registerStockTools = (server: unknown) => {
       }
 
       if (Object.keys(updatePayload).length === 0) {
-        throw new Error(
+        return errorResult(
+          "INVALID_INPUT",
           "Informe ao menos um campo para atualizar (nome, categoria, unidade, quantidade_minima ou auto_adicionar_lista).",
         );
       }
@@ -1271,14 +1349,15 @@ export const registerStockTools = (server: unknown) => {
         );
       }
       if (!existingItem) {
-        throw new Error("Item de estoque não encontrado.");
+        return errorResult("NOT_FOUND", "Item de estoque não encontrado.");
       }
 
-      verifyItemGroupAccess(
+      const accessError = verifyItemGroupAccess(
         (existingItem as { group_id?: string }).group_id,
         context.groups,
         rawGroupId,
       );
+      if (accessError) return accessError;
 
       const { error: updateError } = await supabase
         .from("stock_items")
@@ -1310,12 +1389,21 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Delete Stock Item",
       description: "Exclui um item do estoque com validação de grupo",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
           .optional()
           .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
         item_id: z.string().uuid().describe("ID do item de estoque a excluir"),
+        dry_run: z
+          .boolean()
+          .default(false)
+          .describe("Se true, apenas simula a exclusão e retorna um preview sem remover do banco"),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -1324,20 +1412,20 @@ export const registerStockTools = (server: unknown) => {
 
       const itemId = String((args as { item_id?: string }).item_id ?? "");
       if (!UUID_REGEX.test(itemId)) {
-        throw new Error("ID do item inválido. Informe um UUID válido.");
+        return errorResult("INVALID_INPUT", "ID do item inválido. Informe um UUID válido.");
       }
 
       const rawGroupId = (args as { group_id?: string }).group_id;
       if (rawGroupId) {
         const resolved = resolveGroupId(context.groups, rawGroupId);
         if (resolved.error) {
-          throw new Error(resolved.error);
+          return resolveGroupErrorResult(resolved);
         }
       }
 
       const { data: existingItem, error: fetchError } = await supabase
         .from("stock_items")
-        .select("id, group_id, nome")
+        .select("id, group_id, nome, categoria, quantidade, unidade")
         .eq("id", itemId)
         .maybeSingle();
 
@@ -1347,14 +1435,31 @@ export const registerStockTools = (server: unknown) => {
         );
       }
       if (!existingItem) {
-        throw new Error("Item de estoque não encontrado.");
+        return errorResult("NOT_FOUND", "Item de estoque não encontrado.");
       }
 
-      verifyItemGroupAccess(
+      const accessError = verifyItemGroupAccess(
         (existingItem as { group_id?: string }).group_id,
         context.groups,
         rawGroupId,
       );
+      if (accessError) return accessError;
+
+      const itemNome = String((existingItem as { nome?: string }).nome ?? itemId);
+      if ((args as { dry_run?: boolean }).dry_run) {
+        return jsonTextResult({
+          dry_run: true,
+          acao: "delete_stock_item",
+          item: {
+            id: (existingItem as { id: string }).id,
+            nome: itemNome,
+            categoria: (existingItem as { categoria?: string }).categoria,
+            quantidade: (existingItem as { quantidade?: number }).quantidade,
+            unidade: (existingItem as { unidade?: string }).unidade,
+          },
+          mensagem: `[DRY RUN] O item '${itemNome}' seria excluído permanentemente do estoque.`,
+        });
+      }
 
       const { error: deleteError } = await supabase.from("stock_items").delete().eq("id", itemId);
       if (deleteError) {
@@ -1363,7 +1468,6 @@ export const registerStockTools = (server: unknown) => {
         );
       }
 
-      const itemNome = String((existingItem as { nome?: string }).nome ?? itemId);
       return {
         content: [
           {
@@ -1381,6 +1485,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Find Duplicate Stock Items",
       description:
         "Detecta itens duplicados ou similares no estoque do grupo por normalização textual e similaridade de tokens",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -1400,9 +1509,7 @@ export const registerStockTools = (server: unknown) => {
 
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return {
-          content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }],
-        };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -1519,6 +1626,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Merge Stock Items",
       description:
         "Mescla itens duplicados de estoque em um item alvo (principal), consolidando quantidade, lotes e histórico de movimentações",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -1542,6 +1654,12 @@ export const registerStockTools = (server: unknown) => {
           .boolean()
           .default(true)
           .describe("Se true (padrão), soma as quantidades dos itens duplicados ao item alvo"),
+        dry_run: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Se true, apenas simula a mesclagem e retorna um preview exato do resultado sem persistir no banco",
+          ),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -1550,7 +1668,10 @@ export const registerStockTools = (server: unknown) => {
 
       const targetItemId = String((args as { target_item_id?: string }).target_item_id ?? "");
       if (!UUID_REGEX.test(targetItemId)) {
-        throw new Error("ID do item alvo ('target_item_id') inválido. Informe um UUID válido.");
+        return errorResult(
+          "INVALID_INPUT",
+          "ID do item alvo ('target_item_id') inválido. Informe um UUID válido.",
+        );
       }
 
       const rawSourceIds = (args as { source_item_ids?: string[] }).source_item_ids;
@@ -1563,20 +1684,24 @@ export const registerStockTools = (server: unknown) => {
       ).filter((id) => id !== targetItemId);
 
       if (combinedSourceIds.length === 0) {
-        throw new Error(
+        return errorResult(
+          "INVALID_INPUT",
           "Informe ao menos um item duplicado distinto do item principal ('source_item_id' ou 'source_item_ids').",
         );
       }
 
       if (!combinedSourceIds.every((id) => UUID_REGEX.test(id))) {
-        throw new Error("Todos os IDs de itens duplicados devem ser UUIDs válidos.");
+        return errorResult(
+          "INVALID_INPUT",
+          "Todos os IDs de itens duplicados devem ser UUIDs válidos.",
+        );
       }
 
       const rawGroupId = (args as { group_id?: string }).group_id;
       if (rawGroupId) {
         const resolved = resolveGroupId(context.groups, rawGroupId);
         if (resolved.error) {
-          throw new Error(resolved.error);
+          return resolveGroupErrorResult(resolved);
         }
       }
 
@@ -1611,20 +1736,27 @@ export const registerStockTools = (server: unknown) => {
       const rows = (Array.isArray(foundItems) ? foundItems : []) as MergeStockRow[];
       const targetItem = rows.find((r) => r.id === targetItemId);
       if (!targetItem) {
-        throw new Error("Item principal (alvo) não encontrado.");
+        return errorResult("NOT_FOUND", "Item principal (alvo) não encontrado.");
       }
 
       const sourceItems = rows.filter((r) => combinedSourceIds.includes(r.id));
       if (sourceItems.length !== combinedSourceIds.length) {
-        throw new Error("Um ou mais itens duplicados de origem não foram encontrados.");
+        return errorResult(
+          "NOT_FOUND",
+          "Um ou mais itens duplicados de origem não foram encontrados.",
+        );
       }
 
-      verifyItemGroupAccess(targetItem.group_id, context.groups, rawGroupId);
+      const accessError = verifyItemGroupAccess(targetItem.group_id, context.groups, rawGroupId);
+      if (accessError) return accessError;
       if (
         targetItem.group_id &&
         sourceItems.some((s) => s.group_id && s.group_id !== targetItem.group_id)
       ) {
-        throw new Error("Todos os itens da mesclagem devem pertencer ao mesmo grupo.");
+        return errorResult(
+          "GROUP_ACCESS_DENIED",
+          "Todos os itens da mesclagem devem pertencer ao mesmo grupo.",
+        );
       }
 
       const somarQuantidades = (args as { somar_quantidades?: boolean }).somar_quantidades !== false;
@@ -1642,6 +1774,28 @@ export const registerStockTools = (server: unknown) => {
         .filter((d): d is string => typeof d === "string" && d.length > 0)
         .sort();
       const earliestValidity = candidateDates[0] ?? null;
+      const mergedNames = sourceItems.map((s) => s.nome).join(", ");
+
+      if ((args as { dry_run?: boolean }).dry_run) {
+        return jsonTextResult({
+          dry_run: true,
+          acao: "merge_stock_items",
+          target_item_id: targetItemId,
+          target_nome: targetItem.nome,
+          source_items: sourceItems.map((s) => ({
+            id: s.id,
+            nome: s.nome,
+            quantidade: Number(s.quantidade) || 0,
+          })),
+          quantidade_final: finalQuantity,
+          quantidade_minima_final: finalMinQuantity,
+          validade_final:
+            !targetItem.validade_nao_aplica && earliestValidity
+              ? earliestValidity
+              : (targetItem.data_validade_alerta ?? null),
+          mensagem: `[DRY RUN] ${sourceItems.length} item(ns) (${mergedNames}) seriam mesclado(s) em '${targetItem.nome}', resultando em ${finalQuantity} ${targetItem.unidade ?? "Un"}.`,
+        });
+      }
 
       // 1. Reatribuir lotes (stock_lots) dos itens duplicados para o item principal
       const { error: lotsError } = await supabase
@@ -1706,7 +1860,6 @@ export const registerStockTools = (server: unknown) => {
       }
 
       // 5. Registrar auditoria da mesclagem em stock_movements
-      const mergedNames = sourceItems.map((s) => s.nome).join(", ");
       const { error: auditError } = await supabase.from("stock_movements").insert({
         item_id: targetItemId,
         stock_item_id: targetItemId,

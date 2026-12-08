@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { resolveGroupId, type AuthenticatedContext } from "../auth";
 import { extractContext } from "../context";
+import { errorResult, resolveGroupErrorResult } from "../responses";
 
 
 
@@ -10,9 +11,14 @@ export const registerInsightTools = (server: unknown) => {
     {
       title: "Get Consumption History",
       description: "Histórico de consumo de um produto (ou todos) nos últimos N dias",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({ group_id: z.string().optional().describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
       produto: z.string().optional(),
-      dias: z.number().int().default(30),
+      dias: z.number().int().min(1).max(365).default(30),
     }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -20,7 +26,7 @@ export const registerInsightTools = (server: unknown) => {
       const { supabase } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return { content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }] };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -63,6 +69,11 @@ export const registerInsightTools = (server: unknown) => {
     {
       title: "Get Spending Summary",
       description: "Resumo de gastos em um período",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({ group_id: z.string().optional().describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
       de: z.string(),
       ate: z.string(),
@@ -73,7 +84,7 @@ export const registerInsightTools = (server: unknown) => {
       const { supabase } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return { content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }] };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -108,14 +119,26 @@ export const registerInsightTools = (server: unknown) => {
     {
       title: "Get Price Trend",
       description: "Tendência de preço de um produto nas cotações Tenda",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({ group_id: z.string().optional().describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
       produto: z.string().min(1),
-      dias: z.number().int().default(30),
+      dias: z.number().int().min(1).max(365).default(30),
     }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
+      const rawGroupId = (args as { group_id?: string }).group_id;
+      if (rawGroupId) {
+        const resolved = resolveGroupId(context.groups, rawGroupId);
+        if (resolved.error || !resolved.groupId) {
+          return resolveGroupErrorResult(resolved);
+        }
+      }
 
       const threshold = new Date();
       threshold.setDate(threshold.getDate() - (args as { dias: number }).dias);
@@ -141,6 +164,11 @@ export const registerInsightTools = (server: unknown) => {
     {
       title: "Get Purchase History",
       description: "Histórico de compras e entradas de lotes de produtos no estoque por período",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -154,6 +182,7 @@ export const registerInsightTools = (server: unknown) => {
           .number()
           .int()
           .min(1)
+          .max(365)
           .default(90)
           .describe("Número de dias para buscar compras passadas (padrão 90)"),
       }),
@@ -163,11 +192,7 @@ export const registerInsightTools = (server: unknown) => {
       const { supabase } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return {
-          content: [
-            { type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." },
-          ],
-        };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -246,6 +271,11 @@ export const registerInsightTools = (server: unknown) => {
       title: "Get Stock Snapshot As Of Date (Time-Travel)",
       description:
         "Reconstrói o estado temporal do estoque (quantidades e valor financeiro estimado) em uma data/hora específica no passado a partir do livro-razão imutável (stock_movements)",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -266,11 +296,7 @@ export const registerInsightTools = (server: unknown) => {
       const { supabase } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return {
-          content: [
-            { type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." },
-          ],
-        };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -280,7 +306,8 @@ export const registerInsightTools = (server: unknown) => {
         : rawAsOf;
       const parsedDate = new Date(normalizedAsOf);
       if (Number.isNaN(parsedDate.getTime())) {
-        throw new Error(
+        return errorResult(
+          "INVALID_INPUT",
           "Parâmetro 'as_of' inválido. Informe uma data ISO-8601 válida (ex: '2026-10-15' ou '2026-10-15T18:30:00Z').",
         );
       }

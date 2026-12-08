@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { resolveGroupId, type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
-
-
+import { errorResult, jsonTextResult, resolveGroupErrorResult, textResult } from "../responses";
 
 export const registerListTools = (server: unknown) => {
   (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
@@ -10,14 +9,24 @@ export const registerListTools = (server: unknown) => {
     {
       title: "Get Shopping List",
       description: "Retorna todos os itens da lista de compras ativa do grupo",
-      inputSchema: z.object({ group_id: z.string().optional().describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),}),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+      }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return { content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }] };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -30,7 +39,7 @@ export const registerListTools = (server: unknown) => {
         .maybeSingle();
 
       if (!activeList) {
-        return { content: [{ type: "text", text: "Nenhuma lista ativa encontrada." }] };
+        return textResult("Nenhuma lista ativa encontrada.");
       }
 
       const { data: items } = await supabase
@@ -39,9 +48,7 @@ export const registerListTools = (server: unknown) => {
         .eq("list_id", activeList.id)
         .order("criado_em", { ascending: true });
 
-      return {
-        content: [{ type: "text", text: JSON.stringify(items || [], null, 2) }],
-      };
+      return jsonTextResult(items || []);
     },
   );
 
@@ -50,19 +57,28 @@ export const registerListTools = (server: unknown) => {
     {
       title: "Add Item to List",
       description: "Adiciona um item na lista de compras ativa",
-      inputSchema: z.object({ group_id: z.string().optional().describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
-      nome: z.string().min(1),
-      quantidade: z.string().default("1"),
-      categoria: z.string().default("Outros"),
-      preco: z.number().optional(),
-    }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        nome: z.string().min(1),
+        quantidade: z.string().default("1"),
+        categoria: z.string().default("Outros"),
+        preco: z.number().min(0).max(100000).optional(),
+      }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractWriteContext(extra);
       const { supabase, userId } = context;
       const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
       if (resolved.error || !resolved.groupId) {
-        return { content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }] };
+        return resolveGroupErrorResult(resolved);
       }
       const groupId = resolved.groupId;
 
@@ -74,7 +90,12 @@ export const registerListTools = (server: unknown) => {
         .limit(1)
         .maybeSingle();
 
-      if (!activeList) throw new Error("Nenhuma lista de compras ativa encontrada para o grupo especificado.");
+      if (!activeList) {
+        return errorResult(
+          "NOT_FOUND",
+          "Nenhuma lista de compras ativa encontrada para o grupo especificado.",
+        );
+      }
 
       // TODO: Refatorar para usar a procedure "add_item_to_list" em vez de inserção direta com valores default otimistas.
       const { error } = await supabase.from("items").insert({
@@ -87,8 +108,12 @@ export const registerListTools = (server: unknown) => {
         criado_por: userId,
       });
 
-      if (error) throw new Error(`Falha ao adicionar item '${(args as { nome: string }).nome}' na lista: ${error.message}`);
-      return { content: [{ type: "text", text: `Item ${(args as { nome: string }).nome} adicionado com sucesso.` }] };
+      if (error) {
+        throw new Error(
+          `Falha ao adicionar item '${(args as { nome: string }).nome}' na lista: ${error.message}`,
+        );
+      }
+      return textResult(`Item ${(args as { nome: string }).nome} adicionado com sucesso.`);
     },
   );
 
@@ -97,13 +122,40 @@ export const registerListTools = (server: unknown) => {
     {
       title: "Remove Item from List",
       description: "Remove um item da lista de compras pelo ID",
-      inputSchema: z.object({ group_id: z.string().optional().describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"), item_id: z.string().uuid() }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+      },
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        item_id: z.string().uuid(),
+      }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
-      const { supabase } = extractWriteContext(extra);
-      const { error } = await supabase.from("items").delete().eq("id", (args as { item_id: string }).item_id);
-      if (error) throw new Error(`Falha ao remover item da lista (ID: ${(args as { item_id: string }).item_id}): ${error.message}`);
-      return { content: [{ type: "text", text: "Item removido com sucesso." }] };
+      const context = extractWriteContext(extra);
+      const { supabase } = context;
+      const rawGroupId = (args as { group_id?: string }).group_id;
+      if (rawGroupId) {
+        const resolved = resolveGroupId(context.groups, rawGroupId);
+        if (resolved.error || !resolved.groupId) {
+          return resolveGroupErrorResult(resolved);
+        }
+      }
+
+      const { error } = await supabase
+        .from("items")
+        .delete()
+        .eq("id", (args as { item_id: string }).item_id);
+      if (error) {
+        throw new Error(
+          `Falha ao remover item da lista (ID: ${(args as { item_id: string }).item_id}): ${error.message}`,
+        );
+      }
+      return textResult("Item removido com sucesso.");
     },
   );
 
@@ -112,28 +164,52 @@ export const registerListTools = (server: unknown) => {
     {
       title: "Mark Item as Bought",
       description: "Marca ou desmarca um item como comprado e opcionalmente registra o preco",
-      inputSchema: z.object({ group_id: z.string().optional().describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
-      item_id: z.string().uuid(),
-      comprado: z.boolean().default(true),
-      preco: z.number().optional(),
-    }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        item_id: z.string().uuid(),
+        comprado: z.boolean().default(true),
+        preco: z.number().min(0).max(100000).optional(),
+      }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractWriteContext(extra);
       const { supabase } = context;
-      const updateData: Record<string, unknown> = { comprado: (args as { comprado: boolean }).comprado };
-      if ((args as { preco?: number }).preco !== undefined) {
-        (updateData as Record<string, unknown>).preco = (args as { preco?: number }).preco;
-        (updateData as Record<string, unknown>).preco_total = (args as { preco?: number }).preco;
+      const rawGroupId = (args as { group_id?: string }).group_id;
+      if (rawGroupId) {
+        const resolved = resolveGroupId(context.groups, rawGroupId);
+        if (resolved.error || !resolved.groupId) {
+          return resolveGroupErrorResult(resolved);
+        }
       }
 
-      const { error } = await supabase.from("items").update(updateData as never).eq("id", (args as { item_id: string }).item_id);
-      if (error) throw new Error(`Falha ao atualizar status do item (ID: ${(args as { item_id: string }).item_id}): ${error.message}`);
-      return {
-        content: [
-          { type: "text", text: `Item marcado como ${(args as { comprado: boolean }).comprado ? "comprado" : "pendente"}.` },
-        ],
+      const updateData: Record<string, unknown> = {
+        comprado: (args as { comprado: boolean }).comprado,
       };
+      if ((args as { preco?: number }).preco !== undefined) {
+        updateData.preco = (args as { preco?: number }).preco;
+        updateData.preco_total = (args as { preco?: number }).preco;
+      }
+
+      const { error } = await supabase
+        .from("items")
+        .update(updateData as never)
+        .eq("id", (args as { item_id: string }).item_id);
+      if (error) {
+        throw new Error(
+          `Falha ao atualizar status do item (ID: ${(args as { item_id: string }).item_id}): ${error.message}`,
+        );
+      }
+      return textResult(
+        `Item marcado como ${(args as { comprado: boolean }).comprado ? "comprado" : "pendente"}.`,
+      );
     },
   );
 
@@ -142,21 +218,96 @@ export const registerListTools = (server: unknown) => {
     {
       title: "Finalize Shopping List",
       description: "Finaliza a lista ativa e move itens comprados para o estoque",
-      inputSchema: z.object({ group_id: z.string().optional().describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
-      list_id: z.string().uuid(),
-      data_compra: z.string().optional(),
-    }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        list_id: z.string().uuid(),
+        data_compra: z.string().optional(),
+        dry_run: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Se true, apenas simula a finalização e retorna um preview dos itens comprados que seriam movidos para o estoque",
+          ),
+      }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractWriteContext(extra);
       const { supabase } = context;
+      const rawGroupId = (args as { group_id?: string }).group_id;
+      if (rawGroupId) {
+        const resolved = resolveGroupId(context.groups, rawGroupId);
+        if (resolved.error || !resolved.groupId) {
+          return resolveGroupErrorResult(resolved);
+        }
+      }
+
+      const listId = (args as { list_id: string }).list_id;
+      const purchaseDate =
+        (args as { data_compra?: string }).data_compra ?? new Date().toISOString().slice(0, 10);
+      const dryRun = Boolean((args as { dry_run?: boolean }).dry_run);
+
+      if (dryRun) {
+        const { data: listRow, error: listError } = await supabase
+          .from("shopping_lists")
+          .select("id, group_id, ativa")
+          .eq("id", listId)
+          .maybeSingle();
+
+        if (listError) {
+          throw new Error(`Falha ao consultar lista de compras: ${listError.message}`);
+        }
+        if (!listRow) {
+          return errorResult("NOT_FOUND", `Lista de compras não encontrada (ID: ${listId}).`);
+        }
+
+        const { data: items, error: itemsError } = await supabase
+          .from("items")
+          .select("id, nome, quantidade, categoria, comprado, preco")
+          .eq("list_id", listId)
+          .order("criado_em", { ascending: true });
+
+        if (itemsError) {
+          throw new Error(`Falha ao consultar itens da lista: ${itemsError.message}`);
+        }
+
+        const allItems = (items || []) as Array<{
+          id: string;
+          nome: string;
+          quantidade: string | number;
+          categoria: string;
+          comprado: boolean;
+          preco: number | null;
+        }>;
+        const boughtItems = allItems.filter((item) => item.comprado);
+        const pendingItems = allItems.filter((item) => !item.comprado);
+
+        return jsonTextResult({
+          dry_run: true,
+          acao: "finalize_shopping_list",
+          list_id: listId,
+          data_compra: purchaseDate,
+          total_itens_comprados: boughtItems.length,
+          total_itens_pendentes: pendingItems.length,
+          itens_para_estoque: boughtItems,
+          mensagem: `[DRY RUN] ${boughtItems.length} item(ns) comprado(s) seriam movidos para o estoque na data ${purchaseDate}.`,
+        });
+      }
+
       const { data, error } = await supabase.rpc("rpc_finalize_shopping_list", {
-        p_list_id: (args as { list_id: string }).list_id,
-        p_purchase_date: (args as { data_compra?: string }).data_compra ?? new Date().toISOString().slice(0, 10),
+        p_list_id: listId,
+        p_purchase_date: purchaseDate,
       });
 
       if (error) throw new Error(`Falha ao finalizar lista de compras: ${error.message}`);
-      return { content: [{ type: "text", text: JSON.stringify(data || {}, null, 2) }] };
+      return jsonTextResult(data || {});
     },
   );
 };

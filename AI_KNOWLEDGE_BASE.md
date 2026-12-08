@@ -43,6 +43,50 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 🛡️ (08/12/2026) Fix: Padronização de Contrato MCP (`isError=true`, Annotations, Limites Zod e `dry_run`) (Issue #86 / Pacote 1/3)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Cliente MCP -> /api/mcp (26 tools)"] --> B["Annotations MCP (readOnlyHint, destructiveHint, idempotentHint)"]
+    A --> C["Schemas Zod v4 com limites humanos (sem 9007199254740991 / anyOf)"]
+    A --> D["src/mcp/responses.ts (errorResult / resolveGroupErrorResult)"]
+    D --> E["isError: true + código estável (GROUP_ACCESS_DENIED, GROUP_AMBIGUOUS, INVALID_INPUT, NOT_FOUND, CONFLICT)"]
+    A --> F["dry_run opcional (delete_stock_item, merge_stock_items, finalize_shopping_list)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/responses.ts` | Novo módulo central com `textResult`, `jsonTextResult`, `errorResult` (`isError: true` + código estável) e `resolveGroupErrorResult` |
+| `src/mcp/auth.ts` | Adicionado `errorCode` (`GROUP_ACCESS_DENIED` \| `GROUP_AMBIGUOUS`) ao retorno de `resolveGroupId` |
+| `src/mcp/tools/list.ts` | Adicionadas `annotations` nas 5 tools, limites em `preco`, `resolveGroupErrorResult`/`errorResult` e `dry_run` em `finalize_shopping_list` |
+| `src/mcp/tools/insights.ts` | Adicionadas `annotations` nas 5 tools, limites `.min()/.max()` em `dias` e `resolveGroupErrorResult`/`errorResult` |
+| `src/mcp/tools/freezer.ts` | Adicionadas `annotations` nas 5 tools, limites humanos Zod, `peso_estimado` com tipo `integer` explícito (sem `anyOf`) e erros padronizados com `isError: true` |
+| `src/mcp/tools/stock.ts` | Adicionadas `annotations` nas 11 tools, limites humanos Zod, `verifyItemGroupAccess` retornando `errorResult`, erros padronizados e `dry_run` em `delete_stock_item` e `merge_stock_items` |
+| `src/mcp/__tests__/mcp.test.ts` | Atualização de asserções de erro para `isError: true` + suíte cobrindo 26 annotations, JSON Schemas sem `MAX_SAFE_INTEGER`/`anyOf` e `dry_run` |
+| `src/mcp/tools/freezer.test.ts` | Atualização das asserções de erro de domínio/validação para `isError: true` e código estável |
+| `AI_KNOWLEDGE_BASE.md` | Registro da padronização de contrato MCP (Pacote 1/3) |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Toda falha de resolveGroupId, verifyItemGroupAccess, validação de entrada (INVALID_INPUT), item ausente (NOT_FOUND) ou conflito de estado/concorrência (CONFLICT) retorna { isError: true, content: [{ type: "text", text: JSON({ error: { code, message } }) }] }.
+REGRA 2: Todas as 26 tools declaram annotations (readOnlyHint, destructiveHint, idempotentHint) no registerTool do @modelcontextprotocol/server v2.0.0.
+REGRA 3: Campos numéricos inteiros e decimais têm limites .min()/.max() humanos e peso_estimado em add_freezer_item não usa .nullable() para evitar anyOf/oneOf no JSON Schema.
+REGRA 4: delete_stock_item, merge_stock_items e finalize_shopping_list aceitam dry_run: boolean (default false) retornando preview completo sem mutar o Supabase.
+```
+
+#### Comportamento
+- Clientes MCP nunca confundem erros de grupo ou domínio com sucesso, recebendo `isError: true` e códigos estáveis.
+- `tools/list` expõe `annotations` em todas as 26 tools e schemas JSON compatíveis com Gemini/OpenAI strict schemas (sem `-9007199254740991` nem `anyOf`/`oneOf`).
+- Agentes podem simular exclusões, mesclagens e finalização de lista com `dry_run: true` antes de persistir no banco.
+
+#### Checklist de Aceite
+- [x] Lint passando (`npm run lint`)
+- [x] Typecheck passando (`npm run typecheck`)
+- [x] Testes unitários passando (`npm test` — 43 arquivos, 381 testes)
+- [x] Build de produção e servidor passando (`npm run build` e `npm run build:server`)
+
 ### ❄️ (07/12/2026) Feat: Tools MCP para Produtos Congelados (`freezer_items`) (Issue #84)
 
 #### Arquitetura

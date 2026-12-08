@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { z } from "zod";
 import { authenticateRequest, McpAuthError, resetAnonClientForTests, resolveGroupId } from "../auth";
 import { extractWriteContext } from "../context";
 import { registerStockTools, computeStockNameSimilarity } from "../tools/stock";
 import { registerInsightTools } from "../tools/insights";
+import { registerListTools } from "../tools/list";
+import { registerFreezerTools } from "../tools/freezer";
 
 const VALID_KEY = `mest_pat_${"a".repeat(43)}`;
 
@@ -674,23 +677,29 @@ describe("MCP Tools (Stock)", () => {
       },
     };
 
-    await expect(
-      tools["update_stock_item_validity"]({ data_validade: "2027-01-01" }, extra),
-    ).rejects.toThrow("Informe ao menos um item");
+    const missingItemRes = (await tools["update_stock_item_validity"](
+      { data_validade: "2027-01-01" },
+      extra,
+    )) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(missingItemRes.isError).toBe(true);
+    expect(missingItemRes.content[0].text).toContain("INVALID_INPUT");
+    expect(missingItemRes.content[0].text).toContain("Informe ao menos um item");
 
-    await expect(
-      tools["update_stock_item_validity"](
-        { item_id: "99240b13-7904-4f19-9784-60db8893834c", nao_aplica: false },
-        extra,
-      ),
-    ).rejects.toThrow("Informe 'data_validade'");
+    const missingDateRes = (await tools["update_stock_item_validity"](
+      { item_id: "99240b13-7904-4f19-9784-60db8893834c", nao_aplica: false },
+      extra,
+    )) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(missingDateRes.isError).toBe(true);
+    expect(missingDateRes.content[0].text).toContain("INVALID_INPUT");
+    expect(missingDateRes.content[0].text).toContain("Informe 'data_validade'");
 
-    await expect(
-      tools["update_stock_item_validity"](
-        { item_id: "99240b13-7904-4f19-9784-60db8893834c", data_validade: "2026-02-31" },
-        extra,
-      ),
-    ).rejects.toThrow("Data de validade inválida");
+    const invalidDateRes = (await tools["update_stock_item_validity"](
+      { item_id: "99240b13-7904-4f19-9784-60db8893834c", data_validade: "2026-02-31" },
+      extra,
+    )) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(invalidDateRes.isError).toBe(true);
+    expect(invalidDateRes.content[0].text).toContain("INVALID_INPUT");
+    expect(invalidDateRes.content[0].text).toContain("Data de validade inválida");
 
     await expect(
       tools["update_stock_item_validity"](
@@ -895,9 +904,13 @@ describe("MCP Tools (Stock)", () => {
       },
     };
 
-    await expect(tools["update_stock_item"]({ item_id: itemId }, extra)).rejects.toThrow(
-      "Informe ao menos um campo para atualizar",
-    );
+    const emptyUpdateRes = (await tools["update_stock_item"]({ item_id: itemId }, extra)) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    expect(emptyUpdateRes.isError).toBe(true);
+    expect(emptyUpdateRes.content[0].text).toContain("INVALID_INPUT");
+    expect(emptyUpdateRes.content[0].text).toContain("Informe ao menos um campo para atualizar");
 
     const result = await tools["update_stock_item"](
       {
@@ -958,9 +971,13 @@ describe("MCP Tools (Stock)", () => {
 
     // Tentativa de excluir item de outro grupo
     itemGroupId = "g-other";
-    await expect(tools["delete_stock_item"]({ item_id: itemId }, extra)).rejects.toThrow(
-      "Acesso negado ao grupo especificado.",
-    );
+    const deniedRes = (await tools["delete_stock_item"]({ item_id: itemId }, extra)) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    expect(deniedRes.isError).toBe(true);
+    expect(deniedRes.content[0].text).toContain("GROUP_ACCESS_DENIED");
+    expect(deniedRes.content[0].text).toContain("Acesso negado ao grupo especificado.");
   });
 
   it("detects duplicate items via find_duplicate_stock_items using normalization and similarity", async () => {
@@ -1622,14 +1639,17 @@ describe("MCP Issue #68 Improvements", () => {
       },
     };
 
-    await expect(
-      tools["consume_stock_item"](
-        {
-          item_ids: [itemId],
-        },
-        extra,
-      ),
-    ).rejects.toThrow("Informe uma quantidade positiva ou utilize 'consumir_tudo: true' para dar baixa.");
+    const invalidQtyRes = (await tools["consume_stock_item"](
+      {
+        item_ids: [itemId],
+      },
+      extra,
+    )) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(invalidQtyRes.isError).toBe(true);
+    expect(invalidQtyRes.content[0].text).toContain("INVALID_INPUT");
+    expect(invalidQtyRes.content[0].text).toContain(
+      "Informe uma quantidade positiva ou utilize 'consumir_tudo: true' para dar baixa.",
+    );
   });
 
   it("consume_stock_item consolidates duplicate item IDs summing positive quantities", async () => {
@@ -1934,9 +1954,13 @@ describe("MCP Issue #70 Temporal Ledger (get_stock_as_of)", () => {
       },
     };
 
-    await expect(
-      tools["get_stock_as_of"]({ as_of: "data-invalida" }, extra),
-    ).rejects.toThrow("Parâmetro 'as_of' inválido");
+    const invalidAsOfRes = (await tools["get_stock_as_of"](
+      { as_of: "data-invalida" },
+      extra,
+    )) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(invalidAsOfRes.isError).toBe(true);
+    expect(invalidAsOfRes.content[0].text).toContain("INVALID_INPUT");
+    expect(invalidAsOfRes.content[0].text).toContain("Parâmetro 'as_of' inválido");
   });
 });
 
@@ -2029,6 +2053,344 @@ describe("MCP Issue #79 Supabase Query Fixes (insights.ts)", () => {
     expect(selectMock.mock.calls[0]?.[0]).not.toContain("loja_nome");
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed).toEqual(rows);
+  });
+});
+
+describe("MCP Issue #86 Contract Standardization (Pacote 1/3)", () => {
+  const collectAllRegisteredTools = () => {
+    const configs: Record<
+      string,
+      {
+        annotations?: {
+          readOnlyHint?: boolean;
+          destructiveHint?: boolean;
+          idempotentHint?: boolean;
+        };
+        inputSchema?: z.ZodType;
+      }
+    > = {};
+    const handlers: Record<
+      string,
+      (args: Record<string, unknown>, extra: unknown) => Promise<{
+        isError?: boolean;
+        content: Array<{ type: string; text: string }>;
+      }>
+    > = {};
+
+    const server = {
+      registerTool: (
+        name: string,
+        config: {
+          annotations?: {
+            readOnlyHint?: boolean;
+            destructiveHint?: boolean;
+            idempotentHint?: boolean;
+          };
+          inputSchema?: z.ZodType;
+        },
+        handler: (args: Record<string, unknown>, extra: unknown) => Promise<{
+          isError?: boolean;
+          content: Array<{ type: string; text: string }>;
+        }>,
+      ) => {
+        configs[name] = config;
+        handlers[name] = handler;
+      },
+    };
+
+    registerListTools(server);
+    registerStockTools(server);
+    registerInsightTools(server);
+    registerFreezerTools(server);
+
+    return { configs, handlers };
+  };
+
+  it("declares valid MCP annotations and clean JSON schemas without MAX_SAFE_INTEGER or anyOf/oneOf on all 26 tools", () => {
+    const { configs } = collectAllRegisteredTools();
+    const toolNames = Object.keys(configs);
+    expect(toolNames).toHaveLength(26);
+
+    for (const name of toolNames) {
+      const cfg = configs[name];
+      expect(cfg.annotations, `${name} missing annotations`).toBeDefined();
+      expect(typeof cfg.annotations?.readOnlyHint, `${name}.readOnlyHint`).toBe("boolean");
+      expect(typeof cfg.annotations?.destructiveHint, `${name}.destructiveHint`).toBe("boolean");
+      expect(typeof cfg.annotations?.idempotentHint, `${name}.idempotentHint`).toBe("boolean");
+
+      expect(cfg.inputSchema, `${name} missing inputSchema`).toBeDefined();
+      const jsonSchema = z.toJSONSchema(cfg.inputSchema as z.ZodType) as {
+        properties?: Record<string, { type?: string; enum?: unknown[] }>;
+      };
+      const serialized = JSON.stringify(jsonSchema);
+      expect(serialized, `${name} contains MAX_SAFE_INTEGER`).not.toContain("9007199254740991");
+      expect(serialized, `${name} contains anyOf`).not.toContain("anyOf");
+      expect(serialized, `${name} contains oneOf`).not.toContain("oneOf");
+
+      for (const [propName, propDef] of Object.entries(jsonSchema.properties ?? {})) {
+        expect(
+          Boolean(propDef.type || propDef.enum),
+          `${name}.${propName} missing explicit JSON Schema type`,
+        ).toBe(true);
+      }
+    }
+
+    const addFreezerSchema = z.toJSONSchema(
+      configs["add_freezer_item"].inputSchema as z.ZodType,
+    ) as { properties?: Record<string, { type?: string }> };
+    expect(addFreezerSchema.properties?.peso_estimado?.type).toBe("integer");
+  });
+
+  it("returns isError=true with stable error codes on resolveGroupId failures across all tool modules", async () => {
+    const { handlers } = collectAllRegisteredTools();
+
+    const deniedExtra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: { from: vi.fn(), rpc: vi.fn() },
+      },
+    };
+
+    for (const toolName of [
+      "get_shopping_list",
+      "add_item_to_list",
+      "get_consumption_history",
+      "get_spending_summary",
+      "get_purchase_history",
+      "get_stock_as_of",
+      "get_stock_items",
+      "get_expiring_items",
+      "get_low_stock_items",
+      "find_duplicate_stock_items",
+      "add_stock_item",
+      "list_freezer_items",
+      "get_freezer_alerts",
+    ]) {
+      const res = await handlers[toolName](
+        {
+          group_id: "grupo-inexistente",
+          nome: "Teste",
+          de: "2026-01-01",
+          ate: "2026-01-31",
+          as_of: "2026-01-01",
+        },
+        deniedExtra,
+      );
+      expect(res.isError, `${toolName} should return isError: true`).toBe(true);
+      const body = JSON.parse(res.content[0].text) as {
+        error: { code: string; message: string };
+      };
+      expect(body.error.code).toBe("GROUP_ACCESS_DENIED");
+      expect(body.error.message).toContain("Acesso negado");
+    }
+
+    const ambiguousExtra = {
+      authInfo: {
+        userId: "u1",
+        groups: [
+          { id: "g1", nome: "Casa" },
+          { id: "g2", nome: "Trabalho" },
+        ],
+        scopes: ["read"],
+        supabase: { from: vi.fn() },
+      },
+    };
+
+    const ambRes = await handlers["get_stock_items"]({}, ambiguousExtra);
+    expect(ambRes.isError).toBe(true);
+    const ambBody = JSON.parse(ambRes.content[0].text) as {
+      error: { code: string; message: string };
+    };
+    expect(ambBody.error.code).toBe("GROUP_AMBIGUOUS");
+  });
+
+  it("supports dry_run=true on delete_stock_item without deleting from Supabase", async () => {
+    const { handlers } = collectAllRegisteredTools();
+    const itemId = "99240b13-7904-4f19-9784-60db8893834c";
+    const deleteMock = vi.fn();
+
+    const fakeSupabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: {
+                id: itemId,
+                group_id: "g1",
+                nome: "Café",
+                categoria: "Bebidas",
+                quantidade: 2,
+                unidade: "pct",
+              },
+              error: null,
+            }),
+          })),
+        })),
+        delete: deleteMock,
+      })),
+    };
+
+    const res = await handlers["delete_stock_item"](
+      { item_id: itemId, dry_run: true },
+      {
+        authInfo: {
+          userId: "u1",
+          groups: [{ id: "g1", nome: "Casa" }],
+          scopes: ["read", "write"],
+          supabase: fakeSupabase,
+        },
+      },
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(deleteMock).not.toHaveBeenCalled();
+    const parsed = JSON.parse(res.content[0].text) as {
+      dry_run: boolean;
+      acao: string;
+      item: { id: string; nome: string };
+    };
+    expect(parsed.dry_run).toBe(true);
+    expect(parsed.acao).toBe("delete_stock_item");
+    expect(parsed.item.nome).toBe("Café");
+  });
+
+  it("supports dry_run=true on merge_stock_items without mutating lots, movements or items", async () => {
+    const { handlers } = collectAllRegisteredTools();
+    const targetId = "99240b13-7904-4f19-9784-60db8893834c";
+    const sourceId = "11111111-1111-4111-8111-111111111111";
+    const updateMock = vi.fn();
+    const deleteMock = vi.fn();
+    const insertMock = vi.fn();
+
+    const fakeSupabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          in: vi.fn().mockResolvedValue({
+            data: [
+              {
+                id: targetId,
+                group_id: "g1",
+                nome: "Arroz Integral",
+                quantidade: 3,
+                quantidade_minima: 1,
+                unidade: "kg",
+                data_validade_alerta: "2027-05-01",
+                validade_nao_aplica: false,
+                auto_adicionar_lista: false,
+              },
+              {
+                id: sourceId,
+                group_id: "g1",
+                nome: "Arroz Integral 1kg",
+                quantidade: 2,
+                quantidade_minima: 2,
+                unidade: "kg",
+                data_validade_alerta: "2027-03-01",
+                validade_nao_aplica: false,
+                auto_adicionar_lista: true,
+              },
+            ],
+            error: null,
+          }),
+        })),
+        update: updateMock,
+        delete: deleteMock,
+        insert: insertMock,
+      })),
+    };
+
+    const res = await handlers["merge_stock_items"](
+      { target_item_id: targetId, source_item_id: sourceId, dry_run: true },
+      {
+        authInfo: {
+          userId: "u1",
+          groups: [{ id: "g1", nome: "Casa" }],
+          scopes: ["read", "write"],
+          supabase: fakeSupabase,
+        },
+      },
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+
+    const parsed = JSON.parse(res.content[0].text) as {
+      dry_run: boolean;
+      quantidade_final: number;
+      quantidade_minima_final: number;
+      validade_final: string;
+    };
+    expect(parsed.dry_run).toBe(true);
+    expect(parsed.quantidade_final).toBe(5);
+    expect(parsed.quantidade_minima_final).toBe(2);
+    expect(parsed.validade_final).toBe("2027-03-01");
+  });
+
+  it("supports dry_run=true on finalize_shopping_list without calling rpc_finalize_shopping_list", async () => {
+    const { handlers } = collectAllRegisteredTools();
+    const listId = "22222222-2222-4222-8222-222222222222";
+    const rpcMock = vi.fn();
+
+    const fakeSupabase = {
+      rpc: rpcMock,
+      from: vi.fn((table: string) => {
+        if (table === "shopping_lists") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: listId, group_id: "g1", ativa: true },
+                  error: null,
+                }),
+              })),
+            })),
+          };
+        }
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              order: vi.fn().mockResolvedValue({
+                data: [
+                  { id: "i1", nome: "Leite", quantidade: "2", categoria: "Laticinios", comprado: true, preco: 10 },
+                  { id: "i2", nome: "Pao", quantidade: "1", categoria: "Padaria", comprado: false, preco: null },
+                ],
+                error: null,
+              }),
+            })),
+          })),
+        };
+      }),
+    };
+
+    const res = await handlers["finalize_shopping_list"](
+      { list_id: listId, data_compra: "2026-12-08", dry_run: true },
+      {
+        authInfo: {
+          userId: "u1",
+          groups: [{ id: "g1", nome: "Casa" }],
+          scopes: ["read", "write"],
+          supabase: fakeSupabase,
+        },
+      },
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(rpcMock).not.toHaveBeenCalled();
+
+    const parsed = JSON.parse(res.content[0].text) as {
+      dry_run: boolean;
+      total_itens_comprados: number;
+      total_itens_pendentes: number;
+      itens_para_estoque: Array<{ nome: string }>;
+    };
+    expect(parsed.dry_run).toBe(true);
+    expect(parsed.total_itens_comprados).toBe(1);
+    expect(parsed.total_itens_pendentes).toBe(1);
+    expect(parsed.itens_para_estoque[0]?.nome).toBe("Leite");
   });
 });
 
