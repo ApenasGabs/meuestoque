@@ -43,6 +43,46 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### ❄️ (07/12/2026) Feat: Tools MCP para Produtos Congelados (`freezer_items`) (Issue #84)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Cliente MCP -> /api/mcp"] --> B["authenticateRequest (PAT/OAuth + RLS)"]
+    B --> C["registerFreezerTools (src/mcp/tools/freezer.ts)"]
+    C -->|"read: list_freezer_items / get_freezer_alerts"| D["freezerRules.ts (Alertas & Resumo)"]
+    C -->|"write: add_freezer_item / start_freezer_thaw / update_freezer_item_status"| E["freezerRules.ts (Presets & Prazo Descongelamento)"]
+    C -->|"group_id validado via resolveGroupId"| F[("Supabase: public.freezer_items")]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/tools/freezer.ts` | Novo módulo com 5 tools MCP (`list_freezer_items`, `add_freezer_item`, `start_freezer_thaw`, `update_freezer_item_status`, `get_freezer_alerts`), schemas Zod v4, validação estrita de escopos (`read`/`write`), validação de `group_id` via `resolveGroupId` e reaproveitamento das regras térmicas de `src/domain/freezerRules.ts` |
+| `api/mcp.ts` | Registro de `registerFreezerTools(server)` no handler MCP principal |
+| `src/mcp/tools/freezer.test.ts` | Suíte de testes unitários cobrindo registro das 5 tools, validação Zod, escopos `read`/`write`, resolução/isolamento de grupos, cálculo automático de validade, descongelamento, consumo proporcional de porções e alertas térmicos |
+| `AI_KNOWLEDGE_BASE.md` | Registro arquitetural e de regras de negócio das tools MCP de Produtos Congelados |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Tools de leitura (list_freezer_items, get_freezer_alerts) exigem contexto autenticado (extractContext); tools de mutação (add_freezer_item, start_freezer_thaw, update_freezer_item_status) exigem escopo 'write' via extractWriteContext.
+REGRA 2: Toda tool valida o grupo via resolveGroupId(context.groups, group_id) e aplica .eq('group_id', groupId) em todas as consultas e updates em freezer_items (defesa em profundidade somada ao RLS).
+REGRA 3: Em add_freezer_item, quando validade_congelado, dias_validade_descongelado ou metodo_descongelamento são omitidos, os valores são derivados automaticamente dos presets de FREEZER_CATEGORY_PRESETS e computeSuggestedFreezerExpiry.
+REGRA 4: Em start_freezer_thaw, apenas itens com status 'congelado' podem iniciar descongelamento (transita para 'descongelando' com data_inicio_descongelamento = now e limite_consumo_descongelado = computeDefrostDeadlineIso(now, dias_validade_descongelado)), impedindo a renovação acidental de prazo pós-descongelamento já em curso.
+REGRA 5: Em update_freezer_item_status, informar porcoes_consumidas (mínimo 0.01) desconta proporcionalmente de quantidade (porcoes_por_recipiente) com optimistic locking em updated_at e promove automaticamente o status para 'consumido' quando o saldo zera.
+```
+
+#### Comportamento
+- Assistentes MCP conectados ao `/api/mcp` conseguem listar o conteúdo do freezer por status, categoria, compartimento, vencimento próximo ou busca textual.
+- Novos congelados cadastrados via MCP herdam automaticamente validades térmicas e métodos de descongelamento seguros por categoria.
+- O ciclo de vida térmico (`congelado -> descongelando -> pronto -> consumido | descartado`) e o consumo por porções ficam totalmente operáveis via MCP, com alertas consolidados em `get_freezer_alerts`.
+
+#### Checklist de Aceite
+- [x] Lint passando (`npm run lint`)
+- [x] Typecheck passando (`npm run typecheck`)
+- [x] Testes unitários passando (`npm test`)
+- [x] Build de produção e servidor passando (`npm run build` e `npm run build:server`)
+
 ### 🐛 (07/12/2026) Fix: Restauração da Consulta Pública NFC-e SEFAZ-SP no Servidor Dell (Issue #78)
 
 #### Arquitetura

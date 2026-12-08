@@ -7,6 +7,7 @@ import { authenticateRequest, McpAuthError, type AuthenticatedContext } from "..
 import { registerListTools } from "../src/mcp/tools/list";
 import { registerStockTools } from "../src/mcp/tools/stock";
 import { registerInsightTools } from "../src/mcp/tools/insights";
+import { registerFreezerTools } from "../src/mcp/tools/freezer";
 import { getRequestOrigin } from "../src/mcp/origin";
 
 const mcp = createMcpHandler(
@@ -14,6 +15,7 @@ const mcp = createMcpHandler(
     registerListTools(server);
     registerStockTools(server);
     registerInsightTools(server);
+    registerFreezerTools(server);
   },
   {
     name: "meuestoque-mcp",
