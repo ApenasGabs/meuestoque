@@ -421,7 +421,8 @@ describe("MCP Tools (Stock)", () => {
     const res = await tools["get_stock_items"]({ group_id: "g1", filtro: "todos" }, extra);
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain("[DATABASE_ERROR]");
-    expect(res.content[0].text).toContain("Falha ao carregar itens do estoque: connection timeout");
+    expect(res.content[0].text).toContain("Falha ao carregar itens do estoque.");
+    expect(res.content[0].text).not.toContain("connection timeout");
   });
 
   it("executes consume_stock_item successfully calling consume_stock_fifo with correct parameters", async () => {
@@ -576,7 +577,8 @@ describe("MCP Tools (Stock)", () => {
     );
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain("[DATABASE_ERROR]");
-    expect(res.content[0].text).toContain("Falha ao consumir estoque: item não encontrado");
+    expect(res.content[0].text).toContain("Falha ao consumir estoque.");
+    expect(res.content[0].text).not.toContain("item não encontrado");
   });
 
   it("blocks update_stock_item_validity for read-only keys", async () => {
@@ -706,9 +708,8 @@ describe("MCP Tools (Stock)", () => {
     );
     expect(dbErrRes.isError).toBe(true);
     expect(dbErrRes.content[0].text).toContain("[DATABASE_ERROR]");
-    expect(dbErrRes.content[0].text).toContain(
-      "Falha ao atualizar validade do estoque: Sem permissão para item de estoque",
-    );
+    expect(dbErrRes.content[0].text).toContain("Falha ao atualizar validade do estoque.");
+    expect(dbErrRes.content[0].text).not.toContain("Sem permissão para item de estoque");
   });
 
   it("creates a new stock item via add_stock_item with friendly group name and normalized unit", async () => {
@@ -1741,8 +1742,9 @@ describe("MCP Issue #68 Improvements", () => {
     expect(clearAlertErrRes.isError).toBe(true);
     expect(clearAlertErrRes.content[0].text).toContain("[DATABASE_ERROR]");
     expect(clearAlertErrRes.content[0].text).toContain(
-      "Falha ao limpar alertas de validade do item zerado: falha ao atualizar item",
+      "Falha ao limpar alertas de validade do item zerado.",
     );
+    expect(clearAlertErrRes.content[0].text).not.toContain("falha ao atualizar item");
   });
 
   it("add_stock_item throws error when stock_movements insert fails", async () => {
@@ -1791,8 +1793,9 @@ describe("MCP Issue #68 Improvements", () => {
     expect(movementErrRes.isError).toBe(true);
     expect(movementErrRes.content[0].text).toContain("[DATABASE_ERROR]");
     expect(movementErrRes.content[0].text).toContain(
-      "Falha ao registrar movimentação no histórico de estoque: falha ao auditar movimentacao",
+      "Falha ao registrar movimentação no histórico de estoque.",
     );
+    expect(movementErrRes.content[0].text).not.toContain("falha ao auditar movimentacao");
   });
 });
 

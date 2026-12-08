@@ -8,6 +8,7 @@ import {
   paginationInputFields,
 } from "../pagination";
 import {
+  mcpDatabaseErrorResult,
   mcpErrorResult,
   mcpJsonResult,
   mcpTextResult,
@@ -312,10 +313,10 @@ export const registerStockTools = (server: unknown) => {
 
       const { data, error } = await query;
       if (error) {
-        console.error(error);
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao carregar itens do estoque: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_stock_items",
+          "Falha ao carregar itens do estoque.",
+          error,
         );
       }
 
@@ -383,7 +384,7 @@ export const registerStockTools = (server: unknown) => {
         "Registra saída ou baixa no estoque (consumo, descarte ou perda) via FIFO, com suporte a baixa total ('consumir_tudo') e lote. Use quando: consumir, usar, descartar ou perder itens. Não use quando: corrigir inventário/contagem física (use set_stock_quantity) ou editar nome/categoria/mínimo (use update_stock_item).",
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
       },
       inputSchema: z.object({
@@ -534,9 +535,10 @@ export const registerStockTools = (server: unknown) => {
           .in("id", targetIds);
 
         if (fetchError) {
-          return mcpErrorResult(
-            "DATABASE_ERROR",
-            `Falha ao consultar itens de estoque: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+          return mcpDatabaseErrorResult(
+            "consume_stock_item.fetch",
+            "Falha ao consultar itens de estoque.",
+            fetchError,
           );
         }
 
@@ -580,9 +582,11 @@ export const registerStockTools = (server: unknown) => {
           });
 
           if (rpcErr) {
-            console.error("[MCP] consume_stock_fifo:", rpcErr.code, rpcErr.message);
-            const detail = rpcErr.message ? `: ${rpcErr.message}` : "";
-            return mcpErrorResult("DATABASE_ERROR", `Falha ao consumir estoque${detail}`);
+            return mcpDatabaseErrorResult(
+              "consume_stock_fifo",
+              "Falha ao consumir estoque.",
+              rpcErr,
+            );
           }
         }
 
@@ -598,10 +602,10 @@ export const registerStockTools = (server: unknown) => {
             .eq("id", target.item_id);
 
           if (updateError) {
-            console.error("[MCP] Falha ao limpar alerta de validade de item zerado:", updateError);
-            return mcpErrorResult(
-              "DATABASE_ERROR",
-              `Falha ao limpar alertas de validade do item zerado: ${updateError.message || updateError.code || "erro no banco de dados"}`,
+            return mcpDatabaseErrorResult(
+              "consume_stock_item.clearValidityAlert",
+              "Falha ao limpar alertas de validade do item zerado.",
+              updateError,
             );
           }
         }
@@ -683,10 +687,10 @@ export const registerStockTools = (server: unknown) => {
       const { data, error } = await baseQuery.order("data_validade_alerta", { ascending: true });
 
       if (error) {
-        console.error(error);
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao carregar itens a vencer: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_expiring_items",
+          "Falha ao carregar itens a vencer.",
+          error,
         );
       }
       return mcpJsonResult(data || []);
@@ -722,10 +726,10 @@ export const registerStockTools = (server: unknown) => {
         .gt("quantidade_minima", 0);
 
       if (error) {
-        console.error(error);
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao carregar itens com estoque baixo: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "get_low_stock_items",
+          "Falha ao carregar itens com estoque baixo.",
+          error,
         );
       }
 
@@ -874,9 +878,10 @@ export const registerStockTools = (server: unknown) => {
           .in("id", itemIds);
 
         if (itemsFetchError) {
-          return mcpErrorResult(
-            "DATABASE_ERROR",
-            `Falha ao consultar itens para cálculo de validade: ${itemsFetchError.message || itemsFetchError.code || "erro no banco de dados"}`,
+          return mcpDatabaseErrorResult(
+            "update_stock_item_validity.fetch",
+            "Falha ao consultar itens para cálculo de validade.",
+            itemsFetchError,
           );
         }
 
@@ -962,9 +967,11 @@ export const registerStockTools = (server: unknown) => {
         });
 
         if (error) {
-          console.error("[MCP] rpc_bulk_update_stock_validity:", error.code, error.message);
-          const detail = error.message ? `: ${error.message}` : "";
-          return mcpErrorResult("DATABASE_ERROR", `Falha ao atualizar validade do estoque${detail}`);
+          return mcpDatabaseErrorResult(
+            "rpc_bulk_update_stock_validity",
+            "Falha ao atualizar validade do estoque.",
+            error,
+          );
         }
       }
 
@@ -985,14 +992,7 @@ export const registerStockTools = (server: unknown) => {
         statusDetail += ` (catálogo aprendido: validade padrão de ${prazoDias} dias)`;
       }
 
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Validade atualizada com sucesso: ${itemLabel} (${statusDetail}).`,
-          },
-        ],
-      };
+      return mcpTextResult(`Validade atualizada com sucesso: ${itemLabel} (${statusDetail}).`);
     },
   );
 
@@ -1126,9 +1126,10 @@ export const registerStockTools = (server: unknown) => {
         .maybeSingle();
 
       if (insertError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao adicionar item no estoque: ${insertError.message || insertError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "add_stock_item.insert",
+          "Falha ao adicionar item no estoque.",
+          insertError,
         );
       }
 
@@ -1148,23 +1149,19 @@ export const registerStockTools = (server: unknown) => {
         });
 
         if (movementError) {
-          console.error("[MCP] Falha ao registrar movimentação de estoque inicial:", movementError);
-          return mcpErrorResult(
-            "DATABASE_ERROR",
-            `Falha ao registrar movimentação no histórico de estoque: ${movementError.message || movementError.code || "erro no banco de dados"}`,
+          return mcpDatabaseErrorResult(
+            "add_stock_item.movement",
+            "Falha ao registrar movimentação no histórico de estoque.",
+            movementError,
           );
         }
       }
 
       const itemSummary = createdItem ?? { ...insertPayload };
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Item '${nome}' adicionado ao estoque com sucesso.\n${JSON.stringify(itemSummary, null, 2)}`,
-          },
-        ],
-      };
+      return mcpTextResult(
+        `Item '${nome}' adicionado ao estoque com sucesso.\n${JSON.stringify(itemSummary, null, 2)}`,
+        { ok: true, item: itemSummary },
+      );
     },
   );
 
@@ -1225,9 +1222,10 @@ export const registerStockTools = (server: unknown) => {
         .maybeSingle();
 
       if (fetchError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao consultar item de estoque: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "stock.fetchItem",
+          "Falha ao consultar item de estoque.",
+          fetchError,
         );
       }
       if (!existingItem) {
@@ -1254,9 +1252,10 @@ export const registerStockTools = (server: unknown) => {
         .eq("id", itemId);
 
       if (updateError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao ajustar quantidade do estoque: ${updateError.message || updateError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "set_stock_quantity.update",
+          "Falha ao ajustar quantidade do estoque.",
+          updateError,
         );
       }
 
@@ -1278,20 +1277,16 @@ export const registerStockTools = (server: unknown) => {
       });
 
       if (movementError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao registrar auditoria de ajuste: ${movementError.message || movementError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "set_stock_quantity.movement",
+          "Falha ao registrar auditoria de ajuste.",
+          movementError,
         );
       }
 
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Quantidade de '${itemNome}' ajustada com sucesso: ${previousQuantity} -> ${novaQuantidade} ${unidade}.`,
-          },
-        ],
-      };
+      return mcpTextResult(
+        `Quantidade de '${itemNome}' ajustada com sucesso: ${previousQuantity} -> ${novaQuantidade} ${unidade}.`,
+      );
     },
   );
 
@@ -1389,9 +1384,10 @@ export const registerStockTools = (server: unknown) => {
         .maybeSingle();
 
       if (fetchError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao consultar item de estoque: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "stock.fetchItem",
+          "Falha ao consultar item de estoque.",
+          fetchError,
         );
       }
       if (!existingItem) {
@@ -1411,23 +1407,17 @@ export const registerStockTools = (server: unknown) => {
         .eq("id", itemId);
 
       if (updateError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao atualizar item de estoque: ${updateError.message || updateError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "update_stock_item.update",
+          "Falha ao atualizar item de estoque.",
+          updateError,
         );
       }
 
       const finalName = String(
         updatePayload.nome ?? (existingItem as { nome?: string }).nome ?? itemId,
       );
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Item '${finalName}' atualizado com sucesso.`,
-          },
-        ],
-      };
+      return mcpTextResult(`Item '${finalName}' atualizado com sucesso.`);
     },
   );
 
@@ -1474,9 +1464,10 @@ export const registerStockTools = (server: unknown) => {
         .maybeSingle();
 
       if (fetchError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao consultar item de estoque: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "stock.fetchItem",
+          "Falha ao consultar item de estoque.",
+          fetchError,
         );
       }
       if (!existingItem) {
@@ -1513,9 +1504,10 @@ export const registerStockTools = (server: unknown) => {
 
       const { error: deleteError } = await supabase.from("stock_items").delete().eq("id", itemId);
       if (deleteError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao excluir item de estoque: ${deleteError.message || deleteError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "delete_stock_item.delete",
+          "Falha ao excluir item de estoque.",
+          deleteError,
         );
       }
 
@@ -1567,10 +1559,10 @@ export const registerStockTools = (server: unknown) => {
         .eq("group_id", groupId);
 
       if (error) {
-        console.error(error);
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao buscar itens para detecção de duplicados: ${error.message || error.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "find_duplicate_stock_items",
+          "Falha ao buscar itens para detecção de duplicados.",
+          error,
         );
       }
 
@@ -1773,9 +1765,10 @@ export const registerStockTools = (server: unknown) => {
         .in("id", allIds);
 
       if (fetchError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao consultar itens para mesclagem: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "merge_stock_items.fetch",
+          "Falha ao consultar itens para mesclagem.",
+          fetchError,
         );
       }
 
@@ -1864,9 +1857,10 @@ export const registerStockTools = (server: unknown) => {
         .in("stock_item_id", combinedSourceIds);
 
       if (lotsError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao transferir lotes na mesclagem: ${lotsError.message || lotsError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "merge_stock_items.lots",
+          "Falha ao transferir lotes na mesclagem.",
+          lotsError,
         );
       }
 
@@ -1877,9 +1871,10 @@ export const registerStockTools = (server: unknown) => {
         .in("stock_item_id", combinedSourceIds);
 
       if (movementsTransferError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao transferir histórico de movimentações na mesclagem: ${movementsTransferError.message || movementsTransferError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "merge_stock_items.movementsTransfer",
+          "Falha ao transferir histórico de movimentações na mesclagem.",
+          movementsTransferError,
         );
       }
 
@@ -1890,9 +1885,10 @@ export const registerStockTools = (server: unknown) => {
         .in("id", combinedSourceIds);
 
       if (deleteError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao remover itens duplicados após mesclagem: ${deleteError.message || deleteError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "merge_stock_items.deleteSources",
+          "Falha ao remover itens duplicados após mesclagem.",
+          deleteError,
         );
       }
 
@@ -1917,9 +1913,10 @@ export const registerStockTools = (server: unknown) => {
         .eq("id", targetItemId);
 
       if (updateTargetError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao atualizar item principal na mesclagem: ${updateTargetError.message || updateTargetError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "merge_stock_items.updateTarget",
+          "Falha ao atualizar item principal na mesclagem.",
+          updateTargetError,
         );
       }
 
@@ -1937,20 +1934,16 @@ export const registerStockTools = (server: unknown) => {
       });
 
       if (auditError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao registrar auditoria da mesclagem: ${auditError.message || auditError.code || "erro no banco de dados"}`,
+        return mcpDatabaseErrorResult(
+          "merge_stock_items.audit",
+          "Falha ao registrar auditoria da mesclagem.",
+          auditError,
         );
       }
 
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Mesclagem concluída com sucesso: ${sourceItems.length} item(ns) duplicado(s) (${mergedNames}) consolidado(s) em '${targetItem.nome}'. Quantidade final: ${finalQuantity} ${targetItem.unidade ?? "Un"}.`,
-          },
-        ],
-      };
+      return mcpTextResult(
+        `Mesclagem concluída com sucesso: ${sourceItems.length} item(ns) duplicado(s) (${mergedNames}) consolidado(s) em '${targetItem.nome}'. Quantidade final: ${finalQuantity} ${targetItem.unidade ?? "Un"}.`,
+      );
     },
   );
 };

@@ -165,6 +165,25 @@ describe("MCP Pacote 3/3 — Profiles & structuredContent (Issue #88)", () => {
     const combinedBody = await parseSseOrJsonBody(combinedRes);
     const combinedTools = (combinedBody.result as { tools: Array<{ name: string }> }).tools;
     expect(combinedTools).toHaveLength(22);
+
+    // Sequential profile switching (core -> admin -> core) must not bleed mcpHandlerCache entries
+    const seqCore1 = await mcpHandler(makeListRequest("?profile=core"));
+    const seqCore1Tools = (
+      (await parseSseOrJsonBody(seqCore1)).result as { tools: Array<{ name: string }> }
+    ).tools;
+    expect(new Set(seqCore1Tools.map((t) => t.name))).toEqual(new Set(CORE_PROFILE_TOOLS));
+
+    const seqAdmin = await mcpHandler(makeListRequest("?profile=admin"));
+    const seqAdminTools = (
+      (await parseSseOrJsonBody(seqAdmin)).result as { tools: Array<{ name: string }> }
+    ).tools;
+    expect(new Set(seqAdminTools.map((t) => t.name))).toEqual(new Set(ADMIN_PROFILE_TOOLS));
+
+    const seqCore2 = await mcpHandler(makeListRequest("?profile=core"));
+    const seqCore2Tools = (
+      (await parseSseOrJsonBody(seqCore2)).result as { tools: Array<{ name: string }> }
+    ).tools;
+    expect(new Set(seqCore2Tools.map((t) => t.name))).toEqual(new Set(CORE_PROFILE_TOOLS));
   });
 
   it("attaches object-shaped structuredContent to json, array, text and error tool responses", () => {

@@ -2,13 +2,82 @@ import { z } from "zod";
 import { type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
 import { GROUP_ID_DESCRIPTION } from "../pagination";
-import { mcpErrorResult, mcpJsonResult, mcpTextResult, resolveGroupOrError } from "../responses";
+import {
+  mcpDatabaseErrorResult,
+  mcpErrorResult,
+  mcpJsonResult,
+  mcpTextResult,
+  resolveGroupOrError,
+  type McpToolErrorResult,
+} from "../responses";
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
 } as const;
+
+interface ListItemGroupRow {
+  id: string;
+  list_id: string;
+  shopping_lists?:
+    | { group_id?: string | null }
+    | Array<{ group_id?: string | null }>
+    | null;
+}
+
+const extractListGroupId = (row: ListItemGroupRow): string | null => {
+  const joined = Array.isArray(row.shopping_lists)
+    ? row.shopping_lists[0]
+    : row.shopping_lists;
+  return typeof joined?.group_id === "string" ? joined.group_id : null;
+};
+
+const verifyListItemGroupAccess = async (
+  context: AuthenticatedContext,
+  requestedGroupId: string | undefined,
+  itemId: string,
+): Promise<{ groupId: string; groupName?: string } | { errorResult: McpToolErrorResult }> => {
+  const groupResolution = resolveGroupOrError(context.groups, requestedGroupId);
+  if ("errorResult" in groupResolution) {
+    return groupResolution;
+  }
+  const { groupId, groupName } = groupResolution;
+
+  const { data: itemRow, error: fetchError } = await context.supabase
+    .from("items")
+    .select("id, list_id, shopping_lists!inner(group_id)")
+    .eq("id", itemId)
+    .maybeSingle();
+
+  if (fetchError) {
+    return {
+      errorResult: mcpDatabaseErrorResult(
+        "verifyListItemGroupAccess",
+        "Falha ao consultar item da lista de compras.",
+        fetchError,
+      ),
+    };
+  }
+
+  if (!itemRow) {
+    return {
+      errorResult: mcpErrorResult("NOT_FOUND", "Item da lista de compras não encontrado."),
+    };
+  }
+
+  const itemGroupId = extractListGroupId(itemRow as ListItemGroupRow);
+  if (itemGroupId !== groupId) {
+    return {
+      errorResult: mcpErrorResult(
+        "GROUP_ACCESS_DENIED",
+        "Acesso negado: o item informado não pertence ao grupo especificado.",
+      ),
+    };
+  }
+
+  return { groupId, groupName };
+};
 
 export const registerListTools = (server: unknown) => {
   (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
@@ -31,7 +100,7 @@ export const registerListTools = (server: unknown) => {
       if ("errorResult" in groupResolution) {
         return groupResolution.errorResult;
       }
-      const { groupId } = groupResolution;
+      const { groupId, groupName } = groupResolution;
 
       const { data: activeList, error: listError } = await supabase
         .from("shopping_lists")
@@ -42,14 +111,20 @@ export const registerListTools = (server: unknown) => {
         .maybeSingle();
 
       if (listError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao consultar lista de compras ativa: ${listError.message}`,
+        return mcpDatabaseErrorResult(
+          "get_shopping_list.shopping_lists",
+          "Falha ao consultar lista de compras ativa.",
+          listError,
         );
       }
 
       if (!activeList) {
-        return mcpJsonResult({ list_id: null, items: [] });
+        return mcpJsonResult({
+          group_id: groupId,
+          group_name: groupName ?? null,
+          list_id: null,
+          items: [],
+        });
       }
 
       const { data: items, error: itemsError } = await supabase
@@ -59,13 +134,16 @@ export const registerListTools = (server: unknown) => {
         .order("criado_em", { ascending: true });
 
       if (itemsError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao carregar itens da lista: ${itemsError.message}`,
+        return mcpDatabaseErrorResult(
+          "get_shopping_list.items",
+          "Falha ao carregar itens da lista de compras.",
+          itemsError,
         );
       }
 
       return mcpJsonResult({
+        group_id: groupId,
+        group_name: groupName ?? null,
         list_id: activeList.id,
         items: items || [],
       });
@@ -111,9 +189,10 @@ export const registerListTools = (server: unknown) => {
         .maybeSingle();
 
       if (listError) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao consultar lista de compras ativa: ${listError.message}`,
+        return mcpDatabaseErrorResult(
+          "add_item_to_list.shopping_lists",
+          "Falha ao consultar lista de compras ativa.",
+          listError,
         );
       }
       if (!activeList) {
@@ -135,9 +214,10 @@ export const registerListTools = (server: unknown) => {
       });
 
       if (error) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao adicionar item '${(args as { nome: string }).nome}' na lista: ${error.message}`,
+        return mcpDatabaseErrorResult(
+          "add_item_to_list.insert",
+          `Falha ao adicionar item '${(args as { nome: string }).nome}' na lista.`,
+          error,
         );
       }
       return mcpTextResult(`Item ${(args as { nome: string }).nome} adicionado com sucesso.`);
@@ -160,13 +240,21 @@ export const registerListTools = (server: unknown) => {
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
-      const { supabase } = extractWriteContext(extra);
-      const itemId = (args as { item_id: string }).item_id;
-      const { error } = await supabase.from("items").delete().eq("id", itemId);
+      const context = extractWriteContext(extra);
+      const { supabase } = context;
+      const typedArgs = args as { group_id?: string; item_id: string };
+
+      const access = await verifyListItemGroupAccess(context, typedArgs.group_id, typedArgs.item_id);
+      if ("errorResult" in access) {
+        return access.errorResult;
+      }
+
+      const { error } = await supabase.from("items").delete().eq("id", typedArgs.item_id);
       if (error) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao remover item da lista (ID: ${itemId}): ${error.message}`,
+        return mcpDatabaseErrorResult(
+          "remove_item_from_list.delete",
+          "Falha ao remover item da lista de compras.",
+          error,
         );
       }
       return mcpTextResult("Item removido com sucesso.");
@@ -193,7 +281,18 @@ export const registerListTools = (server: unknown) => {
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractWriteContext(extra);
       const { supabase } = context;
-      const typedArgs = args as { item_id: string; comprado?: boolean; preco?: number };
+      const typedArgs = args as {
+        group_id?: string;
+        item_id: string;
+        comprado?: boolean;
+        preco?: number;
+      };
+
+      const access = await verifyListItemGroupAccess(context, typedArgs.group_id, typedArgs.item_id);
+      if ("errorResult" in access) {
+        return access.errorResult;
+      }
+
       const comprado = typedArgs.comprado ?? true;
       const updateData: Record<string, unknown> = { comprado };
       if (typedArgs.preco !== undefined) {
@@ -206,9 +305,10 @@ export const registerListTools = (server: unknown) => {
         .update(updateData as never)
         .eq("id", typedArgs.item_id);
       if (error) {
-        return mcpErrorResult(
-          "DATABASE_ERROR",
-          `Falha ao atualizar status do item (ID: ${typedArgs.item_id}): ${error.message}`,
+        return mcpDatabaseErrorResult(
+          "mark_item_as_bought.update",
+          "Falha ao atualizar status do item na lista.",
+          error,
         );
       }
       return mcpTextResult(`Item marcado como ${comprado ? "comprado" : "pendente"}.`);
@@ -247,32 +347,38 @@ export const registerListTools = (server: unknown) => {
         dry_run?: boolean;
       };
 
-      if (typedArgs.group_id) {
-        const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
-        if ("errorResult" in groupResolution) {
-          return groupResolution.errorResult;
-        }
+      const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
+      }
+      const { groupId, groupName } = groupResolution;
+
+      const { data: listRow, error: listError } = await supabase
+        .from("shopping_lists")
+        .select("id, group_id, ativa")
+        .eq("id", typedArgs.list_id)
+        .maybeSingle();
+
+      if (listError) {
+        return mcpDatabaseErrorResult(
+          "finalize_shopping_list.shopping_lists",
+          "Falha ao consultar lista de compras.",
+          listError,
+        );
+      }
+      if (!listRow) {
+        return mcpErrorResult("NOT_FOUND", "Lista de compras não encontrada.");
+      }
+      if ((listRow as { group_id?: string }).group_id !== groupId) {
+        return mcpErrorResult(
+          "GROUP_ACCESS_DENIED",
+          "Acesso negado: a lista de compras não pertence ao grupo especificado.",
+        );
       }
 
       const purchaseDate = typedArgs.data_compra ?? new Date().toISOString().slice(0, 10);
 
       if (typedArgs.dry_run) {
-        const { data: listRow, error: listError } = await supabase
-          .from("shopping_lists")
-          .select("id, group_id, ativa")
-          .eq("id", typedArgs.list_id)
-          .maybeSingle();
-
-        if (listError) {
-          return mcpErrorResult(
-            "DATABASE_ERROR",
-            `Falha ao consultar lista de compras: ${listError.message}`,
-          );
-        }
-        if (!listRow) {
-          return mcpErrorResult("NOT_FOUND", "Lista de compras não encontrada.");
-        }
-
         const { data: listItems, error: itemsError } = await supabase
           .from("items")
           .select("id, nome, quantidade, categoria, comprado, preco")
@@ -280,9 +386,10 @@ export const registerListTools = (server: unknown) => {
           .order("criado_em", { ascending: true });
 
         if (itemsError) {
-          return mcpErrorResult(
-            "DATABASE_ERROR",
-            `Falha ao carregar itens da lista: ${itemsError.message}`,
+          return mcpDatabaseErrorResult(
+            "finalize_shopping_list.items",
+            "Falha ao carregar itens da lista de compras.",
+            itemsError,
           );
         }
 
@@ -300,6 +407,8 @@ export const registerListTools = (server: unknown) => {
         return mcpJsonResult({
           dry_run: true,
           action: "finalize_shopping_list",
+          group_id: groupId,
+          group_name: groupName ?? null,
           list_id: typedArgs.list_id,
           ativa: (listRow as { ativa?: boolean }).ativa ?? null,
           data_compra: purchaseDate,
@@ -318,7 +427,11 @@ export const registerListTools = (server: unknown) => {
       });
 
       if (error) {
-        return mcpErrorResult("DATABASE_ERROR", `Falha ao finalizar lista de compras: ${error.message}`);
+        return mcpDatabaseErrorResult(
+          "finalize_shopping_list.rpc",
+          "Falha ao finalizar lista de compras.",
+          error,
+        );
       }
       return mcpJsonResult(data || {});
     },

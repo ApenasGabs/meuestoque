@@ -70,14 +70,17 @@ export const registerContextTools = (server: unknown): void => {
       }));
 
       let activeGroupId: string | null = null;
+      let activeGroupName: string | null = null;
       if (requestedGroupId) {
         const groupResolution = resolveGroupOrError(context.groups, requestedGroupId);
         if ("errorResult" in groupResolution) {
           return groupResolution.errorResult;
         }
         activeGroupId = groupResolution.groupId;
+        activeGroupName = groupResolution.groupName ?? null;
       } else if (gruposAcessiveis.length === 1) {
         activeGroupId = gruposAcessiveis[0].id;
+        activeGroupName = gruposAcessiveis[0].nome ?? null;
       }
 
       let categoriasEstoque: string[] = [];
@@ -108,6 +111,7 @@ export const registerContextTools = (server: unknown): void => {
       return mcpJsonResult({
         grupos_acessiveis: gruposAcessiveis,
         grupo_ativo_id: activeGroupId,
+        grupo_ativo_nome: activeGroupName,
         categorias_estoque: categoriasEstoque,
         unidades_usadas: unidadesUsadas,
         unidades_estoque: UNITS,

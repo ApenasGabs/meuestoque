@@ -43,13 +43,13 @@ export type McpGroupResolutionErrorCode = "GROUP_ACCESS_DENIED" | "GROUP_AMBIGUO
 export const resolveGroupId = (
   groups: McpUserGroup[] | undefined,
   requestedGroup?: string,
-): { groupId?: string; error?: string; errorCode?: McpGroupResolutionErrorCode } => {
+): { groupId?: string; groupName?: string; error?: string; errorCode?: McpGroupResolutionErrorCode } => {
   const list = Array.isArray(groups) ? groups : [];
   const trimmed = requestedGroup?.trim();
 
   if (!trimmed) {
     if (list.length === 1) {
-      return { groupId: list[0].id };
+      return { groupId: list[0].id, groupName: list[0].nome };
     }
     if (list.length === 0) {
       return {
@@ -69,7 +69,7 @@ export const resolveGroupId = (
   // 1. Tentar correspondência exata por ID / UUID
   const idMatch = list.find((g) => g.id.toLowerCase() === lower);
   if (idMatch) {
-    return { groupId: idMatch.id };
+    return { groupId: idMatch.id, groupName: idMatch.nome };
   }
 
   // 2. Correspondência por nome (case-insensitive ou normalizado)
@@ -87,7 +87,7 @@ export const resolveGroupId = (
   }
 
   if (nameMatches.length === 1) {
-    return { groupId: nameMatches[0].id };
+    return { groupId: nameMatches[0].id, groupName: nameMatches[0].nome };
   }
 
   const suffix = list.length > 0 ? ` Grupos disponíveis: ${formatGroupSummary(list)}` : "";
@@ -125,7 +125,12 @@ const getAnonClient = (): SupabaseClient => {
 
 /**
  * Reseta o client anon reutilizado em memoria (uso exclusivo em testes unitarios).
+ *
  * @returns Nao retorna valor.
+ * @example
+ * beforeEach(() => {
+ *   resetAnonClientForTests();
+ * });
  */
 export const resetAnonClientForTests = (): void => {
   anonClient = null;

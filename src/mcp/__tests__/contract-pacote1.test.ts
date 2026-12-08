@@ -68,8 +68,10 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
     const destructiveTools = new Set([
       "remove_item_from_list",
       "finalize_shopping_list",
+      "consume_stock_item",
       "delete_stock_item",
       "merge_stock_items",
+      "update_freezer_item_status",
     ]);
 
     for (const [name, tool] of tools.entries()) {
@@ -336,9 +338,124 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
     const payload = JSON.parse(res.content[0].text);
     expect(payload.dry_run).toBe(true);
     expect(payload.action).toBe("finalize_shopping_list");
+    expect(payload.group_id).toBe("g1");
+    expect(payload.group_name).toBe("Casa");
     expect(payload.total_bought_items).toBe(1);
     expect(payload.total_estimated_cost).toBe(12.5);
     expect(payload.would_move_to_stock).toHaveLength(1);
     expect(payload.pending_items_not_moved).toHaveLength(1);
+  });
+
+  it("enforces group scoping on remove_item_from_list, mark_item_as_bought and finalize_shopping_list", async () => {
+    const tools = collectAll26Tools();
+    const itemId = "44444444-4444-4444-8444-444444444444";
+    const listId = "55555555-5555-4555-8555-555555555555";
+    const deleteMock = vi.fn();
+    const updateMock = vi.fn();
+    const rpcMock = vi.fn();
+    const itemsSelectMock = vi.fn();
+
+    const multiGroupExtra = {
+      authInfo: {
+        userId: "u1",
+        groups: [
+          { id: "g1", nome: "Casa" },
+          { id: "g2", nome: "Trabalho" },
+        ],
+        scopes: ["read", "write"],
+        supabase: { from: vi.fn(), rpc: rpcMock },
+      },
+    };
+
+    // 1. Multi-group user omitting group_id -> GROUP_AMBIGUOUS
+    for (const [toolName, args] of [
+      ["remove_item_from_list", { item_id: itemId }],
+      ["mark_item_as_bought", { item_id: itemId, comprado: true }],
+      ["finalize_shopping_list", { list_id: listId, dry_run: true }],
+    ] as const) {
+      const res = await tools.get(toolName)!.handler({ ...args }, multiGroupExtra);
+      expect(res.isError, `${toolName} should fail on ambiguous group`).toBe(true);
+      expect(res.content[0].text).toContain("[GROUP_AMBIGUOUS]");
+    }
+    expect(rpcMock).not.toHaveBeenCalled();
+
+    // 2. group_id different from target item/list -> GROUP_ACCESS_DENIED without mutating
+    const wrongGroupSupabase = {
+      rpc: rpcMock,
+      from: vi.fn((table: string) => {
+        if (table === "shopping_lists") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: listId, group_id: "g2", ativa: true },
+                  error: null,
+                }),
+              })),
+            })),
+          };
+        }
+        return {
+          select: vi.fn((cols: string) => {
+            if (cols.includes("shopping_lists!inner")) {
+              return {
+                eq: vi.fn(() => ({
+                  maybeSingle: vi.fn().mockResolvedValue({
+                    data: {
+                      id: itemId,
+                      list_id: listId,
+                      shopping_lists: { group_id: "g2" },
+                    },
+                    error: null,
+                  }),
+                })),
+              };
+            }
+            itemsSelectMock();
+            return { eq: vi.fn(() => ({ order: vi.fn() })) };
+          }),
+          delete: deleteMock,
+          update: updateMock,
+        };
+      }),
+    };
+
+    const g1Extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [
+          { id: "g1", nome: "Casa" },
+          { id: "g2", nome: "Trabalho" },
+        ],
+        scopes: ["read", "write"],
+        supabase: wrongGroupSupabase,
+      },
+    };
+
+    const removeDenied = await tools.get("remove_item_from_list")!.handler(
+      { group_id: "g1", item_id: itemId },
+      g1Extra,
+    );
+    expect(removeDenied.isError).toBe(true);
+    expect(removeDenied.content[0].text).toContain("[GROUP_ACCESS_DENIED]");
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    const markDenied = await tools.get("mark_item_as_bought")!.handler(
+      { group_id: "g1", item_id: itemId, comprado: true },
+      g1Extra,
+    );
+    expect(markDenied.isError).toBe(true);
+    expect(markDenied.content[0].text).toContain("[GROUP_ACCESS_DENIED]");
+    expect(updateMock).not.toHaveBeenCalled();
+
+    // 3. finalize_shopping_list dry_run=true with wrong group -> GROUP_ACCESS_DENIED before reading items
+    const finalizeDryRunDenied = await tools.get("finalize_shopping_list")!.handler(
+      { group_id: "g1", list_id: listId, dry_run: true },
+      g1Extra,
+    );
+    expect(finalizeDryRunDenied.isError).toBe(true);
+    expect(finalizeDryRunDenied.content[0].text).toContain("[GROUP_ACCESS_DENIED]");
+    expect(itemsSelectMock).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalled();
   });
 });
