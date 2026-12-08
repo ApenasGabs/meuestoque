@@ -10,24 +10,52 @@ import { registerInsightTools } from "../src/mcp/tools/insights";
 import { registerFreezerTools } from "../src/mcp/tools/freezer";
 import { registerContextTools } from "../src/mcp/tools/contextTools";
 import { getRequestOrigin } from "../src/mcp/origin";
+import {
+  createProfileScopedServer,
+  getAllowedToolsForProfiles,
+  parseMcpProfiles,
+  VALID_MCP_PROFILES,
+  type McpProfile,
+} from "../src/mcp/profiles";
 
-const mcp = createMcpHandler(
-  (server) => {
-    registerContextTools(server);
-    registerListTools(server);
-    registerStockTools(server);
-    registerInsightTools(server);
-    registerFreezerTools(server);
-  },
-  {
-    name: "meuestoque-mcp",
-    version: "1.0.0",
+type McpRequestHandler = (req: Request) => Promise<Response>;
+
+const mcpHandlerCache = new Map<string, McpRequestHandler>();
+
+const getMcpHandlerForProfiles = (
+  key: string,
+  profiles: readonly McpProfile[],
+): McpRequestHandler => {
+  const cached = mcpHandlerCache.get(key);
+  if (cached) {
+    return cached;
   }
-);
+
+  const allowedTools = getAllowedToolsForProfiles(profiles);
+  const created = createMcpHandler(
+    (server) => {
+      const scopedServer = createProfileScopedServer(server, allowedTools);
+      registerContextTools(scopedServer);
+      registerListTools(scopedServer);
+      registerStockTools(scopedServer);
+      registerInsightTools(scopedServer);
+      registerFreezerTools(scopedServer);
+    },
+    {
+      serverInfo: {
+        name: "meuestoque-mcp",
+        version: "1.0.0",
+      },
+    },
+  );
+
+  mcpHandlerCache.set(key, created);
+  return created;
+};
 
 const jsonResponse = (
   status: number,
-  body: Record<string, string>,
+  body: Record<string, unknown>,
   req?: Request
 ): Response => {
   const headers: Record<string, string> = {
@@ -67,7 +95,23 @@ const handler = async (req: Request): Promise<Response> => {
     return jsonResponse(500, { error: "Internal error" }, req);
   }
 
-  (req as Request & { auth: AuthenticatedContext }).auth = context;
+  const url = new URL(req.url);
+  const parsedProfile = parseMcpProfiles(url.searchParams.get("profile"));
+  if (!parsedProfile.ok) {
+    return jsonResponse(
+      400,
+      {
+        error: "Invalid profile",
+        message: parsedProfile.message,
+        invalid_profiles: parsedProfile.invalidProfiles,
+        allowed_profiles: [...VALID_MCP_PROFILES],
+      },
+      req,
+    );
+  }
+
+  Object.assign(req, { auth: context });
+  const mcp = getMcpHandlerForProfiles(parsedProfile.key, parsedProfile.profiles);
   return mcp(req);
 };
 

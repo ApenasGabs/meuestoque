@@ -16,33 +16,63 @@ export interface McpToolTextContent {
 
 export interface McpToolResult {
   content: McpToolTextContent[];
+  structuredContent?: Record<string, unknown>;
   isError?: boolean;
 }
 
 export interface McpToolErrorResult extends McpToolResult {
   isError: true;
+  structuredContent: {
+    ok: false;
+    error: {
+      code: McpErrorCode;
+      message: string;
+    };
+  };
 }
 
+const toStructuredObject = (data: unknown): Record<string, unknown> => {
+  if (Array.isArray(data)) {
+    return { items: data, count: data.length };
+  }
+  if (typeof data === "object" && data !== null) {
+    return data as Record<string, unknown>;
+  }
+  return { value: data ?? null };
+};
+
 /**
- * Builds a successful MCP text response.
+ * Builds a successful MCP text response with standardized `structuredContent`.
  */
-export const mcpTextResult = (text: string): McpToolResult => ({
+export const mcpTextResult = (
+  text: string,
+  structuredContent?: Record<string, unknown>,
+): McpToolResult => ({
   content: [{ type: "text", text }],
+  structuredContent: structuredContent ?? { ok: true, message: text },
 });
 
 /**
- * Builds a successful MCP JSON-formatted text response.
+ * Builds a successful MCP JSON-formatted text response with standardized `structuredContent`.
  */
-export const mcpJsonResult = (data: unknown): McpToolResult => ({
-  content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+export const mcpJsonResult = (data: unknown, summaryText?: string): McpToolResult => ({
+  content: [{ type: "text", text: summaryText ?? JSON.stringify(data, null, 2) }],
+  structuredContent: toStructuredObject(data),
 });
 
 /**
- * Builds a standardized MCP error response with `isError: true` and a stable machine-readable code prefix.
+ * Builds a standardized MCP error response with `isError: true`, `structuredContent`, and a stable machine-readable code prefix.
  */
 export const mcpErrorResult = (code: McpErrorCode, message: string): McpToolErrorResult => ({
   isError: true,
   content: [{ type: "text", text: `[${code}] ${message}` }],
+  structuredContent: {
+    ok: false,
+    error: {
+      code,
+      message,
+    },
+  },
 });
 
 /**

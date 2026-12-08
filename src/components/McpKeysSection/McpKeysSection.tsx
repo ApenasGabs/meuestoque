@@ -222,6 +222,11 @@ export const McpKeysSection = ({ appName, appTitle }: McpKeysSectionProps): Reac
             <code className="block bg-base-200 p-3 rounded-lg text-xs font-mono break-all" data-testid="mcp-key-secret">
               {created.apiKey}
             </code>
+            <p className="text-xs text-base-content/70" data-testid="mcp-key-profile-hint">
+              Dica para agentes com janela enxuta: use{" "}
+              <code className="font-mono">{mcpUrl}?profile=core</code> (15 tools essenciais) ou
+              combine perfis como <code className="font-mono">?profile=core,analytics</code>.
+            </p>
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" onClick={() => void copy("key", created.apiKey)} data-testid="mcp-key-copy-key">
                 {copied === "key" ? "Copiada" : "Copiar chave"}

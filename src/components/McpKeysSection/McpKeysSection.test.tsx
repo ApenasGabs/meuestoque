@@ -89,6 +89,7 @@ describe("McpKeysSection Component", () => {
     });
 
     expect(await screen.findByTestId("mcp-key-created-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("mcp-key-profile-hint")).toHaveTextContent("?profile=core");
     expect(screen.getByTestId("mcp-key-secret")).toHaveTextContent(
       "mest_pat_supersecretkey123456789012345678901234",
     );

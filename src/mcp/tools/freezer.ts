@@ -23,7 +23,7 @@ import {
 import { type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
 import { GROUP_ID_DESCRIPTION } from "../pagination";
-import { mcpErrorResult, resolveGroupOrError, type McpToolResult } from "../responses";
+import { mcpErrorResult, mcpJsonResult, resolveGroupOrError, type McpToolResult } from "../responses";
 
 interface McpServerLike {
   registerTool: (name: string, config: unknown, handler: unknown) => void;
@@ -219,9 +219,7 @@ const getFrozenDaysRemaining = (item: FreezerItem, now: Date): number | null => 
   return Math.ceil((expiryDate.getTime() - today.getTime()) / MS_PER_DAY);
 };
 
-const jsonTextResult = (payload: unknown): McpToolResult => ({
-  content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
-});
+const jsonTextResult = (payload: unknown): McpToolResult => mcpJsonResult(payload);
 
 /**
  * Registra as tools MCP de gerenciamento de Produtos Congelados (`freezer_items`)
