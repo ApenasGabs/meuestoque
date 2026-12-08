@@ -225,6 +225,36 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
       expect(supabase.from).not.toHaveBeenCalled();
     });
 
+    it("includes historical items when incluir_historico is true", async () => {
+      const { tools } = setupFreezerTools();
+      const query = createSelectQueryMock({
+        data: [
+          makeRow({ id: ITEM_ID, nome: "Feijao Ativo", status: "congelado" }),
+          makeRow({
+            id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            nome: "Sopa Consumida",
+            status: "consumido",
+            quantidade: 0,
+          }),
+        ],
+        error: null,
+      });
+      const supabase = { from: vi.fn().mockReturnValue(query) };
+
+      const res = await tools.list_freezer_items.handler(
+        { incluir_historico: true },
+        makeAuthExtra(supabase, ["read"]),
+      );
+      const parsed = JSON.parse(res.content[0].text) as {
+        total_itens: number;
+        itens: Array<{ nome: string; status: string }>;
+      };
+
+      expect(query.in).not.toHaveBeenCalled();
+      expect(parsed.total_itens).toBe(2);
+      expect(parsed.itens.map((item) => item.status)).toEqual(["congelado", "consumido"]);
+    });
+
     it("throws friendly error when Supabase query fails", async () => {
       const { tools } = setupFreezerTools();
       const query = createSelectQueryMock({
@@ -323,6 +353,16 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
   });
 
   describe("start_freezer_thaw", () => {
+    it("blocks read-only API keys", async () => {
+      const { tools } = setupFreezerTools();
+      const supabase = { from: vi.fn() };
+
+      await expect(
+        tools.start_freezer_thaw.handler({ item_id: ITEM_ID }, makeAuthExtra(supabase, ["read"])),
+      ).rejects.toThrow("somente leitura");
+      expect(supabase.from).not.toHaveBeenCalled();
+    });
+
     it("transitions item to descongelando and calculates limite_consumo_descongelado", async () => {
       const { tools } = setupFreezerTools();
       let updatePayload: Record<string, unknown> | null = null;
@@ -416,6 +456,80 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
   });
 
   describe("update_freezer_item_status", () => {
+    it("blocks read-only API keys", async () => {
+      const { tools } = setupFreezerTools();
+      const supabase = { from: vi.fn() };
+
+      await expect(
+        tools.update_freezer_item_status.handler(
+          { item_id: ITEM_ID, status: "pronto" },
+          makeAuthExtra(supabase, ["read"]),
+        ),
+      ).rejects.toThrow("somente leitura");
+      expect(supabase.from).not.toHaveBeenCalled();
+    });
+
+    it("rejects consuming portions from consumido, descartado or zero-balance items", async () => {
+      const { tools } = setupFreezerTools();
+
+      for (const badState of [
+        { status: "consumido", quantidade: 0 },
+        { status: "descartado", quantidade: 1 },
+        { status: "congelado", quantidade: 0 },
+      ]) {
+        const selectChain = createSelectQueryMock({ data: makeRow(badState), error: null });
+        const supabase = { from: vi.fn().mockReturnValue(selectChain) };
+
+        await expect(
+          tools.update_freezer_item_status.handler(
+            { item_id: ITEM_ID, porcoes_consumidas: 1 },
+            makeAuthExtra(supabase, ["read", "write"]),
+          ),
+        ).rejects.toThrow("Nao e possivel consumir porcoes");
+        expect(supabase.from).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it("rejects contradictory combinations of porcoes_consumidas with conflicting status", async () => {
+      const { tools } = setupFreezerTools();
+
+      for (const badStatus of ["descartado", "congelado"]) {
+        const supabase = { from: vi.fn() };
+        await expect(
+          tools.update_freezer_item_status.handler(
+            { item_id: ITEM_ID, porcoes_consumidas: 1, status: badStatus },
+            makeAuthExtra(supabase, ["read", "write"]),
+          ),
+        ).rejects.toThrow("Combinacao contraditoria");
+        expect(supabase.from).not.toHaveBeenCalled();
+      }
+
+      const partialSelectChain = createSelectQueryMock({
+        data: makeRow({ quantidade: 2, porcoes_por_recipiente: 4, status: "pronto" }),
+        error: null,
+      });
+      await expect(
+        tools.update_freezer_item_status.handler(
+          { item_id: ITEM_ID, porcoes_consumidas: 1, status: "consumido" },
+          makeAuthExtra({ from: vi.fn().mockReturnValue(partialSelectChain) }, ["read", "write"]),
+        ),
+      ).rejects.toThrow("Combinacao contraditoria");
+
+      const exhaustingSelectChain = createSelectQueryMock({
+        data: makeRow({ quantidade: 1, porcoes_por_recipiente: 2, status: "descongelando" }),
+        error: null,
+      });
+      await expect(
+        tools.update_freezer_item_status.handler(
+          { item_id: ITEM_ID, porcoes_consumidas: 2, status: "pronto" },
+          makeAuthExtra(
+            { from: vi.fn().mockReturnValue(exhaustingSelectChain) },
+            ["read", "write"],
+          ),
+        ),
+      ).rejects.toThrow("Combinacao contraditoria");
+    });
+
     it("decrements quantity proportionally using optimistic locking on updated_at", async () => {
       const { tools } = setupFreezerTools();
       let updatePayload: Record<string, unknown> | null = null;
@@ -582,6 +696,92 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
       });
       const parsed = JSON.parse(res.content[0].text) as { item: { status: string } };
       expect(parsed.item.status).toBe("pronto");
+    });
+
+    it("marks item as descartado and clears defrost timestamps when returning to congelado", async () => {
+      const { tools } = setupFreezerTools();
+
+      let discardPayload: Record<string, unknown> | null = null;
+      const discardExisting = makeRow({ status: "congelado", quantidade: 1 });
+      const discardSelect = createSelectQueryMock({ data: discardExisting, error: null });
+      const discardUpdate = {
+        update: vi.fn((payload: Record<string, unknown>) => {
+          discardPayload = payload;
+          return discardUpdate;
+        }),
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn(async () => ({
+          data: { ...discardExisting, ...(discardPayload ?? {}) },
+          error: null,
+        })),
+      };
+      const discardRes = await tools.update_freezer_item_status.handler(
+        { item_id: ITEM_ID, status: "descartado", observacoes: "Queimadura de freezer" },
+        makeAuthExtra(
+          { from: vi.fn().mockReturnValueOnce(discardSelect).mockReturnValueOnce(discardUpdate) },
+          ["read", "write"],
+        ),
+      );
+      expect(discardPayload).toMatchObject({
+        status: "descartado",
+        observacoes: "Queimadura de freezer",
+      });
+      expect(
+        (JSON.parse(discardRes.content[0].text) as { item: { status: string } }).item.status,
+      ).toBe("descartado");
+
+      let refreezePayload: Record<string, unknown> | null = null;
+      const refreezeExisting = makeRow({
+        status: "descongelando",
+        data_inicio_descongelamento: "2026-12-08T08:00:00.000Z",
+        limite_consumo_descongelado: "2026-12-10T08:00:00.000Z",
+      });
+      const refreezeSelect = createSelectQueryMock({ data: refreezeExisting, error: null });
+      const refreezeUpdate = {
+        update: vi.fn((payload: Record<string, unknown>) => {
+          refreezePayload = payload;
+          return refreezeUpdate;
+        }),
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn(async () => ({
+          data: { ...refreezeExisting, ...(refreezePayload ?? {}) },
+          error: null,
+        })),
+      };
+      const refreezeRes = await tools.update_freezer_item_status.handler(
+        { item_id: ITEM_ID, status: "congelado" },
+        makeAuthExtra(
+          {
+            from: vi
+              .fn()
+              .mockReturnValueOnce(refreezeSelect)
+              .mockReturnValueOnce(refreezeUpdate),
+          },
+          ["read", "write"],
+        ),
+      );
+      expect(refreezePayload).toMatchObject({
+        status: "congelado",
+        data_inicio_descongelamento: null,
+        limite_consumo_descongelado: null,
+      });
+      expect(
+        (
+          JSON.parse(refreezeRes.content[0].text) as {
+            item: {
+              status: string;
+              data_inicio_descongelamento: string | null;
+              limite_consumo_descongelado: string | null;
+            };
+          }
+        ).item,
+      ).toMatchObject({
+        status: "congelado",
+        data_inicio_descongelamento: null,
+        limite_consumo_descongelado: null,
+      });
     });
   });
 

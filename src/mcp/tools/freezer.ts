@@ -742,6 +742,15 @@ export const registerFreezerTools = (server: unknown): void => {
         );
       }
 
+      if (
+        typedArgs.porcoes_consumidas !== undefined &&
+        (typedArgs.status === "descartado" || typedArgs.status === "congelado")
+      ) {
+        throw new Error(
+          `Combinacao contraditoria: nao e possivel informar 'porcoes_consumidas' junto com status '${typedArgs.status}'.`,
+        );
+      }
+
       const { data: existingRow, error: fetchError } = await supabase
         .from("freezer_items")
         .select("*")
@@ -768,6 +777,16 @@ export const registerFreezerTools = (server: unknown): void => {
       let nextStatus: FreezerStatus = typedArgs.status ?? existing.status;
 
       if (typedArgs.porcoes_consumidas !== undefined) {
+        if (
+          existing.status === "consumido" ||
+          existing.status === "descartado" ||
+          existing.quantidade <= 0
+        ) {
+          throw new Error(
+            `Nao e possivel consumir porcoes de '${existing.nome}' pois o item esta com status '${existing.status}' e saldo ${existing.quantidade}.`,
+          );
+        }
+
         const portionsPerUnit = Math.max(1, existing.porcoes_por_recipiente || 1);
         const currentPortions = getTotalAvailablePortions(existing);
         const nextPortions = Math.max(0, currentPortions - typedArgs.porcoes_consumidas);
@@ -781,7 +800,16 @@ export const registerFreezerTools = (server: unknown): void => {
         }
 
         if (nextQty <= 0) {
+          if (typedArgs.status && typedArgs.status !== "consumido") {
+            throw new Error(
+              `Combinacao contraditoria: o consumo zerou o saldo de '${existing.nome}', incompativel com status '${typedArgs.status}'.`,
+            );
+          }
           nextStatus = "consumido";
+        } else if (typedArgs.status === "consumido") {
+          throw new Error(
+            `Combinacao contraditoria: o consumo de ${typedArgs.porcoes_consumidas} porcao(oes) ainda deixa saldo restante (${nextQty} ${existing.unidade}), incompativel com status 'consumido'.`,
+          );
         }
       } else if (nextStatus === "consumido") {
         nextQty = 0;
