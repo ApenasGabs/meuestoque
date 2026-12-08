@@ -17,6 +17,64 @@ const READ_ONLY_ANNOTATIONS = {
 
 
 
+const DB_HISTORY_PAGE_SIZE = 1000;
+const MAX_HISTORY_ROWS = 100000;
+
+interface HistoryQueryResult<T = Record<string, unknown>> {
+  data: T[] | null;
+  error: { message?: string; code?: string } | null;
+}
+
+interface HistoryQueryBuilder<T = Record<string, unknown>> {
+  range?: (from: number, to: number) => Promise<HistoryQueryResult<T>>;
+  limit?: (count: number) => Promise<HistoryQueryResult<T>>;
+}
+
+/**
+ * Fetches all matching history rows across PostgREST pages so in-memory search
+ * and pagination operate on the complete dataset rather than a 500-row cap.
+ *
+ * @param buildQuery - Factory returning a fresh ordered Supabase query builder.
+ * @returns Combined rows or the first database error encountered.
+ * @example
+ * const { data, error } = await fetchAllHistoryRows(() => supabase.from("stock_lots").select("*"));
+ */
+const fetchAllHistoryRows = async <T = Record<string, unknown>>(
+  buildQuery: () => unknown,
+): Promise<HistoryQueryResult<T>> => {
+  const firstQuery = buildQuery() as HistoryQueryBuilder<T>;
+
+  if (typeof firstQuery.range === "function") {
+    const allRows: T[] = [];
+    let pageOffset = 0;
+
+    while (pageOffset < MAX_HISTORY_ROWS) {
+      const pageQuery = (pageOffset === 0 ? firstQuery : buildQuery()) as HistoryQueryBuilder<T>;
+      const { data, error } = await pageQuery.range!(
+        pageOffset,
+        pageOffset + DB_HISTORY_PAGE_SIZE - 1,
+      );
+      if (error) {
+        return { data: null, error };
+      }
+      const chunk = Array.isArray(data) ? data : [];
+      allRows.push(...chunk);
+      if (chunk.length < DB_HISTORY_PAGE_SIZE) {
+        break;
+      }
+      pageOffset += DB_HISTORY_PAGE_SIZE;
+    }
+
+    return { data: allRows, error: null };
+  }
+
+  if (typeof firstQuery.limit === "function") {
+    return firstQuery.limit(MAX_HISTORY_ROWS);
+  }
+
+  return await (firstQuery as unknown as Promise<HistoryQueryResult<T>>);
+};
+
 export const registerInsightTools = (server: unknown) => {
   (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
     "get_consumption_history",
@@ -48,20 +106,22 @@ export const registerInsightTools = (server: unknown) => {
       threshold.setDate(threshold.getDate() - dias);
       const thresholdISO = threshold.toISOString();
 
-      let query = supabase
-        .from("stock_movements")
-        .select("criado_em, quantidade, tipo, stock_items!stock_movements_stock_item_id_fkey!inner(nome, unidade, group_id)")
-        .eq("stock_items.group_id", groupId)
-        .in("tipo", ["consumo", "saida", "consumo_auto"])
-        .gte("criado_em", thresholdISO)
-        .order("criado_em", { ascending: false })
-        .limit(500);
+      const produtoFilter = (args as { produto?: string }).produto;
+      const { data, error } = await fetchAllHistoryRows(() => {
+        let query = supabase
+          .from("stock_movements")
+          .select("criado_em, quantidade, tipo, stock_items!stock_movements_stock_item_id_fkey!inner(nome, unidade, group_id)")
+          .eq("stock_items.group_id", groupId)
+          .in("tipo", ["consumo", "saida", "consumo_auto"])
+          .gte("criado_em", thresholdISO)
+          .order("criado_em", { ascending: false });
 
-      if ((args as { produto?: string }).produto) {
-        query = query.ilike("stock_items.nome", `%${(args as { produto?: string }).produto}%`);
-      }
+        if (produtoFilter) {
+          query = query.ilike("stock_items.nome", `%${produtoFilter}%`);
+        }
 
-      const { data, error } = await query;
+        return query;
+      });
       if (error) {
         console.error(error);
         return mcpErrorResult(
@@ -261,9 +321,11 @@ export const registerInsightTools = (server: unknown) => {
       threshold.setDate(threshold.getDate() - dias);
       const thresholdDate = threshold.toISOString().slice(0, 10);
 
-      let query = supabase
-        .from("stock_lots")
-        .select(`
+      const produto = (args as { produto?: string }).produto?.trim();
+      const { data, error } = await fetchAllHistoryRows(() => {
+        let query = supabase
+          .from("stock_lots")
+          .select(`
           id,
           data_compra,
           quantidade_inicial,
@@ -274,17 +336,15 @@ export const registerInsightTools = (server: unknown) => {
           data_validade,
           stock_items!inner(id, nome, categoria, group_id)
         `)
-        .eq("stock_items.group_id", groupId)
-        .gte("data_compra", thresholdDate);
+          .eq("stock_items.group_id", groupId)
+          .gte("data_compra", thresholdDate);
 
-      const produto = (args as { produto?: string }).produto?.trim();
-      if (produto) {
-        query = query.ilike("stock_items.nome", `%${produto}%`);
-      }
+        if (produto) {
+          query = query.ilike("stock_items.nome", `%${produto}%`);
+        }
 
-      query = query.order("data_compra", { ascending: false }).limit(500);
-
-      const { data, error } = await query;
+        return query.order("data_compra", { ascending: false });
+      });
       if (error) {
         console.error(error);
         return mcpErrorResult(

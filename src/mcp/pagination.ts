@@ -33,6 +33,11 @@ export const paginationInputFields = {
 
 /**
  * Normalizes text for case-insensitive and accent-insensitive substring search.
+ *
+ * @param text - Raw input string to normalize.
+ * @returns Lowercased, trimmed string without combining diacritical marks.
+ * @example
+ * normalizeSearchText("  Feijão Carioca "); // "feijao carioca"
  */
 export const normalizeSearchText = (text: string): string =>
   text
@@ -43,6 +48,12 @@ export const normalizeSearchText = (text: string): string =>
 
 /**
  * Checks whether any candidate field contains the normalized search query.
+ *
+ * @param query - Optional search text; when empty or undefined, all items match.
+ * @param candidates - Candidate field values to inspect.
+ * @returns `true` if `query` is empty or matches at least one candidate.
+ * @example
+ * matchesSearchQuery("acucar", "Açúcar Cristal", "Mercearia"); // true
  */
 export const matchesSearchQuery = (
   query: string | undefined,
@@ -65,6 +76,13 @@ export interface PaginatedResult<T> {
 
 /**
  * Slices an array into a bounded page and returns pagination metadata.
+ *
+ * @param allItems - Full list of matching items prior to slicing.
+ * @param rawLimit - Requested page size (clamped to `[1, MAX_MCP_LIMIT]`, defaults to `DEFAULT_MCP_LIMIT`).
+ * @param rawOffset - Zero-based starting index (clamped to `>= 0`, defaults to `DEFAULT_MCP_OFFSET`).
+ * @returns Paginated slice along with `total`, `limit`, `offset`, and `has_more`.
+ * @example
+ * paginateItems(["a", "b", "c"], 2, 0); // { items: ["a", "b"], total: 3, limit: 2, offset: 0, has_more: true }
  */
 export const paginateItems = <T>(
   allItems: T[],

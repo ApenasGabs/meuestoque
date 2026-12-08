@@ -41,6 +41,11 @@ const buildSortedUniqueStrings = (values: Array<string | null | undefined>): str
 /**
  * Registers the lightweight `get_context` MCP tool for discovering accessible groups,
  * existing stock categories/units, and valid domain enums.
+ *
+ * @param server - MCP server instance exposing `registerTool`.
+ * @returns Nothing.
+ * @example
+ * registerContextTools(mcpServer);
  */
 export const registerContextTools = (server: unknown): void => {
   (server as McpServerLike).registerTool(
@@ -85,9 +90,10 @@ export const registerContextTools = (server: unknown): void => {
           .eq("group_id", activeGroupId);
 
         if (error) {
+          console.error("[MCP] Falha ao carregar contexto do estoque:", error);
           return mcpErrorResult(
             "DATABASE_ERROR",
-            `Falha ao carregar contexto do estoque: ${error.message || error.code || "erro no banco de dados"}`,
+            "Falha ao carregar contexto do estoque.",
           );
         }
 

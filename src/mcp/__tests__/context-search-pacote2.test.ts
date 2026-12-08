@@ -525,4 +525,151 @@ describe("MCP Pacote 2/3 — Context, Search, Pagination & Compact Mode (Issue #
     expect(res.content[0].text).toContain("[INVALID_INPUT]");
     expect(res.content[0].text).toContain("start_freezer_thaw");
   });
+
+  it("get_context returns generic DATABASE_ERROR without leaking raw database error details", async () => {
+    const tools = collectAllTools();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const fakeSupabase = {
+      from: vi.fn(() => ({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockResolvedValue({
+          data: null,
+          error: { code: "42P01", message: "relation stock_items does not exist" },
+        }),
+      })),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools.get("get_context")!.handler({}, extra);
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("[DATABASE_ERROR]");
+    expect(res.content[0].text).toContain("Falha ao carregar contexto do estoque.");
+    expect(res.content[0].text).not.toContain("42P01");
+    expect(res.content[0].text).not.toContain("relation stock_items");
+    expect(errorSpy).toHaveBeenCalled();
+
+    errorSpy.mockRestore();
+  });
+
+  it("get_purchase_history and get_consumption_history paginate and search beyond 500 rows", async () => {
+    const tools = collectAllTools();
+
+    const totalRows = 1005;
+    const lotsDataset = Array.from({ length: totalRows }, (_, index) => ({
+      id: `lot-${index}`,
+      data_compra: "2026-12-01",
+      quantidade_inicial: 1,
+      quantidade_restante: 1,
+      unidade: "Un",
+      custo_unitario: 5,
+      custo_total: 5,
+      data_validade: "2027-01-01",
+      stock_items: {
+        id: `item-${index}`,
+        nome: index === 502 ? "Azeite Extra Virgem Especial" : `Produto Lote ${index}`,
+        categoria: "Mercearia",
+        group_id: "g1",
+      },
+    }));
+
+    const consumptionDataset = Array.from({ length: totalRows }, (_, index) => ({
+      criado_em: "2026-12-01T10:00:00Z",
+      quantidade: 1,
+      tipo: "consumo",
+      stock_items: {
+        nome: index === 1003 ? "Vinagre Balsâmico Raro" : `Item Consumo ${index}`,
+        unidade: "Un",
+        group_id: "g1",
+      },
+    }));
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "stock_lots") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                gte: vi.fn(() => ({
+                  order: vi.fn(() => ({
+                    range: vi.fn((from: number, to: number) =>
+                      Promise.resolve({ data: lotsDataset.slice(from, to + 1), error: null }),
+                    ),
+                  })),
+                })),
+              })),
+            })),
+          };
+        }
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              in: vi.fn(() => ({
+                gte: vi.fn(() => ({
+                  order: vi.fn(() => ({
+                    range: vi.fn((from: number, to: number) =>
+                      Promise.resolve({ data: consumptionDataset.slice(from, to + 1), error: null }),
+                    ),
+                  })),
+                })),
+              })),
+            })),
+          })),
+        };
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const purchaseOffset500 = await tools.get("get_purchase_history")!.handler(
+      { offset: 500, limit: 10 },
+      extra,
+    );
+    const parsedPurchasePage = JSON.parse(purchaseOffset500.content[0].text);
+    expect(parsedPurchasePage.total).toBe(totalRows);
+    expect(parsedPurchasePage.offset).toBe(500);
+    expect(parsedPurchasePage.has_more).toBe(true);
+    expect(parsedPurchasePage.items).toHaveLength(10);
+
+    const purchaseSearchBeyond500 = await tools.get("get_purchase_history")!.handler(
+      { search: "azeite extra virgem" },
+      extra,
+    );
+    const parsedPurchaseSearch = JSON.parse(purchaseSearchBeyond500.content[0].text);
+    expect(parsedPurchaseSearch.total).toBe(1);
+    expect(parsedPurchaseSearch.items[0].nome).toBe("Azeite Extra Virgem Especial");
+
+    const consOffset500 = await tools.get("get_consumption_history")!.handler(
+      { offset: 500, limit: 10 },
+      extra,
+    );
+    const parsedConsPage = JSON.parse(consOffset500.content[0].text);
+    expect(parsedConsPage.total).toBe(totalRows);
+    expect(parsedConsPage.offset).toBe(500);
+    expect(parsedConsPage.has_more).toBe(true);
+    expect(parsedConsPage.items).toHaveLength(10);
+
+    const consSearchBeyond1000 = await tools.get("get_consumption_history")!.handler(
+      { search: "balsamico raro" },
+      extra,
+    );
+    const parsedConsSearch = JSON.parse(consSearchBeyond1000.content[0].text);
+    expect(parsedConsSearch.total).toBe(1);
+    expect(parsedConsSearch.items[0].nome).toBe("Vinagre Balsâmico Raro");
+  });
 });
