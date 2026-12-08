@@ -22,6 +22,7 @@ import {
 } from "../../domain/freezerRules";
 import { type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
+import { GROUP_ID_DESCRIPTION } from "../pagination";
 import { mcpErrorResult, resolveGroupOrError, type McpToolResult } from "../responses";
 
 interface McpServerLike {
@@ -246,10 +247,7 @@ export const registerFreezerTools = (server: unknown): void => {
         "Lista os produtos congelados do freezer do grupo com filtros por status, categoria, compartimento, vencimento proximo ou busca textual",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         status: FREEZER_STATUS_SCHEMA.optional().describe(
           "Filtrar por status (congelado, descongelando, pronto, consumido, descartado). Por padrao lista apenas itens ativos",
         ),
@@ -383,10 +381,7 @@ export const registerFreezerTools = (server: unknown): void => {
         idempotentHint: false,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         nome: z.string().min(1).describe("Nome do alimento ou preparo congelado"),
         origem: FREEZER_ORIGIN_SCHEMA.optional()
           .default("caseiro")
@@ -585,17 +580,14 @@ export const registerFreezerTools = (server: unknown): void => {
     {
       title: "Start Freezer Thaw",
       description:
-        "Inicia o ciclo de descongelamento de um item congelado, registrando horario de inicio, metodo e prazo limite seguro de consumo na geladeira",
+        "Inicia o descongelamento de um item com status 'congelado', registrando início, método e prazo limite na geladeira. Use quando: tirar item do freezer para descongelar. Não use quando: consumir porções ou alterar status para pronto/consumido/descartado (use update_freezer_item_status).",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid().describe("UUID do item congelado"),
         metodo_descongelamento: DEFROST_METHOD_SCHEMA.optional().describe(
           "Metodo de descongelamento (opcional; mantem o atual se omitido)",
@@ -709,17 +701,14 @@ export const registerFreezerTools = (server: unknown): void => {
     {
       title: "Update Freezer Item Status or Consume Portions",
       description:
-        "Consome porcoes de um item congelado (abatendo quantidade proporcionalmente e mudando para 'consumido' quando zerar) ou atualiza seu status para pronto, consumido, descartado, descongelando ou congelado",
+        "Consome porções de um item congelado (abatendo quantidade e promovendo para 'consumido' ao zerar) ou altera status (pronto, consumido, descartado, congelado). Use quando: registrar consumo de porções ou finalizar/descartar o item. Não use quando: iniciar descongelamento de um item 'congelado' (use start_freezer_thaw para calcular o prazo seguro).",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid().describe("UUID do item congelado"),
         status: FREEZER_STATUS_SCHEMA.optional().describe(
           "Novo status desejado (congelado, descongelando, pronto, consumido, descartado)",
@@ -808,6 +797,13 @@ export const registerFreezerTools = (server: unknown): void => {
       }
 
       const existing = mapRowToFreezerItem(existingRow as FreezerItemRow);
+      if (typedArgs.status === "descongelando" && existing.status === "congelado") {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Para iniciar o descongelamento de um item 'congelado' e calcular o prazo limite seguro, utilize a tool 'start_freezer_thaw'.",
+        );
+      }
+
       const now = new Date();
       const nowIso = now.toISOString();
 
@@ -934,10 +930,7 @@ export const registerFreezerTools = (server: unknown): void => {
         "Retorna resumo consolidado de alertas do freezer: itens congelados vencidos, vencendo em breve e itens em descongelamento/prontos vencidos ou perto do limite de consumo na geladeira",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuario so tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         expiring_in_days: z
           .number()
           .int()

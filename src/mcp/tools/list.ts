@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
+import { GROUP_ID_DESCRIPTION } from "../pagination";
 import { mcpErrorResult, mcpJsonResult, mcpTextResult, resolveGroupOrError } from "../responses";
 
 const READ_ONLY_ANNOTATIONS = {
@@ -14,13 +15,10 @@ export const registerListTools = (server: unknown) => {
     "get_shopping_list",
     {
       title: "Get Shopping List",
-      description: "Retorna todos os itens da lista de compras ativa do grupo",
+      description: "Retorna a lista de compras ativa (list_id e items, mesmo se vazia)",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -51,7 +49,7 @@ export const registerListTools = (server: unknown) => {
       }
 
       if (!activeList) {
-        return mcpTextResult("Nenhuma lista ativa encontrada.");
+        return mcpJsonResult({ list_id: null, items: [] });
       }
 
       const { data: items, error: itemsError } = await supabase
@@ -67,7 +65,10 @@ export const registerListTools = (server: unknown) => {
         );
       }
 
-      return mcpJsonResult(items || []);
+      return mcpJsonResult({
+        list_id: activeList.id,
+        items: items || [],
+      });
     },
   );
 
@@ -82,10 +83,7 @@ export const registerListTools = (server: unknown) => {
         idempotentHint: false,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         nome: z.string().min(1),
         quantidade: z.string().default("1"),
         categoria: z.string().default("Outros"),
@@ -157,10 +155,7 @@ export const registerListTools = (server: unknown) => {
         idempotentHint: true,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid(),
       }),
     },
@@ -189,10 +184,7 @@ export const registerListTools = (server: unknown) => {
         idempotentHint: true,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid(),
         comprado: z.boolean().default(true),
         preco: z.number().min(0).max(100000).optional(),
@@ -234,10 +226,7 @@ export const registerListTools = (server: unknown) => {
         idempotentHint: false,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         list_id: z.string().uuid(),
         data_compra: z.string().optional(),
         dry_run: z

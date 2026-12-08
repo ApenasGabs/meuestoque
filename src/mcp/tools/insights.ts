@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { type AuthenticatedContext } from "../auth";
 import { extractContext } from "../context";
+import {
+  GROUP_ID_DESCRIPTION,
+  matchesSearchQuery,
+  paginateItems,
+  paginationInputFields,
+} from "../pagination";
 import { mcpErrorResult, mcpJsonResult, resolveGroupOrError } from "../responses";
 
 const READ_ONLY_ANNOTATIONS = {
@@ -19,12 +25,10 @@ export const registerInsightTools = (server: unknown) => {
       description: "Histórico de consumo de um produto (ou todos) nos últimos N dias",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
-        produto: z.string().optional(),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
+        produto: z.string().optional().describe("Alias legado de busca por nome do produto"),
         dias: z.number().int().min(1).max(365).default(30),
+        ...paginationInputFields,
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -39,8 +43,9 @@ export const registerInsightTools = (server: unknown) => {
       }
       const { groupId } = groupResolution;
 
+      const dias = Number((args as { dias?: number }).dias ?? 30);
       const threshold = new Date();
-      threshold.setDate(threshold.getDate() - (args as { dias: number }).dias);
+      threshold.setDate(threshold.getDate() - dias);
       const thresholdISO = threshold.toISOString();
 
       let query = supabase
@@ -50,7 +55,7 @@ export const registerInsightTools = (server: unknown) => {
         .in("tipo", ["consumo", "saida", "consumo_auto"])
         .gte("criado_em", thresholdISO)
         .order("criado_em", { ascending: false })
-        .limit(100);
+        .limit(500);
 
       if ((args as { produto?: string }).produto) {
         query = query.ilike("stock_items.nome", `%${(args as { produto?: string }).produto}%`);
@@ -67,12 +72,37 @@ export const registerInsightTools = (server: unknown) => {
 
       const formatted = (data || []).map((d) => ({
         data: d.criado_em,
-        nome: (d.stock_items as unknown as Record<string, unknown>).nome,
-        unidade: (d.stock_items as unknown as Record<string, unknown>).unidade,
-        quantidade: d.quantidade,
+        nome: (d.stock_items as unknown as Record<string, unknown>).nome as string,
+        unidade: (d.stock_items as unknown as Record<string, unknown>).unidade as string,
+        quantidade: d.quantidade as number,
+        tipo: d.tipo as string,
       }));
 
-      return mcpJsonResult(formatted);
+      const typedArgs = args as {
+        search?: string;
+        limit?: number;
+        offset?: number;
+        compact?: boolean;
+      };
+      const filtered = formatted.filter((row) => matchesSearchQuery(typedArgs.search, row.nome));
+      const paged = paginateItems(filtered, typedArgs.limit, typedArgs.offset);
+      const isCompact = typedArgs.compact !== false;
+      const items = isCompact
+        ? paged.items.map((row) => ({
+            data: row.data,
+            nome: row.nome,
+            unidade: row.unidade,
+            quantidade: row.quantidade,
+          }))
+        : paged.items;
+
+      return mcpJsonResult({
+        total: paged.total,
+        limit: paged.limit,
+        offset: paged.offset,
+        has_more: paged.has_more,
+        items,
+      });
     },
   );
 
@@ -83,10 +113,7 @@ export const registerInsightTools = (server: unknown) => {
       description: "Resumo de gastos em um período",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         de: z.string(),
         ate: z.string(),
       }),
@@ -118,17 +145,42 @@ export const registerInsightTools = (server: unknown) => {
         );
       }
 
-      const summary = (data || []).reduce((acc: unknown, row: unknown) => {
-        const cat = ((row as Record<string, unknown>).stock_items as Record<string, string>)?.categoria || "Outros";
-        if (!(acc as Record<string, unknown>)[cat]) {
-          (acc as Record<string, unknown>)[cat] = { total_gasto: 0, num_compras: 0 };
-        }
-        ((acc as Record<string, Record<string, number>>)[cat] as Record<string, number>).total_gasto += ((row as Record<string, number>).custo_total || 0);
-        ((acc as Record<string, Record<string, number>>)[cat] as Record<string, number>).num_compras += 1;
-        return acc;
-      }, {});
+      const de = (args as { de: string }).de;
+      const ate = (args as { ate: string }).ate;
+      const porCategoria = (data || []).reduce(
+        (acc: Record<string, { total_gasto: number; num_compras: number }>, row: unknown) => {
+          const cat =
+            ((row as Record<string, unknown>).stock_items as Record<string, string>)?.categoria ||
+            "Outros";
+          if (!acc[cat]) {
+            acc[cat] = { total_gasto: 0, num_compras: 0 };
+          }
+          acc[cat].total_gasto = Number(
+            (acc[cat].total_gasto + (Number((row as Record<string, number>).custo_total) || 0)).toFixed(2),
+          );
+          acc[cat].num_compras += 1;
+          return acc;
+        },
+        {},
+      );
 
-      return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }] };
+      const totalGeral = Number(
+        Object.values(porCategoria)
+          .reduce((sum, entry) => sum + entry.total_gasto, 0)
+          .toFixed(2),
+      );
+      const totalCompras = Object.values(porCategoria).reduce(
+        (sum, entry) => sum + entry.num_compras,
+        0,
+      );
+
+      return mcpJsonResult({
+        moeda: "BRL",
+        periodo: { de, ate },
+        total_geral: totalGeral,
+        total_compras: totalCompras,
+        por_categoria: porCategoria,
+      });
     },
   );
 
@@ -139,10 +191,7 @@ export const registerInsightTools = (server: unknown) => {
       description: "Tendência de preço de um produto nas cotações Tenda",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         produto: z.string().min(1),
         dias: z.number().int().min(1).max(365).default(30),
       }),
@@ -180,10 +229,7 @@ export const registerInsightTools = (server: unknown) => {
       description: "Histórico de compras e entradas de lotes de produtos no estoque por período",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         produto: z
           .string()
           .optional()
@@ -195,6 +241,7 @@ export const registerInsightTools = (server: unknown) => {
           .max(365)
           .default(90)
           .describe("Número de dias para buscar compras passadas (padrão 90)"),
+        ...paginationInputFields,
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -235,7 +282,7 @@ export const registerInsightTools = (server: unknown) => {
         query = query.ilike("stock_items.nome", `%${produto}%`);
       }
 
-      query = query.order("data_compra", { ascending: false }).limit(100);
+      query = query.order("data_compra", { ascending: false }).limit(500);
 
       const { data, error } = await query;
       if (error) {
@@ -265,6 +312,7 @@ export const registerInsightTools = (server: unknown) => {
         const itemObj = Array.isArray(lot.stock_items) ? lot.stock_items[0] : lot.stock_items;
         return {
           nome: itemObj?.nome ?? "Item desconhecido",
+          categoria: itemObj?.categoria ?? null,
           data_compra: lot.data_compra,
           quantidade_inicial: lot.quantidade_inicial,
           quantidade_restante: lot.quantidade_restante,
@@ -275,7 +323,43 @@ export const registerInsightTools = (server: unknown) => {
         };
       });
 
-      return { content: [{ type: "text", text: JSON.stringify(formatted, null, 2) }] };
+      const typedArgs = args as {
+        search?: string;
+        limit?: number;
+        offset?: number;
+        compact?: boolean;
+      };
+      const filtered = formatted.filter((lot) =>
+        matchesSearchQuery(typedArgs.search, lot.nome, lot.categoria),
+      );
+      const paged = paginateItems(filtered, typedArgs.limit, typedArgs.offset);
+      const isCompact = typedArgs.compact !== false;
+      const items = isCompact
+        ? paged.items.map((lot) => ({
+            nome: lot.nome,
+            data_compra: lot.data_compra,
+            quantidade_inicial: lot.quantidade_inicial,
+            unidade: lot.unidade,
+            custo_total: lot.custo_total,
+          }))
+        : paged.items.map((lot) => ({
+            nome: lot.nome,
+            data_compra: lot.data_compra,
+            quantidade_inicial: lot.quantidade_inicial,
+            quantidade_restante: lot.quantidade_restante,
+            unidade: lot.unidade,
+            custo_unitario: lot.custo_unitario,
+            custo_total: lot.custo_total,
+            data_validade: lot.data_validade,
+          }));
+
+      return mcpJsonResult({
+        total: paged.total,
+        limit: paged.limit,
+        offset: paged.offset,
+        has_more: paged.has_more,
+        items,
+      });
     },
   );
 
@@ -287,10 +371,7 @@ export const registerInsightTools = (server: unknown) => {
         "Reconstrói o estado temporal do estoque (quantidades e valor financeiro estimado) em uma data/hora específica no passado a partir do livro-razão imutável (stock_movements)",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         as_of: z
           .string()
           .min(10)
@@ -299,6 +380,7 @@ export const registerInsightTools = (server: unknown) => {
           .string()
           .optional()
           .describe("Filtro opcional por nome do produto (busca parcial case-insensitive)"),
+        ...paginationInputFields,
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -370,26 +452,40 @@ export const registerInsightTools = (server: unknown) => {
             total_movimentos: Number(row.total_movimentos ?? 0),
           }));
 
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(
-                  {
-                    as_of: asOfIso,
-                    group_id: groupId,
-                    total_itens: rows.length,
-                    valor_total_estimado: Number(
-                      rows.reduce((acc, r) => acc + r.valor_estimado_as_of, 0).toFixed(2),
-                    ),
-                    itens: rows,
-                  },
-                  null,
-                  2,
-                ),
-              },
-            ],
+          const typedArgs = args as {
+            search?: string;
+            limit?: number;
+            offset?: number;
+            compact?: boolean;
           };
+          const filteredRows = rows.filter((row) =>
+            matchesSearchQuery(typedArgs.search, row.nome, row.categoria),
+          );
+          const paged = paginateItems(filteredRows, typedArgs.limit, typedArgs.offset);
+          const isCompact = typedArgs.compact !== false;
+          const itens = isCompact
+            ? paged.items.map((row) => ({
+                stock_item_id: row.stock_item_id,
+                nome: row.nome,
+                unidade: row.unidade,
+                quantidade_as_of: row.quantidade_as_of,
+                valor_estimado_as_of: row.valor_estimado_as_of,
+              }))
+            : paged.items;
+
+          return mcpJsonResult({
+            as_of: asOfIso,
+            group_id: groupId,
+            total_itens: filteredRows.length,
+            valor_total_estimado: Number(
+              filteredRows.reduce((acc, r) => acc + r.valor_estimado_as_of, 0).toFixed(2),
+            ),
+            total: paged.total,
+            limit: paged.limit,
+            offset: paged.offset,
+            has_more: paged.has_more,
+            itens,
+          });
         }
 
         if (rpcError && rpcError.code !== "PGRST202" && rpcError.code !== "42883") {
@@ -508,26 +604,40 @@ export const registerInsightTools = (server: unknown) => {
         })
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              {
-                as_of: asOfIso,
-                group_id: groupId,
-                total_itens: snapshotItems.length,
-                valor_total_estimado: Number(
-                  snapshotItems.reduce((acc, r) => acc + r.valor_estimado_as_of, 0).toFixed(2),
-                ),
-                itens: snapshotItems,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
+      const typedArgs = args as {
+        search?: string;
+        limit?: number;
+        offset?: number;
+        compact?: boolean;
       };
+      const filteredSnapshot = snapshotItems.filter((row) =>
+        matchesSearchQuery(typedArgs.search, row.nome, row.categoria),
+      );
+      const paged = paginateItems(filteredSnapshot, typedArgs.limit, typedArgs.offset);
+      const isCompact = typedArgs.compact !== false;
+      const itens = isCompact
+        ? paged.items.map((row) => ({
+            stock_item_id: row.stock_item_id,
+            nome: row.nome,
+            unidade: row.unidade,
+            quantidade_as_of: row.quantidade_as_of,
+            valor_estimado_as_of: row.valor_estimado_as_of,
+          }))
+        : paged.items;
+
+      return mcpJsonResult({
+        as_of: asOfIso,
+        group_id: groupId,
+        total_itens: filteredSnapshot.length,
+        valor_total_estimado: Number(
+          filteredSnapshot.reduce((acc, r) => acc + r.valor_estimado_as_of, 0).toFixed(2),
+        ),
+        total: paged.total,
+        limit: paged.limit,
+        offset: paged.offset,
+        has_more: paged.has_more,
+        itens,
+      });
     },
   );
 };

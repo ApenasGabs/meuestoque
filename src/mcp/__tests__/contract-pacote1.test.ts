@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { registerContextTools } from "../tools/contextTools";
 import { registerFreezerTools } from "../tools/freezer";
 import { registerInsightTools } from "../tools/insights";
 import { registerListTools } from "../tools/list";
@@ -35,6 +36,7 @@ const collectAll26Tools = (): Map<string, RegisteredTool> => {
     },
   };
 
+  registerContextTools(mockServer);
   registerListTools(mockServer);
   registerStockTools(mockServer);
   registerInsightTools(mockServer);
@@ -43,11 +45,12 @@ const collectAll26Tools = (): Map<string, RegisteredTool> => {
 };
 
 describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
-  it("registers all 26 tools with coherent annotations and clean JSON Schemas", () => {
+  it("registers all 27 tools with coherent annotations and clean JSON Schemas", () => {
     const tools = collectAll26Tools();
-    expect(tools.size).toBe(26);
+    expect(tools.size).toBe(27);
 
     const readOnlyTools = new Set([
+      "get_context",
       "get_shopping_list",
       "get_stock_items",
       "get_expiring_items",

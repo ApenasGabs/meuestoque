@@ -1174,7 +1174,7 @@ describe("MCP Issue #68 Improvements", () => {
       },
     };
 
-    const result = await tools["get_stock_items"]({ filtro: "em_estoque" }, extra);
+    const result = await tools["get_stock_items"]({ filtro: "em_estoque", compact: false }, extra);
     expect(selectMock).toHaveBeenCalledWith(
       expect.stringContaining("data_compra, data_validade, data_validade_alerta"),
     );
@@ -1265,7 +1265,7 @@ describe("MCP Issue #68 Improvements", () => {
     };
 
     const result = await tools["get_purchase_history"](
-      { produto: "Arroz", dias: 60 },
+      { produto: "Arroz", dias: 60, compact: false },
       extra,
     );
 
@@ -1275,8 +1275,12 @@ describe("MCP Issue #68 Improvements", () => {
     expect(orderMock).toHaveBeenCalledWith("data_compra", { ascending: false });
 
     const parsed = JSON.parse(result.content[0].text);
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0]).toEqual({
+    expect(parsed.total).toBe(1);
+    expect(parsed.limit).toBe(30);
+    expect(parsed.offset).toBe(0);
+    expect(parsed.has_more).toBe(false);
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]).toEqual({
       nome: "Arroz Tio João",
       data_compra: "2026-10-15",
       quantidade_inicial: 10,
@@ -1829,6 +1833,7 @@ describe("MCP Issue #70 Temporal Ledger (get_stock_as_of)", () => {
       {
         as_of: "2026-10-15",
         produto: "Arroz",
+        compact: false,
       },
       extra,
     );
@@ -1930,6 +1935,7 @@ describe("MCP Issue #70 Temporal Ledger (get_stock_as_of)", () => {
     const result = await tools["get_stock_as_of"](
       {
         as_of: "2026-10-15T12:00:00Z",
+        compact: false,
       },
       extra,
     );
@@ -2002,14 +2008,20 @@ describe("MCP Issue #79 Supabase Query Fixes (insights.ts)", () => {
       "criado_em, quantidade, tipo, stock_items!stock_movements_stock_item_id_fkey!inner(nome, unidade, group_id)",
     );
     const parsed = JSON.parse(result.content[0].text);
-    expect(parsed).toEqual([
-      {
-        data: "2026-12-01T12:00:00.000Z",
-        nome: "Arroz 5kg",
-        unidade: "Pct",
-        quantidade: 2,
-      },
-    ]);
+    expect(parsed).toEqual({
+      total: 1,
+      limit: 30,
+      offset: 0,
+      has_more: false,
+      items: [
+        {
+          data: "2026-12-01T12:00:00.000Z",
+          nome: "Arroz 5kg",
+          unidade: "Pct",
+          quantidade: 2,
+        },
+      ],
+    });
   });
 
   it("get_price_trend selects valid store_price_history columns (loja, filial_nome, filial_id) instead of loja_nome", async () => {

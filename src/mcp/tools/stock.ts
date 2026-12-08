@@ -2,6 +2,12 @@ import { z } from "zod";
 import { type AuthenticatedContext, type McpUserGroup } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
 import {
+  GROUP_ID_DESCRIPTION,
+  matchesSearchQuery,
+  paginateItems,
+  paginationInputFields,
+} from "../pagination";
+import {
   mcpErrorResult,
   mcpJsonResult,
   mcpTextResult,
@@ -248,14 +254,12 @@ export const registerStockTools = (server: unknown) => {
         "Lista itens do estoque baseados num filtro (todos, em_estoque, baixo, vencendo, vencido, sem_validade, zerado)",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         filtro: z
           .enum(["todos", "em_estoque", "baixo", "vencendo", "vencido", "sem_validade", "zerado"])
           .default("todos"),
         dias_vencimento: z.number().int().min(0).max(365).default(7),
+        ...paginationInputFields,
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -315,17 +319,59 @@ export const registerStockTools = (server: unknown) => {
         );
       }
 
-      const rows = Array.isArray(data) ? data : [];
-      const resultRows =
+      type StockListRow = {
+        id: string;
+        nome: string;
+        categoria?: string | null;
+        quantidade?: number | null;
+        quantidade_minima?: number | null;
+        unidade?: string | null;
+        data_compra?: string | null;
+        data_validade?: string | null;
+        data_validade_alerta?: string | null;
+        auto_adicionar_lista?: boolean | null;
+        validade_nao_aplica?: boolean | null;
+      };
+
+      const rows = (Array.isArray(data) ? data : []) as StockListRow[];
+      const filteredByStatus =
         filtro === "baixo"
           ? rows.filter(
-              (item: { quantidade?: number; quantidade_minima?: number }) =>
+              (item) =>
                 (item.quantidade_minima ?? 0) > 0 &&
                 (item.quantidade ?? 0) <= (item.quantidade_minima ?? 0),
             )
           : rows;
 
-      return { content: [{ type: "text", text: JSON.stringify(resultRows, null, 2) }] };
+      const typedArgs = args as {
+        search?: string;
+        limit?: number;
+        offset?: number;
+        compact?: boolean;
+      };
+      const filteredRows = filteredByStatus.filter((item) =>
+        matchesSearchQuery(typedArgs.search, item.nome, item.categoria),
+      );
+      const paged = paginateItems(filteredRows, typedArgs.limit, typedArgs.offset);
+      const isCompact = typedArgs.compact !== false;
+      const items = isCompact
+        ? paged.items.map((item) => ({
+            id: item.id,
+            nome: item.nome,
+            categoria: item.categoria ?? null,
+            quantidade: item.quantidade ?? 0,
+            unidade: item.unidade ?? "Un",
+            data_validade_alerta: item.data_validade_alerta ?? null,
+          }))
+        : paged.items;
+
+      return mcpJsonResult({
+        total: paged.total,
+        limit: paged.limit,
+        offset: paged.offset,
+        has_more: paged.has_more,
+        items,
+      });
     },
   );
 
@@ -334,17 +380,14 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Consume Stock Item",
       description:
-        "Registra a saída ou baixa de um ou mais itens do estoque por consumo habitual, descarte de vencido ou perda, com suporte a baixa total ('consumir_tudo') e operação em lote",
+        "Registra saída ou baixa no estoque (consumo, descarte ou perda) via FIFO, com suporte a baixa total ('consumir_tudo') e lote. Use quando: consumir, usar, descartar ou perder itens. Não use quando: corrigir inventário/contagem física (use set_stock_quantity) ou editar nome/categoria/mínimo (use update_stock_item).",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid().optional().describe("ID de um único item de estoque a dar baixa"),
         item_ids: z
           .array(z.string().uuid())
@@ -593,10 +636,7 @@ export const registerStockTools = (server: unknown) => {
       description: "Lista itens que vencem nos próximos N dias ou apenas itens já vencidos",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         dias: z.number().int().min(0).max(90).default(7),
         apenas_vencidos: z
           .boolean()
@@ -655,10 +695,7 @@ export const registerStockTools = (server: unknown) => {
       description: "Lista itens abaixo da quantidade mínima configurada",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -708,10 +745,7 @@ export const registerStockTools = (server: unknown) => {
         idempotentHint: true,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z
           .string()
           .uuid()
@@ -969,10 +1003,7 @@ export const registerStockTools = (server: unknown) => {
         idempotentHint: false,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         nome: z.string().min(1).describe("Nome do item de estoque"),
         categoria: z.string().default("Outros").describe("Categoria do item"),
         quantidade: z.number().min(0).max(100000).default(1).describe("Quantidade inicial em estoque"),
@@ -1137,17 +1168,14 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Set Stock Quantity",
       description:
-        "Realiza a correção auditada de quantidade de um item do estoque (inventário ou erro na nota fiscal) e registra auditoria em stock_movements com tipo = 'ajuste'",
+        "Define a quantidade absoluta do item com auditoria em stock_movements (tipo = 'ajuste'). Use quando: corrigir inventário, contagem física ou erro na nota fiscal. Não use quando: registrar consumo diário ou descarte (use consume_stock_item) ou editar metadados sem alterar saldo (use update_stock_item).",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid().describe("ID do item de estoque"),
         quantidade: z.number().min(0).max(100000).describe("Nova quantidade correta em estoque (>= 0)"),
         motivo: z
@@ -1267,17 +1295,14 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Update Stock Item",
       description:
-        "Edita metadados de um item de estoque (nome, categoria, unidade, quantidade mínima, auto_adicionar_lista)",
+        "Edita metadados de um item de estoque (nome, categoria, unidade, quantidade_minima, auto_adicionar_lista). Use quando: renomear, recategorizar ou ajustar alertas. Não use quando: alterar saldo/quantidade em estoque (use consume_stock_item ou set_stock_quantity).",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid().describe("ID do item de estoque a editar"),
         nome: z.string().min(1).optional().describe("Novo nome do item"),
         categoria: z.string().min(1).optional().describe("Nova categoria do item"),
@@ -1412,10 +1437,7 @@ export const registerStockTools = (server: unknown) => {
         idempotentHint: true,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid().describe("ID do item de estoque a excluir"),
         dry_run: z
           .boolean()
@@ -1505,16 +1527,14 @@ export const registerStockTools = (server: unknown) => {
         "Detecta itens duplicados ou similares no estoque do grupo por normalização textual e similaridade de tokens",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         limiar_similaridade: z
           .number()
           .min(0.5)
           .max(1)
           .default(0.75)
           .describe("Limiar de similaridade entre 0.5 e 1.0 (padrão 0.75)"),
+        ...paginationInputFields,
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -1620,21 +1640,42 @@ export const registerStockTools = (server: unknown) => {
           };
         });
 
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              {
-                total_grupos_duplicados: duplicateGroups.length,
-                duplicados: duplicateGroups,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
+      const typedArgs = args as {
+        search?: string;
+        limit?: number;
+        offset?: number;
+        compact?: boolean;
       };
+      const filteredGroups = duplicateGroups.filter((group) =>
+        matchesSearchQuery(
+          typedArgs.search,
+          group.sugestao_item_principal_nome,
+          group.chave_normalizada,
+          ...group.itens.map((item) => item.nome),
+        ),
+      );
+      const paged = paginateItems(filteredGroups, typedArgs.limit, typedArgs.offset);
+      const isCompact = typedArgs.compact !== false;
+      const pagedGroups = isCompact
+        ? paged.items.map((group) => ({
+            ...group,
+            itens: group.itens.map((item) => ({
+              id: item.id,
+              nome: item.nome,
+              quantidade: item.quantidade ?? 0,
+              unidade: item.unidade ?? "Un",
+            })),
+          }))
+        : paged.items;
+
+      return mcpJsonResult({
+        total_grupos_duplicados: paged.total,
+        total: paged.total,
+        limit: paged.limit,
+        offset: paged.offset,
+        has_more: paged.has_more,
+        duplicados: pagedGroups,
+      });
     },
   );
 
@@ -1650,10 +1691,7 @@ export const registerStockTools = (server: unknown) => {
         idempotentHint: false,
       },
       inputSchema: z.object({
-        group_id: z
-          .string()
-          .optional()
-          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         target_item_id: z
           .string()
           .uuid()

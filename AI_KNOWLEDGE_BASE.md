@@ -43,6 +43,51 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 🔍 (08/12/2026) Feat: Eficiência de Contexto, Busca, Paginação e `get_context` no MCP — Pacote 2/3 (Issue #87)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Cliente MCP -> /api/mcp"] --> B["registerContextTools (get_context)"]
+    A --> C["src/mcp/pagination.ts (search + limit/offset + compact)"]
+    C --> D["stock.ts: get_stock_items & find_duplicate_stock_items"]
+    C --> E["insights.ts: get_purchase_history, get_consumption_history & get_stock_as_of"]
+    A --> F["list.ts: get_shopping_list ({ list_id, items })"]
+    A --> G["insights.ts: get_spending_summary ({ moeda, periodo, total_geral, total_compras, por_categoria })"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/pagination.ts` | Helpers compartilhados `paginationInputFields`, `normalizeSearchText`, `matchesSearchQuery`, `paginateItems` e `GROUP_ID_DESCRIPTION` |
+| `src/mcp/tools/contextTools.ts` | Nova tool `get_context` (`readOnlyHint: true`) retornando grupos acessíveis, categorias/unidades usadas no estoque e enums do domínio |
+| `api/mcp.ts` | Registro de `registerContextTools(server)` no handler MCP |
+| `src/mcp/tools/stock.ts` | Busca, paginação (`default: 30, max: 100`), `compact: true` em `get_stock_items` e `find_duplicate_stock_items`; descrições "Use quando / Não use quando" nas 3 tools de quantidade e `GROUP_ID_DESCRIPTION` |
+| `src/mcp/tools/insights.ts` | Busca, paginação e `compact: true` em `get_consumption_history`, `get_purchase_history` e `get_stock_as_of`; enriquecimento de `get_spending_summary` (`moeda: BRL`, `periodo`, `total_geral`, `total_compras`, `por_categoria`) |
+| `src/mcp/tools/list.ts` | `get_shopping_list` passa a retornar `{ list_id, items }` mesmo com lista vazia e usa `GROUP_ID_DESCRIPTION` |
+| `src/mcp/tools/freezer.ts` | Clareza/restrição de sobreposição entre `start_freezer_thaw` e `update_freezer_item_status` (bloqueando transição direta `congelado -> descongelando` via `update_freezer_item_status`) e `GROUP_ID_DESCRIPTION` |
+| `src/mcp/__tests__/context-search-pacote2.test.ts` | Suíte dedicada cobrindo busca sem acento, paginação, `compact`, `get_context`, `get_shopping_list`, `get_spending_summary` e descrições/restrições |
+| `src/mcp/__tests__/contract-pacote1.test.ts` | Atualizado para validar 27 tools registradas (incluindo `get_context`) |
+| `src/mcp/__tests__/mcp.test.ts` | Atualizado para o novo envelope paginado e `compact: false` nos testes de campos completos |
+
+#### Lógica de Decisão
+```text
+REGRA 1: As 5 leituras grandes (get_stock_items, get_purchase_history, get_consumption_history, get_stock_as_of, find_duplicate_stock_items) aplicam search case/accent-insensitive, limit (padrão 30, máx 100), offset (padrão 0) e compact (padrão true), retornando { total, limit, offset, has_more }.
+REGRA 2: get_context nunca falha com GROUP_AMBIGUOUS quando group_id é omitido em contas multi-grupo — lista grupos_acessiveis e enums válidos, carregando categorias_estoque/unidades_usadas apenas quando há grupo único ou group_id explícito (validado via resolveGroupOrError).
+REGRA 3: update_freezer_item_status rejeita status='descongelando' quando o item está 'congelado' ([INVALID_INPUT]), orientando o uso de start_freezer_thaw para calcular o prazo seguro de descongelamento.
+```
+
+#### Comportamento
+- Consultas pontuais no estoque (ex.: `search: "feijao"`) retornam apenas os itens correspondentes em formato compacto com metadados de paginação.
+- Assistentes conseguem descobrir grupos, categorias, unidades e compartimentos em uma única chamada leve via `get_context`.
+- `get_shopping_list` retorna `{ list_id, items }` mesmo quando a lista ativa está vazia, alinhando com `finalize_shopping_list`.
+
+#### Checklist de Aceite
+- [x] Lint passando (`npm run lint`)
+- [x] Typecheck passando (`npm run typecheck`)
+- [x] Testes unitários passando (`npm test`)
+- [x] Build de produção e servidor passando (`npm run build` e `npm run build:server`)
+
 ### ❄️ (07/12/2026) Feat: Tools MCP para Produtos Congelados (`freezer_items`) (Issue #84)
 
 #### Arquitetura

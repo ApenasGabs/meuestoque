@@ -8,10 +8,12 @@ import { registerListTools } from "../src/mcp/tools/list";
 import { registerStockTools } from "../src/mcp/tools/stock";
 import { registerInsightTools } from "../src/mcp/tools/insights";
 import { registerFreezerTools } from "../src/mcp/tools/freezer";
+import { registerContextTools } from "../src/mcp/tools/contextTools";
 import { getRequestOrigin } from "../src/mcp/origin";
 
 const mcp = createMcpHandler(
   (server) => {
+    registerContextTools(server);
     registerListTools(server);
     registerStockTools(server);
     registerInsightTools(server);
