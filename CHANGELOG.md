@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.33.1](https://github.com/ApenasGabs/meuestoque/compare/v1.33.0...v1.33.1) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **mcp:** standardize isError responses, annotations, Zod limits, and dry_run (Pacote 1/3) ([#90](https://github.com/ApenasGabs/meuestoque/issues/90)) ([87c65eb](https://github.com/ApenasGabs/meuestoque/commit/87c65ebebb1f52bb05ff178a714f644e9a1f9031))
+
 ## [1.33.0](https://github.com/ApenasGabs/meuestoque/compare/v1.32.3...v1.33.0) (2026-12-08)
 
 ### ✨ Features
