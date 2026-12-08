@@ -31,6 +31,8 @@ const normalizeGroupComparison = (value: string): string =>
 const formatGroupSummary = (groups: McpUserGroup[]): string =>
   groups.map((g) => (g.nome ? `${g.nome} (${g.id})` : g.id)).join(", ");
 
+export type McpGroupResolutionErrorCode = "GROUP_ACCESS_DENIED" | "GROUP_AMBIGUOUS";
+
 /**
  * Resolve o identificador de grupo a partir de um UUID ou nome amigavel (case-insensitive).
  *
@@ -41,7 +43,7 @@ const formatGroupSummary = (groups: McpUserGroup[]): string =>
 export const resolveGroupId = (
   groups: McpUserGroup[] | undefined,
   requestedGroup?: string,
-): { groupId?: string; error?: string } => {
+): { groupId?: string; error?: string; errorCode?: McpGroupResolutionErrorCode } => {
   const list = Array.isArray(groups) ? groups : [];
   const trimmed = requestedGroup?.trim();
 
@@ -50,10 +52,14 @@ export const resolveGroupId = (
       return { groupId: list[0].id };
     }
     if (list.length === 0) {
-      return { error: "Usuário não possui grupo ativo." };
+      return {
+        error: "Usuário não possui grupo ativo.",
+        errorCode: "GROUP_ACCESS_DENIED",
+      };
     }
     return {
       error: `Múltiplos grupos encontrados. Especifique 'group_id' nos argumentos (UUID ou nome do grupo). Grupos disponíveis: ${formatGroupSummary(list)}`,
+      errorCode: "GROUP_AMBIGUOUS",
     };
   }
 
@@ -76,6 +82,7 @@ export const resolveGroupId = (
   if (nameMatches.length > 1) {
     return {
       error: `Nome de grupo ambíguo ('${trimmed}'). Múltiplos grupos correspondem ao mesmo nome: ${formatGroupSummary(nameMatches)}. Especifique o 'group_id' usando o UUID do grupo desejado.`,
+      errorCode: "GROUP_AMBIGUOUS",
     };
   }
 
@@ -84,7 +91,10 @@ export const resolveGroupId = (
   }
 
   const suffix = list.length > 0 ? ` Grupos disponíveis: ${formatGroupSummary(list)}` : "";
-  return { error: `Acesso negado ao grupo especificado.${suffix}` };
+  return {
+    error: `Acesso negado ao grupo especificado.${suffix}`,
+    errorCode: "GROUP_ACCESS_DENIED",
+  };
 };
 
 /** Erro de autenticacao cuja mensagem e segura para o cliente. */

@@ -231,14 +231,14 @@ const setupStockTools = () => {
     (
       args: Record<string, unknown>,
       extra: unknown,
-    ) => Promise<{ content: { type: string; text: string }[] }>
+    ) => Promise<{ isError?: boolean; content: { type: string; text: string }[] }>
   > = {};
   const mockServer = {
     registerTool: vi.fn((name: string, _config: unknown, handler: unknown) => {
       tools[name] = handler as (
         args: Record<string, unknown>,
         extra: unknown,
-      ) => Promise<{ content: { type: string; text: string }[] }>;
+      ) => Promise<{ isError?: boolean; content: { type: string; text: string }[] }>;
     }),
   };
   registerStockTools(mockServer as unknown);
@@ -418,9 +418,10 @@ describe("MCP Tools (Stock)", () => {
       },
     };
 
-    await expect(
-      tools["get_stock_items"]({ group_id: "g1", filtro: "todos" }, extra),
-    ).rejects.toThrow("Falha ao carregar itens do estoque: connection timeout");
+    const res = await tools["get_stock_items"]({ group_id: "g1", filtro: "todos" }, extra);
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("[DATABASE_ERROR]");
+    expect(res.content[0].text).toContain("Falha ao carregar itens do estoque: connection timeout");
   });
 
   it("executes consume_stock_item successfully calling consume_stock_fifo with correct parameters", async () => {
@@ -569,12 +570,13 @@ describe("MCP Tools (Stock)", () => {
       },
     };
 
-    await expect(
-      tools["consume_stock_item"](
-        { item_id: "99240b13-7904-4f19-9784-60db8893834c", quantidade: 1 },
-        extra,
-      ),
-    ).rejects.toThrow("Falha ao consumir estoque: item não encontrado");
+    const res = await tools["consume_stock_item"](
+      { item_id: "99240b13-7904-4f19-9784-60db8893834c", quantidade: 1 },
+      extra,
+    );
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("[DATABASE_ERROR]");
+    expect(res.content[0].text).toContain("Falha ao consumir estoque: item não encontrado");
   });
 
   it("blocks update_stock_item_validity for read-only keys", async () => {
@@ -674,30 +676,39 @@ describe("MCP Tools (Stock)", () => {
       },
     };
 
-    await expect(
-      tools["update_stock_item_validity"]({ data_validade: "2027-01-01" }, extra),
-    ).rejects.toThrow("Informe ao menos um item");
+    const missingItemRes = await tools["update_stock_item_validity"](
+      { data_validade: "2027-01-01" },
+      extra,
+    );
+    expect(missingItemRes.isError).toBe(true);
+    expect(missingItemRes.content[0].text).toContain("[INVALID_INPUT]");
+    expect(missingItemRes.content[0].text).toContain("Informe ao menos um item");
 
-    await expect(
-      tools["update_stock_item_validity"](
-        { item_id: "99240b13-7904-4f19-9784-60db8893834c", nao_aplica: false },
-        extra,
-      ),
-    ).rejects.toThrow("Informe 'data_validade'");
+    const missingDateRes = await tools["update_stock_item_validity"](
+      { item_id: "99240b13-7904-4f19-9784-60db8893834c", nao_aplica: false },
+      extra,
+    );
+    expect(missingDateRes.isError).toBe(true);
+    expect(missingDateRes.content[0].text).toContain("[INVALID_INPUT]");
+    expect(missingDateRes.content[0].text).toContain("Informe 'data_validade'");
 
-    await expect(
-      tools["update_stock_item_validity"](
-        { item_id: "99240b13-7904-4f19-9784-60db8893834c", data_validade: "2026-02-31" },
-        extra,
-      ),
-    ).rejects.toThrow("Data de validade inválida");
+    const invalidDateRes = await tools["update_stock_item_validity"](
+      { item_id: "99240b13-7904-4f19-9784-60db8893834c", data_validade: "2026-02-31" },
+      extra,
+    );
+    expect(invalidDateRes.isError).toBe(true);
+    expect(invalidDateRes.content[0].text).toContain("[INVALID_INPUT]");
+    expect(invalidDateRes.content[0].text).toContain("Data de validade inválida");
 
-    await expect(
-      tools["update_stock_item_validity"](
-        { item_id: "99240b13-7904-4f19-9784-60db8893834c", data_validade: "2027-01-01" },
-        extra,
-      ),
-    ).rejects.toThrow("Falha ao atualizar validade do estoque: Sem permissão para item de estoque");
+    const dbErrRes = await tools["update_stock_item_validity"](
+      { item_id: "99240b13-7904-4f19-9784-60db8893834c", data_validade: "2027-01-01" },
+      extra,
+    );
+    expect(dbErrRes.isError).toBe(true);
+    expect(dbErrRes.content[0].text).toContain("[DATABASE_ERROR]");
+    expect(dbErrRes.content[0].text).toContain(
+      "Falha ao atualizar validade do estoque: Sem permissão para item de estoque",
+    );
   });
 
   it("creates a new stock item via add_stock_item with friendly group name and normalized unit", async () => {
@@ -895,9 +906,10 @@ describe("MCP Tools (Stock)", () => {
       },
     };
 
-    await expect(tools["update_stock_item"]({ item_id: itemId }, extra)).rejects.toThrow(
-      "Informe ao menos um campo para atualizar",
-    );
+    const emptyUpdateRes = await tools["update_stock_item"]({ item_id: itemId }, extra);
+    expect(emptyUpdateRes.isError).toBe(true);
+    expect(emptyUpdateRes.content[0].text).toContain("[INVALID_INPUT]");
+    expect(emptyUpdateRes.content[0].text).toContain("Informe ao menos um campo para atualizar");
 
     const result = await tools["update_stock_item"](
       {
@@ -958,9 +970,10 @@ describe("MCP Tools (Stock)", () => {
 
     // Tentativa de excluir item de outro grupo
     itemGroupId = "g-other";
-    await expect(tools["delete_stock_item"]({ item_id: itemId }, extra)).rejects.toThrow(
-      "Acesso negado ao grupo especificado.",
-    );
+    const deniedRes = await tools["delete_stock_item"]({ item_id: itemId }, extra);
+    expect(deniedRes.isError).toBe(true);
+    expect(deniedRes.content[0].text).toContain("[GROUP_ACCESS_DENIED]");
+    expect(deniedRes.content[0].text).toContain("Acesso negado ao grupo especificado.");
   });
 
   it("detects duplicate items via find_duplicate_stock_items using normalization and similarity", async () => {
@@ -1111,14 +1124,14 @@ const setupInsightTools = () => {
     (
       args: Record<string, unknown>,
       extra: unknown,
-    ) => Promise<{ content: { type: string; text: string }[] }>
+    ) => Promise<{ isError?: boolean; content: { type: string; text: string }[] }>
   > = {};
   const mockServer = {
     registerTool: vi.fn((name: string, _config: unknown, handler: unknown) => {
       tools[name] = handler as (
         args: Record<string, unknown>,
         extra: unknown,
-      ) => Promise<{ content: { type: string; text: string }[] }>;
+      ) => Promise<{ isError?: boolean; content: { type: string; text: string }[] }>;
     }),
   };
   registerInsightTools(mockServer as unknown);
@@ -1622,14 +1635,17 @@ describe("MCP Issue #68 Improvements", () => {
       },
     };
 
-    await expect(
-      tools["consume_stock_item"](
-        {
-          item_ids: [itemId],
-        },
-        extra,
-      ),
-    ).rejects.toThrow("Informe uma quantidade positiva ou utilize 'consumir_tudo: true' para dar baixa.");
+    const missingQtyRes = await tools["consume_stock_item"](
+      {
+        item_ids: [itemId],
+      },
+      extra,
+    );
+    expect(missingQtyRes.isError).toBe(true);
+    expect(missingQtyRes.content[0].text).toContain("[INVALID_INPUT]");
+    expect(missingQtyRes.content[0].text).toContain(
+      "Informe uma quantidade positiva ou utilize 'consumir_tudo: true' para dar baixa.",
+    );
   });
 
   it("consume_stock_item consolidates duplicate item IDs summing positive quantities", async () => {
@@ -1711,15 +1727,18 @@ describe("MCP Issue #68 Improvements", () => {
       },
     };
 
-    await expect(
-      tools["consume_stock_item"](
-        {
-          item_id: itemId,
-          consumir_tudo: true,
-        },
-        extra,
-      ),
-    ).rejects.toThrow("Falha ao limpar alertas de validade do item zerado: falha ao atualizar item");
+    const clearAlertErrRes = await tools["consume_stock_item"](
+      {
+        item_id: itemId,
+        consumir_tudo: true,
+      },
+      extra,
+    );
+    expect(clearAlertErrRes.isError).toBe(true);
+    expect(clearAlertErrRes.content[0].text).toContain("[DATABASE_ERROR]");
+    expect(clearAlertErrRes.content[0].text).toContain(
+      "Falha ao limpar alertas de validade do item zerado: falha ao atualizar item",
+    );
   });
 
   it("add_stock_item throws error when stock_movements insert fails", async () => {
@@ -1758,15 +1777,18 @@ describe("MCP Issue #68 Improvements", () => {
       },
     };
 
-    await expect(
-      tools["add_stock_item"](
-        {
-          nome: "Arroz",
-          quantidade: 2,
-        },
-        extra,
-      ),
-    ).rejects.toThrow("Falha ao registrar movimentação no histórico de estoque: falha ao auditar movimentacao");
+    const movementErrRes = await tools["add_stock_item"](
+      {
+        nome: "Arroz",
+        quantidade: 2,
+      },
+      extra,
+    );
+    expect(movementErrRes.isError).toBe(true);
+    expect(movementErrRes.content[0].text).toContain("[DATABASE_ERROR]");
+    expect(movementErrRes.content[0].text).toContain(
+      "Falha ao registrar movimentação no histórico de estoque: falha ao auditar movimentacao",
+    );
   });
 });
 
@@ -1934,9 +1956,10 @@ describe("MCP Issue #70 Temporal Ledger (get_stock_as_of)", () => {
       },
     };
 
-    await expect(
-      tools["get_stock_as_of"]({ as_of: "data-invalida" }, extra),
-    ).rejects.toThrow("Parâmetro 'as_of' inválido");
+    const invalidAsOfRes = await tools["get_stock_as_of"]({ as_of: "data-invalida" }, extra);
+    expect(invalidAsOfRes.isError).toBe(true);
+    expect(invalidAsOfRes.content[0].text).toContain("[INVALID_INPUT]");
+    expect(invalidAsOfRes.content[0].text).toContain("Parâmetro 'as_of' inválido");
   });
 });
 

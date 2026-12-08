@@ -1,6 +1,13 @@
 import { z } from "zod";
-import { resolveGroupId, type AuthenticatedContext } from "../auth";
+import { type AuthenticatedContext } from "../auth";
 import { extractContext } from "../context";
+import { mcpErrorResult, mcpJsonResult, resolveGroupOrError } from "../responses";
+
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+} as const;
 
 
 
@@ -10,19 +17,27 @@ export const registerInsightTools = (server: unknown) => {
     {
       title: "Get Consumption History",
       description: "Histórico de consumo de um produto (ou todos) nos últimos N dias",
-      inputSchema: z.object({ group_id: z.string().optional().describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
-      produto: z.string().optional(),
-      dias: z.number().int().default(30),
-    }),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        produto: z.string().optional(),
+        dias: z.number().int().min(1).max(365).default(30),
+      }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        return { content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }] };
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const threshold = new Date();
       threshold.setDate(threshold.getDate() - (args as { dias: number }).dias);
@@ -44,7 +59,10 @@ export const registerInsightTools = (server: unknown) => {
       const { data, error } = await query;
       if (error) {
         console.error(error);
-        throw new Error(`Falha ao carregar histórico de consumo: ${error.message || error.code || "erro no banco de dados"}`);
+        return mcpErrorResult(
+          "DATABASE_ERROR",
+          `Falha ao carregar histórico de consumo: ${error.message || error.code || "erro no banco de dados"}`,
+        );
       }
 
       const formatted = (data || []).map((d) => ({
@@ -54,7 +72,7 @@ export const registerInsightTools = (server: unknown) => {
         quantidade: d.quantidade,
       }));
 
-      return { content: [{ type: "text", text: JSON.stringify(formatted, null, 2) }] };
+      return mcpJsonResult(formatted);
     },
   );
 
@@ -63,19 +81,27 @@ export const registerInsightTools = (server: unknown) => {
     {
       title: "Get Spending Summary",
       description: "Resumo de gastos em um período",
-      inputSchema: z.object({ group_id: z.string().optional().describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
-      de: z.string(),
-      ate: z.string(),
-    }),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        de: z.string(),
+        ate: z.string(),
+      }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        return { content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }] };
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const { data, error } = await supabase
         .from("stock_lots")
@@ -86,7 +112,10 @@ export const registerInsightTools = (server: unknown) => {
 
       if (error) {
         console.error(error);
-        throw new Error(`Falha ao carregar resumo de gastos: ${error.message || error.code || "erro no banco de dados"}`);
+        return mcpErrorResult(
+          "DATABASE_ERROR",
+          `Falha ao carregar resumo de gastos: ${error.message || error.code || "erro no banco de dados"}`,
+        );
       }
 
       const summary = (data || []).reduce((acc: unknown, row: unknown) => {
@@ -108,10 +137,15 @@ export const registerInsightTools = (server: unknown) => {
     {
       title: "Get Price Trend",
       description: "Tendência de preço de um produto nas cotações Tenda",
-      inputSchema: z.object({ group_id: z.string().optional().describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
-      produto: z.string().min(1),
-      dias: z.number().int().default(30),
-    }),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: z.object({
+        group_id: z
+          .string()
+          .optional()
+          .describe("ID do grupo. Opcional caso o usuário só tenha 1 grupo"),
+        produto: z.string().min(1),
+        dias: z.number().int().min(1).max(365).default(30),
+      }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
@@ -130,9 +164,12 @@ export const registerInsightTools = (server: unknown) => {
 
       if (error) {
         console.error(error);
-        throw new Error(`Falha ao consultar tendência de preços: ${error.message || error.code || "erro no banco de dados"}`);
+        return mcpErrorResult(
+          "DATABASE_ERROR",
+          `Falha ao consultar tendência de preços: ${error.message || error.code || "erro no banco de dados"}`,
+        );
       }
-      return { content: [{ type: "text", text: JSON.stringify(data || [], null, 2) }] };
+      return mcpJsonResult(data || []);
     },
   );
 
@@ -141,6 +178,7 @@ export const registerInsightTools = (server: unknown) => {
     {
       title: "Get Purchase History",
       description: "Histórico de compras e entradas de lotes de produtos no estoque por período",
+      annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z
           .string()
@@ -154,6 +192,7 @@ export const registerInsightTools = (server: unknown) => {
           .number()
           .int()
           .min(1)
+          .max(365)
           .default(90)
           .describe("Número de dias para buscar compras passadas (padrão 90)"),
       }),
@@ -161,15 +200,14 @@ export const registerInsightTools = (server: unknown) => {
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        return {
-          content: [
-            { type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." },
-          ],
-        };
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const dias = Number((args as { dias?: number }).dias ?? 90);
       const threshold = new Date();
@@ -202,7 +240,8 @@ export const registerInsightTools = (server: unknown) => {
       const { data, error } = await query;
       if (error) {
         console.error(error);
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao carregar histórico de compras: ${error.message || error.code || "erro no banco de dados"}`,
         );
       }
@@ -246,6 +285,7 @@ export const registerInsightTools = (server: unknown) => {
       title: "Get Stock Snapshot As Of Date (Time-Travel)",
       description:
         "Reconstrói o estado temporal do estoque (quantidades e valor financeiro estimado) em uma data/hora específica no passado a partir do livro-razão imutável (stock_movements)",
+      annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z
           .string()
@@ -264,15 +304,14 @@ export const registerInsightTools = (server: unknown) => {
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        return {
-          content: [
-            { type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." },
-          ],
-        };
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const rawAsOf = String((args as { as_of?: string }).as_of ?? "").trim();
       const normalizedAsOf = /^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)
@@ -280,7 +319,8 @@ export const registerInsightTools = (server: unknown) => {
         : rawAsOf;
       const parsedDate = new Date(normalizedAsOf);
       if (Number.isNaN(parsedDate.getTime())) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           "Parâmetro 'as_of' inválido. Informe uma data ISO-8601 válida (ex: '2026-10-15' ou '2026-10-15T18:30:00Z').",
         );
       }
@@ -353,7 +393,8 @@ export const registerInsightTools = (server: unknown) => {
         }
 
         if (rpcError && rpcError.code !== "PGRST202" && rpcError.code !== "42883") {
-          throw new Error(
+          return mcpErrorResult(
+            "DATABASE_ERROR",
             `Falha ao consultar snapshot temporal do estoque: ${rpcError.message || rpcError.code || "erro no banco de dados"}`,
           );
         }
@@ -375,7 +416,8 @@ export const registerInsightTools = (server: unknown) => {
 
       const { data, error } = await query;
       if (error) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao reconstruir snapshot temporal do estoque: ${error.message || error.code || "erro no banco de dados"}`,
         );
       }
