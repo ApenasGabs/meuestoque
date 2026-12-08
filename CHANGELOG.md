@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.35.0](https://github.com/ApenasGabs/meuestoque/compare/v1.34.0...v1.35.0) (2026-12-08)
+
+### ✨ Features
+
+* **mcp:** ✨ suportar perfis sob demanda e structuredContent padronizado (Pacote 3/3) ([#92](https://github.com/ApenasGabs/meuestoque/issues/92)) ([92b5505](https://github.com/ApenasGabs/meuestoque/commit/92b5505f17b7a66a435b66d64aa73e6d10da71d4))
+
 ## [1.34.0](https://github.com/ApenasGabs/meuestoque/compare/v1.33.1...v1.34.0) (2026-12-08)
 
 ### ✨ Features
