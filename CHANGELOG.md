@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.34.0](https://github.com/ApenasGabs/meuestoque/compare/v1.33.1...v1.34.0) (2026-12-08)
+
+### ✨ Features
+
+* **mcp:** busca, paginação, modo compacto, get_context e list_id na lista vazia (Pacote 2/3) ([#91](https://github.com/ApenasGabs/meuestoque/issues/91)) ([7bc619b](https://github.com/ApenasGabs/meuestoque/commit/7bc619bff54f8f1a246bf00b608c12331008a213))
+
 ## [1.33.1](https://github.com/ApenasGabs/meuestoque/compare/v1.33.0...v1.33.1) (2026-12-08)
 
 ### 🐛 Bug Fixes
