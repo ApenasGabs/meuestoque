@@ -1,0 +1,145 @@
+export type McpProfile = "core" | "analytics" | "admin" | "full";
+
+export const VALID_MCP_PROFILES: readonly McpProfile[] = [
+  "core",
+  "analytics",
+  "admin",
+  "full",
+];
+
+export const CORE_PROFILE_TOOLS: readonly string[] = [
+  "get_context",
+  "get_shopping_list",
+  "add_item_to_list",
+  "remove_item_from_list",
+  "mark_item_as_bought",
+  "finalize_shopping_list",
+  "get_stock_items",
+  "consume_stock_item",
+  "add_stock_item",
+  "update_stock_item_validity",
+  "list_freezer_items",
+  "add_freezer_item",
+  "start_freezer_thaw",
+  "update_freezer_item_status",
+  "get_freezer_alerts",
+];
+
+export const ANALYTICS_PROFILE_TOOLS: readonly string[] = [
+  "get_consumption_history",
+  "get_spending_summary",
+  "get_price_trend",
+  "get_purchase_history",
+  "get_stock_as_of",
+  "get_expiring_items",
+  "get_low_stock_items",
+];
+
+export const ADMIN_PROFILE_TOOLS: readonly string[] = [
+  "set_stock_quantity",
+  "update_stock_item",
+  "delete_stock_item",
+  "find_duplicate_stock_items",
+  "merge_stock_items",
+];
+
+const PROFILE_TOOL_MAP: Record<Exclude<McpProfile, "full">, readonly string[]> = {
+  core: CORE_PROFILE_TOOLS,
+  analytics: ANALYTICS_PROFILE_TOOLS,
+  admin: ADMIN_PROFILE_TOOLS,
+};
+
+export type ParsedMcpProfiles =
+  | { ok: true; profiles: McpProfile[]; key: string }
+  | { ok: false; invalidProfiles: string[]; message: string };
+
+const isMcpProfile = (value: string): value is McpProfile =>
+  (VALID_MCP_PROFILES as readonly string[]).includes(value);
+
+/**
+ * Parses the `?profile=` query parameter into validated MCP profiles.
+ * Empty or missing values default to `["full"]` for backwards compatibility.
+ */
+export const parseMcpProfiles = (rawProfile: string | null | undefined): ParsedMcpProfiles => {
+  const trimmed = rawProfile?.trim() ?? "";
+  if (!trimmed) {
+    return { ok: true, profiles: ["full"], key: "full" };
+  }
+
+  const tokens = trimmed
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part.length > 0);
+
+  if (tokens.length === 0) {
+    return {
+      ok: false,
+      invalidProfiles: [trimmed],
+      message: `Perfil MCP inválido: "${trimmed}". Valores aceitos: ${VALID_MCP_PROFILES.join(", ")}.`,
+    };
+  }
+
+  const invalidProfiles = tokens.filter((token) => !isMcpProfile(token));
+  if (invalidProfiles.length > 0) {
+    return {
+      ok: false,
+      invalidProfiles,
+      message: `Perfil MCP desconhecido: ${invalidProfiles.join(", ")}. Valores aceitos: ${VALID_MCP_PROFILES.join(", ")}.`,
+    };
+  }
+
+  const unique = Array.from(new Set(tokens)) as McpProfile[];
+  if (unique.includes("full")) {
+    return { ok: true, profiles: ["full"], key: "full" };
+  }
+
+  const sorted = [...unique].sort();
+  return { ok: true, profiles: sorted, key: sorted.join(",") };
+};
+
+/**
+ * Returns the set of allowed tool names for the given profiles, or `null` when all tools are enabled (`full`).
+ */
+export const getAllowedToolsForProfiles = (profiles: readonly McpProfile[]): Set<string> | null => {
+  if (profiles.includes("full")) {
+    return null;
+  }
+
+  const allowed = new Set<string>();
+  for (const profile of profiles) {
+    if (profile === "full") continue;
+    for (const toolName of PROFILE_TOOL_MAP[profile]) {
+      allowed.add(toolName);
+    }
+  }
+  return allowed;
+};
+
+interface RegisterToolCapableServer {
+  registerTool: (name: string, config: unknown, handler: unknown) => unknown;
+}
+
+/**
+ * Wraps an MCP server instance so only tools present in `allowedTools` are registered.
+ * When `allowedTools` is `null`, returns the original server unchanged.
+ */
+export const createProfileScopedServer = <TServer>(
+  server: TServer,
+  allowedTools: Set<string> | null,
+): TServer => {
+  if (allowedTools === null) {
+    return server;
+  }
+
+  const target = server as unknown as RegisterToolCapableServer;
+  const scoped: RegisterToolCapableServer = {
+    registerTool: (name: string, config: unknown, handler: unknown): unknown => {
+      if (allowedTools.has(name)) {
+        return target.registerTool(name, config, handler);
+      }
+      return undefined;
+    },
+  };
+
+  return scoped as unknown as TServer;
+};

@@ -625,7 +625,12 @@ export const registerStockTools = (server: unknown) => {
           ? `${actionLabel} (${itemSummaries[0]})`
           : `${actionLabel} (${targets.length} itens em lote):\n- ${itemSummaries.join("\n- ")}`;
 
-      return { content: [{ type: "text", text }] };
+      return mcpTextResult(text, {
+        ok: true,
+        tipo: rawTipo,
+        count: targets.length,
+        summaries: itemSummaries,
+      });
     },
   );
 
@@ -729,7 +734,7 @@ export const registerStockTools = (server: unknown) => {
         (a, b) => b.quantidade_minima - b.quantidade - (a.quantidade_minima - a.quantidade),
       );
 
-      return { content: [{ type: "text", text: JSON.stringify(filtered, null, 2) }] };
+      return mcpJsonResult(filtered);
     },
   );
 

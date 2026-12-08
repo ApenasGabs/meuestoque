@@ -1811,3 +1811,49 @@ REGRA: Nenhum service_role nem secret de assinatura no Vercel (secret fica no Va
 - [x] Lint passando
 - [x] Testes novos passando (11 Vitest + 17 checagens SQL em PGlite); 66 falhas pré-existentes em 4 arquivos (ex: ThemeSelector) não relacionadas
 - [x] Build sem erros
+
+
+### 📝 (08/12/2026) MCP Perfis sob Demanda (?profile=) e structuredContent Padronizado (Pacote 3/3 — Issue #88)
+
+#### Arquitetura
+```mermaid
+graph TD
+    Client[Cliente MCP] -->|POST /api/mcp?profile=core| Edge[api/mcp.ts]
+    Edge -->|parseMcpProfiles| Profiles[src/mcp/profiles.ts]
+    Profiles -->|400 se inválido| Client
+    Profiles -->|createProfileScopedServer| Handler[createMcpHandler cacheado por perfil]
+    Handler --> Tools[Tools filtradas]
+    Tools -->|content + structuredContent| Responses[src/mcp/responses.ts]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/profiles.ts` | Definição dos perfis (`core`, `analytics`, `admin`, `full`), parser de `?profile=`, validação e `createProfileScopedServer` |
+| `api/mcp.ts` | Leitura de `?profile=`, retorno HTTP `400` para perfil desconhecido e cache de `createMcpHandler` por combinação de perfis |
+| `src/mcp/responses.ts` | Inclusão padronizada de `structuredContent` em `mcpJsonResult`, `mcpTextResult` e `mcpErrorResult` |
+| `src/mcp/tools/freezer.ts` | Substituição do helper local `jsonTextResult` por `mcpJsonResult` |
+| `src/mcp/tools/stock.ts` | Padronização de retornos diretos de `consume_stock_item` e `get_low_stock_items` via `mcpTextResult`/`mcpJsonResult` |
+| `src/components/McpKeysSection/McpKeysSection.tsx` | Documentação de `?profile=core` e combinação de perfis no modal de criação de chave |
+| `src/mcp/__tests__/profiles-structured-pacote3.test.ts` | Testes de perfis, HTTP `400`, redução de payload do `tools/list` e contrato de `structuredContent` |
+
+#### Lógica de Decisão
+```text
+REGRA: Sem ?profile= ou ?profile=full -> expõe todas as 27 tools (retrocompatível)
+REGRA: ?profile=core -> expõe 15 tools essenciais (get_context, lista de compras, estoque diário e freezer)
+REGRA: ?profile=analytics -> expõe 7 tools de insights e alertas de estoque
+REGRA: ?profile=admin -> expõe 5 tools administrativas (set_stock_quantity, update, delete, duplicados, merge)
+REGRA: ?profile=core,analytics -> união dos perfis; qualquer token inválido retorna HTTP 400
+REGRA: Toda tool retorna structuredContent (sempre objeto JSON, envolvendo arrays em { items, count }) além de content texto; erros mantêm isError: true
+```
+
+#### Comportamento
+- Clientes legados sem query param continuam recebendo todas as 27 tools sem quebra.
+- Agentes com janela enxuta podem conectar em `/api/mcp?profile=core` reduzindo expressivamente o tamanho de `tools/list`.
+- Todas as respostas de sucesso e erro incluem `structuredContent` em formato objeto JSON consistente sem inflar `tools/list` com `outputSchema` gigante.
+
+#### Checklist de Aceite
+- [x] Lint passando
+- [x] Typecheck passando
+- [x] Testes passando
+- [x] Build frontend e servidor (`build:server`) sem erros
