@@ -2392,5 +2392,88 @@ describe("MCP Issue #86 Contract Standardization (Pacote 1/3)", () => {
     expect(parsed.total_itens_pendentes).toBe(1);
     expect(parsed.itens_para_estoque[0]?.nome).toBe("Leite");
   });
+
+  it("validates group ownership, active status, and sanitizes DB errors in finalize_shopping_list dry_run", async () => {
+    const { handlers } = collectAllRegisteredTools();
+    const listId = "22222222-2222-4222-8222-222222222222";
+
+    const makeExtra = (listResult: { data: unknown; error: unknown }, itemsResult?: { data: unknown; error: unknown }) => ({
+      authInfo: {
+        userId: "u1",
+        groups: [
+          { id: "g1", nome: "Casa" },
+          { id: "g2", nome: "Trabalho" },
+        ],
+        scopes: ["read", "write"],
+        supabase: {
+          rpc: vi.fn(),
+          from: vi.fn((table: string) => {
+            if (table === "shopping_lists") {
+              return {
+                select: vi.fn(() => ({
+                  eq: vi.fn(() => ({
+                    maybeSingle: vi.fn().mockResolvedValue(listResult),
+                  })),
+                })),
+              };
+            }
+            return {
+              select: vi.fn(() => ({
+                eq: vi.fn(() => ({
+                  order: vi.fn().mockResolvedValue(itemsResult ?? { data: [], error: null }),
+                })),
+              })),
+            };
+          }),
+        },
+      },
+    });
+
+    const dbErrRes = await handlers["finalize_shopping_list"](
+      { list_id: listId, dry_run: true },
+      makeExtra({ data: null, error: { message: "relation shopping_lists RLS denied" } }),
+    );
+    expect(dbErrRes.isError).toBe(true);
+    expect(dbErrRes.content[0].text).not.toContain("RLS denied");
+    expect(JSON.parse(dbErrRes.content[0].text).error.code).toBe("INTERNAL_ERROR");
+
+    const wrongGroupRes = await handlers["finalize_shopping_list"](
+      { group_id: "g1", list_id: listId, dry_run: true },
+      makeExtra({ data: { id: listId, group_id: "g2", ativa: true }, error: null }),
+    );
+    expect(wrongGroupRes.isError).toBe(true);
+    expect(JSON.parse(wrongGroupRes.content[0].text).error.code).toBe("GROUP_ACCESS_DENIED");
+
+    const inactiveRes = await handlers["finalize_shopping_list"](
+      { group_id: "g1", list_id: listId, dry_run: true },
+      makeExtra({ data: { id: listId, group_id: "g1", ativa: false }, error: null }),
+    );
+    expect(inactiveRes.isError).toBe(true);
+    expect(JSON.parse(inactiveRes.content[0].text).error.code).toBe("CONFLICT");
+
+    const itemsErrRes = await handlers["finalize_shopping_list"](
+      { group_id: "g1", list_id: listId, dry_run: true },
+      makeExtra(
+        { data: { id: listId, group_id: "g1", ativa: true }, error: null },
+        { data: null, error: { message: "pg internal timeout" } },
+      ),
+    );
+    expect(itemsErrRes.isError).toBe(true);
+    expect(itemsErrRes.content[0].text).not.toContain("pg internal timeout");
+    expect(JSON.parse(itemsErrRes.content[0].text).error.code).toBe("INTERNAL_ERROR");
+  });
+
+  it("accepts peso_estimado=null in add_freezer_item inputSchema without emitting anyOf/oneOf", () => {
+    const { configs } = collectAllRegisteredTools();
+    const schema = configs["add_freezer_item"].inputSchema as z.ZodType;
+    const parsed = schema.safeParse({
+      nome: "Frango desfiado",
+      peso_estimado: null,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect((parsed.data as { peso_estimado?: number }).peso_estimado).toBeUndefined();
+    }
+  });
 });
 

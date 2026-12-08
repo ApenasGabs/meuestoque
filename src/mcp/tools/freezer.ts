@@ -431,11 +431,10 @@ export const registerFreezerTools = (server: unknown): void => {
           .default(1)
           .describe("Numero de porcoes por recipiente/unidade (padrao: 1)"),
         peso_estimado: z
-          .number()
-          .int()
-          .min(0)
-          .max(100000)
-          .optional()
+          .preprocess(
+            (val) => (val === null ? undefined : val),
+            z.number().int().min(0).max(100000).optional(),
+          )
           .describe("Peso estimado em gramas (opcional)"),
         tipo_embalagem: FREEZER_PACKAGING_SCHEMA.optional()
           .default("pote_plastico")

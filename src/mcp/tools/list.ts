@@ -242,11 +242,13 @@ export const registerListTools = (server: unknown) => {
       const context = extractWriteContext(extra);
       const { supabase } = context;
       const rawGroupId = (args as { group_id?: string }).group_id;
+      let resolvedGroupId: string | undefined;
       if (rawGroupId) {
         const resolved = resolveGroupId(context.groups, rawGroupId);
         if (resolved.error || !resolved.groupId) {
           return resolveGroupErrorResult(resolved);
         }
+        resolvedGroupId = resolved.groupId;
       }
 
       const listId = (args as { list_id: string }).list_id;
@@ -262,10 +264,28 @@ export const registerListTools = (server: unknown) => {
           .maybeSingle();
 
         if (listError) {
-          throw new Error(`Falha ao consultar lista de compras: ${listError.message}`);
+          console.error("[MCP] finalize_shopping_list dry_run listError:", listError);
+          return errorResult("INTERNAL_ERROR", "Não foi possível consultar a lista de compras.");
         }
         if (!listRow) {
           return errorResult("NOT_FOUND", `Lista de compras não encontrada (ID: ${listId}).`);
+        }
+
+        const listMeta = listRow as { id: string; group_id: string; ativa: boolean };
+        if (resolvedGroupId && listMeta.group_id !== resolvedGroupId) {
+          return errorResult(
+            "GROUP_ACCESS_DENIED",
+            "A lista de compras informada não pertence ao grupo selecionado.",
+          );
+        }
+        if (!context.groups.some((group) => group.id === listMeta.group_id)) {
+          return errorResult(
+            "GROUP_ACCESS_DENIED",
+            "Sem permissão para finalizar lista deste grupo.",
+          );
+        }
+        if (!listMeta.ativa) {
+          return errorResult("CONFLICT", "Lista de compras já não está ativa.");
         }
 
         const { data: items, error: itemsError } = await supabase
@@ -275,7 +295,11 @@ export const registerListTools = (server: unknown) => {
           .order("criado_em", { ascending: true });
 
         if (itemsError) {
-          throw new Error(`Falha ao consultar itens da lista: ${itemsError.message}`);
+          console.error("[MCP] finalize_shopping_list dry_run itemsError:", itemsError);
+          return errorResult(
+            "INTERNAL_ERROR",
+            "Não foi possível consultar os itens da lista de compras.",
+          );
         }
 
         const allItems = (items || []) as Array<{
