@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.33.0](https://github.com/ApenasGabs/meuestoque/compare/v1.32.3...v1.33.0) (2026-12-08)
+
+### ✨ Features
+
+* **mcp:** adicionar tools MCP para Produtos Congelados (freezer_items) ([#85](https://github.com/ApenasGabs/meuestoque/issues/85)) ([f8cef1a](https://github.com/ApenasGabs/meuestoque/commit/f8cef1a6f8932f79c747c402e13004b2030d729e)), closes [#84](https://github.com/ApenasGabs/meuestoque/issues/84) [#84](https://github.com/ApenasGabs/meuestoque/issues/84) [#84](https://github.com/ApenasGabs/meuestoque/issues/84)
+
 ## [1.32.3](https://github.com/ApenasGabs/meuestoque/compare/v1.32.2...v1.32.3) (2026-12-07)
 
 ### 🐛 Bug Fixes
