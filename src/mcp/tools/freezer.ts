@@ -20,16 +20,19 @@ import {
   type FreezerStatus,
   type FreezerUnit,
 } from "../../domain/freezerRules";
-import { resolveGroupId, type AuthenticatedContext } from "../auth";
+import { type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
+import { mcpErrorResult, resolveGroupOrError, type McpToolResult } from "../responses";
 
 interface McpServerLike {
   registerTool: (name: string, config: unknown, handler: unknown) => void;
 }
 
-interface McpToolResult {
-  content: Array<{ type: "text"; text: string }>;
-}
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+} as const;
 
 interface FreezerItemRow {
   id: string;
@@ -219,10 +222,6 @@ const jsonTextResult = (payload: unknown): McpToolResult => ({
   content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
 });
 
-const textResult = (text: string): McpToolResult => ({
-  content: [{ type: "text", text }],
-});
-
 /**
  * Registra as tools MCP de gerenciamento de Produtos Congelados (`freezer_items`)
  * no servidor MCP (`list_freezer_items`, `add_freezer_item`, `start_freezer_thaw`,
@@ -245,6 +244,7 @@ export const registerFreezerTools = (server: unknown): void => {
       title: "List Freezer Items",
       description:
         "Lista os produtos congelados do freezer do grupo com filtros por status, categoria, compartimento, vencimento proximo ou busca textual",
+      annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z
           .string()
@@ -264,6 +264,7 @@ export const registerFreezerTools = (server: unknown): void => {
           .number()
           .int()
           .min(0)
+          .max(365)
           .optional()
           .describe(
             "Filtrar itens ativos que vencem em ate N dias (no freezer ou no prazo pos-descongelamento)",
@@ -297,11 +298,11 @@ export const registerFreezerTools = (server: unknown): void => {
         incluir_historico?: boolean;
       };
 
-      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
-      if (resolved.error || !resolved.groupId) {
-        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       let query = supabase
         .from("freezer_items")
@@ -326,7 +327,8 @@ export const registerFreezerTools = (server: unknown): void => {
 
       const { data, error } = await query;
       if (error) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao listar itens do freezer: ${error.message || error.code || "erro no banco de dados"}`,
         );
       }
@@ -375,6 +377,11 @@ export const registerFreezerTools = (server: unknown): void => {
       title: "Add Freezer Item",
       description:
         "Cadastra um novo produto congelado no freezer, calculando automaticamente validade no freezer, dias pos-descongelamento e metodo sugerido pela categoria quando omitidos",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -402,6 +409,7 @@ export const registerFreezerTools = (server: unknown): void => {
           .number()
           .int()
           .min(0)
+          .max(365)
           .optional()
           .describe(
             "Dias seguros na geladeira apos descongelamento. Se omitido, usa o preset da categoria",
@@ -409,6 +417,7 @@ export const registerFreezerTools = (server: unknown): void => {
         quantidade: z
           .number()
           .min(0)
+          .max(100000)
           .optional()
           .default(1)
           .describe("Quantidade de recipientes/unidades (padrao: 1)"),
@@ -419,6 +428,7 @@ export const registerFreezerTools = (server: unknown): void => {
           .number()
           .int()
           .min(1)
+          .max(1000)
           .optional()
           .default(1)
           .describe("Numero de porcoes por recipiente/unidade (padrao: 1)"),
@@ -426,7 +436,7 @@ export const registerFreezerTools = (server: unknown): void => {
           .number()
           .int()
           .min(0)
-          .nullable()
+          .max(100000)
           .optional()
           .describe("Peso estimado em gramas (opcional)"),
         tipo_embalagem: FREEZER_PACKAGING_SCHEMA.optional()
@@ -468,21 +478,22 @@ export const registerFreezerTools = (server: unknown): void => {
         observacoes?: string | null;
       };
 
-      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
-      if (resolved.error || !resolved.groupId) {
-        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const nome = (typedArgs.nome ?? "").trim();
       if (!nome) {
-        throw new Error("Informe o nome do produto congelado.");
+        return mcpErrorResult("INVALID_INPUT", "Informe o nome do produto congelado.");
       }
 
       const now = new Date();
       const dataCongelamento = typedArgs.data_congelamento?.trim() || formatLocalIsoDate(now);
       if (!isValidIsoDate(dataCongelamento)) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           "Parametro 'data_congelamento' invalido. Informe uma data no formato YYYY-MM-DD.",
         );
       }
@@ -496,14 +507,18 @@ export const registerFreezerTools = (server: unknown): void => {
         : computeSuggestedFreezerExpiry(dataCongelamento, categoria);
 
       if (!isValidIsoDate(validadeCongelado)) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           "Parametro 'validade_congelado' invalido. Informe uma data no formato YYYY-MM-DD.",
         );
       }
 
       const rawQuantity = typedArgs.quantidade ?? 1;
       if (!Number.isFinite(rawQuantity) || rawQuantity < 0) {
-        throw new Error("Informe uma quantidade valida (maior ou igual a zero).");
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Informe uma quantidade valida (maior ou igual a zero).",
+        );
       }
 
       const diasValidadeDescongelado =
@@ -551,7 +566,8 @@ export const registerFreezerTools = (server: unknown): void => {
         .single();
 
       if (error || !data) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao cadastrar item congelado '${nome}': ${error?.message || error?.code || "erro no banco de dados"}`,
         );
       }
@@ -570,6 +586,11 @@ export const registerFreezerTools = (server: unknown): void => {
       title: "Start Freezer Thaw",
       description:
         "Inicia o ciclo de descongelamento de um item congelado, registrando horario de inicio, metodo e prazo limite seguro de consumo na geladeira",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -583,6 +604,7 @@ export const registerFreezerTools = (server: unknown): void => {
           .number()
           .int()
           .min(0)
+          .max(365)
           .optional()
           .describe("Sobrescreve os dias seguros de consumo apos descongelamento (opcional)"),
       }),
@@ -600,11 +622,11 @@ export const registerFreezerTools = (server: unknown): void => {
         dias_validade_descongelado?: number;
       };
 
-      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
-      if (resolved.error || !resolved.groupId) {
-        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const { data: existingRow, error: fetchError } = await supabase
         .from("freezer_items")
@@ -614,12 +636,14 @@ export const registerFreezerTools = (server: unknown): void => {
         .maybeSingle();
 
       if (fetchError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao localizar item do freezer (ID: ${typedArgs.item_id}): ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
         );
       }
       if (!existingRow) {
-        throw new Error(
+        return mcpErrorResult(
+          "NOT_FOUND",
           `Item congelado nao encontrado no grupo especificado (ID: ${typedArgs.item_id}).`,
         );
       }
@@ -629,7 +653,8 @@ export const registerFreezerTools = (server: unknown): void => {
         const deadlineDetail = existing.limite_consumo_descongelado
           ? ` (prazo limite original: ${existing.limite_consumo_descongelado})`
           : "";
-        throw new Error(
+        return mcpErrorResult(
+          "CONFLICT",
           `Nao e possivel iniciar descongelamento do item '${existing.nome}' pois seu status atual e '${existing.status}'${deadlineDetail}. Apenas itens com status 'congelado' podem iniciar descongelamento.`,
         );
       }
@@ -659,12 +684,14 @@ export const registerFreezerTools = (server: unknown): void => {
         .maybeSingle();
 
       if (updateError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao iniciar descongelamento do item '${existing.nome}': ${updateError.message || updateError.code || "erro no banco de dados"}`,
         );
       }
       if (!updatedRow) {
-        throw new Error(
+        return mcpErrorResult(
+          "CONFLICT",
           `Conflito de atualizacao concorrente ao iniciar descongelamento de '${existing.nome}'. Tente novamente.`,
         );
       }
@@ -683,6 +710,11 @@ export const registerFreezerTools = (server: unknown): void => {
       title: "Update Freezer Item Status or Consume Portions",
       description:
         "Consome porcoes de um item congelado (abatendo quantidade proporcionalmente e mudando para 'consumido' quando zerar) ou atualiza seu status para pronto, consumido, descartado, descongelando ou congelado",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -695,6 +727,7 @@ export const registerFreezerTools = (server: unknown): void => {
         porcoes_consumidas: z
           .number()
           .min(MIN_CONSUMED_PORTIONS)
+          .max(10000)
           .optional()
           .describe(
             "Quantidade de porcoes consumidas (minimo 0.01) para descontar proporcionalmente de porcoes_por_recipiente. Quando zerar, o status muda automaticamente para 'consumido'",
@@ -720,14 +753,15 @@ export const registerFreezerTools = (server: unknown): void => {
         observacoes?: string | null;
       };
 
-      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
-      if (resolved.error || !resolved.groupId) {
-        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       if (!typedArgs.status && typedArgs.porcoes_consumidas === undefined) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           "Informe 'status' ou 'porcoes_consumidas' para atualizar o item congelado.",
         );
       }
@@ -737,7 +771,8 @@ export const registerFreezerTools = (server: unknown): void => {
         (!Number.isFinite(typedArgs.porcoes_consumidas) ||
           typedArgs.porcoes_consumidas < MIN_CONSUMED_PORTIONS)
       ) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           `Parametro 'porcoes_consumidas' deve ser um numero maior ou igual a ${MIN_CONSUMED_PORTIONS}.`,
         );
       }
@@ -746,7 +781,8 @@ export const registerFreezerTools = (server: unknown): void => {
         typedArgs.porcoes_consumidas !== undefined &&
         (typedArgs.status === "descartado" || typedArgs.status === "congelado")
       ) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           `Combinacao contraditoria: nao e possivel informar 'porcoes_consumidas' junto com status '${typedArgs.status}'.`,
         );
       }
@@ -759,12 +795,14 @@ export const registerFreezerTools = (server: unknown): void => {
         .maybeSingle();
 
       if (fetchError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao localizar item do freezer (ID: ${typedArgs.item_id}): ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
         );
       }
       if (!existingRow) {
-        throw new Error(
+        return mcpErrorResult(
+          "NOT_FOUND",
           `Item congelado nao encontrado no grupo especificado (ID: ${typedArgs.item_id}).`,
         );
       }
@@ -782,7 +820,8 @@ export const registerFreezerTools = (server: unknown): void => {
           existing.status === "descartado" ||
           existing.quantidade <= 0
         ) {
-          throw new Error(
+          return mcpErrorResult(
+            "CONFLICT",
             `Nao e possivel consumir porcoes de '${existing.nome}' pois o item esta com status '${existing.status}' e saldo ${existing.quantidade}.`,
           );
         }
@@ -801,13 +840,15 @@ export const registerFreezerTools = (server: unknown): void => {
 
         if (nextQty <= 0) {
           if (typedArgs.status && typedArgs.status !== "consumido") {
-            throw new Error(
+            return mcpErrorResult(
+              "INVALID_INPUT",
               `Combinacao contraditoria: o consumo zerou o saldo de '${existing.nome}', incompativel com status '${typedArgs.status}'.`,
             );
           }
           nextStatus = "consumido";
         } else if (typedArgs.status === "consumido") {
-          throw new Error(
+          return mcpErrorResult(
+            "INVALID_INPUT",
             `Combinacao contraditoria: o consumo de ${typedArgs.porcoes_consumidas} porcao(oes) ainda deixa saldo restante (${nextQty} ${existing.unidade}), incompativel com status 'consumido'.`,
           );
         }
@@ -856,12 +897,14 @@ export const registerFreezerTools = (server: unknown): void => {
         .maybeSingle();
 
       if (updateError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao atualizar item congelado '${existing.nome}': ${updateError.message || updateError.code || "erro no banco de dados"}`,
         );
       }
       if (!updatedRow) {
-        throw new Error(
+        return mcpErrorResult(
+          "CONFLICT",
           `Conflito de atualizacao concorrente ao atualizar '${existing.nome}'. Consulte o item novamente e repita a operacao.`,
         );
       }
@@ -889,6 +932,7 @@ export const registerFreezerTools = (server: unknown): void => {
       title: "Get Freezer Alerts",
       description:
         "Retorna resumo consolidado de alertas do freezer: itens congelados vencidos, vencendo em breve e itens em descongelamento/prontos vencidos ou perto do limite de consumo na geladeira",
+      annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z
           .string()
@@ -898,6 +942,7 @@ export const registerFreezerTools = (server: unknown): void => {
           .number()
           .int()
           .min(1)
+          .max(365)
           .optional()
           .default(FREEZER_EXPIRING_SOON_DAYS)
           .describe(
@@ -916,11 +961,11 @@ export const registerFreezerTools = (server: unknown): void => {
         expiring_in_days?: number;
       };
 
-      const resolved = resolveGroupId(context.groups, typedArgs.group_id);
-      if (resolved.error || !resolved.groupId) {
-        return textResult(resolved.error ?? "Acesso negado ao grupo especificado.");
+      const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const windowDays = typedArgs.expiring_in_days ?? FREEZER_EXPIRING_SOON_DAYS;
 
@@ -932,7 +977,8 @@ export const registerFreezerTools = (server: unknown): void => {
         .order("validade_congelado", { ascending: true });
 
       if (error) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao carregar alertas do freezer: ${error.message || error.code || "erro no banco de dados"}`,
         );
       }

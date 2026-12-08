@@ -1,6 +1,19 @@
 import { z } from "zod";
-import { resolveGroupId, type AuthenticatedContext, type McpUserGroup } from "../auth";
+import { type AuthenticatedContext, type McpUserGroup } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
+import {
+  mcpErrorResult,
+  mcpJsonResult,
+  mcpTextResult,
+  resolveGroupOrError,
+  type McpToolErrorResult,
+} from "../responses";
+
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+} as const;
 import { toUnit } from "../../types/inventory.types";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -201,27 +214,29 @@ export const computeStockNameSimilarity = (nameA: string, nameB: string): number
   return (2 * matches) / (setA.size + setB.size);
 };
 
-const verifyItemGroupAccess = (
+const verifyItemGroupAccessOrError = (
   itemGroupId: string | undefined | null,
   groups: McpUserGroup[] | undefined,
   requestedGroupInput?: string,
-): void => {
+): McpToolErrorResult | null => {
   const groupList = Array.isArray(groups) ? groups : [];
 
   if (requestedGroupInput) {
-    const resolved = resolveGroupId(groupList, requestedGroupInput);
-    if (resolved.error || !resolved.groupId) {
-      throw new Error(resolved.error ?? "Acesso negado ao grupo especificado.");
+    const groupResolution = resolveGroupOrError(groupList, requestedGroupInput);
+    if ("errorResult" in groupResolution) {
+      return groupResolution.errorResult;
     }
-    if (itemGroupId && itemGroupId !== resolved.groupId) {
-      throw new Error("Acesso negado ao grupo especificado.");
+    if (itemGroupId && itemGroupId !== groupResolution.groupId) {
+      return mcpErrorResult("GROUP_ACCESS_DENIED", "Acesso negado ao grupo especificado.");
     }
-    return;
+    return null;
   }
 
   if (itemGroupId && groupList.length > 0 && !groupList.some((g) => g.id === itemGroupId)) {
-    throw new Error("Acesso negado ao grupo especificado.");
+    return mcpErrorResult("GROUP_ACCESS_DENIED", "Acesso negado ao grupo especificado.");
   }
+
+  return null;
 };
 
 export const registerStockTools = (server: unknown) => {
@@ -231,6 +246,7 @@ export const registerStockTools = (server: unknown) => {
       title: "Get Stock Items",
       description:
         "Lista itens do estoque baseados num filtro (todos, em_estoque, baixo, vencendo, vencido, sem_validade, zerado)",
+      annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z
           .string()
@@ -239,19 +255,20 @@ export const registerStockTools = (server: unknown) => {
         filtro: z
           .enum(["todos", "em_estoque", "baixo", "vencendo", "vencido", "sem_validade", "zerado"])
           .default("todos"),
-        dias_vencimento: z.number().int().default(7),
+        dias_vencimento: z.number().int().min(0).max(365).default(7),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        return {
-          content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }],
-        };
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const filtro = (args as { filtro?: string }).filtro ?? "todos";
       const diasVencimento = (args as { dias_vencimento?: number }).dias_vencimento ?? 7;
@@ -292,7 +309,8 @@ export const registerStockTools = (server: unknown) => {
       const { data, error } = await query;
       if (error) {
         console.error(error);
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao carregar itens do estoque: ${error.message || error.code || "erro no banco de dados"}`,
         );
       }
@@ -317,6 +335,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Consume Stock Item",
       description:
         "Registra a saída ou baixa de um ou mais itens do estoque por consumo habitual, descarte de vencido ou perda, com suporte a baixa total ('consumir_tudo') e operação em lote",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -331,6 +354,7 @@ export const registerStockTools = (server: unknown) => {
         quantidade: z
           .number()
           .positive()
+          .max(100000)
           .optional()
           .describe("Quantidade a dar baixa (obrigatória se consumir_tudo for false e itens não for informado)"),
         consumir_tudo: z
@@ -341,7 +365,7 @@ export const registerStockTools = (server: unknown) => {
           .array(
             z.object({
               item_id: z.string().uuid().describe("ID do item"),
-              quantidade: z.number().positive().optional().describe("Quantidade a baixar"),
+              quantidade: z.number().positive().max(100000).optional().describe("Quantidade a baixar"),
               consumir_tudo: z
                 .boolean()
                 .optional()
@@ -369,9 +393,9 @@ export const registerStockTools = (server: unknown) => {
       const rawGroupId = (args as { group_id?: string }).group_id;
 
       if (rawGroupId && Array.isArray(context.groups) && context.groups.length > 0) {
-        const resolved = resolveGroupId(context.groups, rawGroupId);
-        if (resolved.error) {
-          throw new Error(resolved.error);
+        const groupResolution = resolveGroupOrError(context.groups, rawGroupId);
+        if ("errorResult" in groupResolution) {
+          return groupResolution.errorResult;
         }
       }
 
@@ -411,7 +435,8 @@ export const registerStockTools = (server: unknown) => {
       }
 
       if (targets.length === 0) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           "Informe ao menos um item ('item_id', 'item_ids' ou 'itens') para dar baixa no estoque.",
         );
       }
@@ -437,10 +462,11 @@ export const registerStockTools = (server: unknown) => {
 
       for (const t of targets) {
         if (!UUID_REGEX.test(t.item_id)) {
-          throw new Error("Todos os IDs de itens informados devem ser UUIDs válidos.");
+          return mcpErrorResult("INVALID_INPUT", "Todos os IDs de itens informados devem ser UUIDs válidos.");
         }
         if (!t.consumir_tudo && (!t.quantidade || t.quantidade <= 0)) {
-          throw new Error(
+          return mcpErrorResult(
+            "INVALID_INPUT",
             "Informe uma quantidade positiva ou utilize 'consumir_tudo: true' para dar baixa.",
           );
         }
@@ -465,18 +491,20 @@ export const registerStockTools = (server: unknown) => {
           .in("id", targetIds);
 
         if (fetchError) {
-          throw new Error(
+          return mcpErrorResult(
+            "DATABASE_ERROR",
             `Falha ao consultar itens de estoque: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
           );
         }
 
         foundItems = (Array.isArray(dbItems) ? dbItems : []) as StockRow[];
         if (foundItems.length !== targetIds.length) {
-          throw new Error("Um ou mais itens de estoque não foram encontrados.");
+          return mcpErrorResult("NOT_FOUND", "Um ou mais itens de estoque não foram encontrados.");
         }
 
         for (const it of foundItems) {
-          verifyItemGroupAccess(it.group_id, context.groups, rawGroupId);
+          const accessErr = verifyItemGroupAccessOrError(it.group_id, context.groups, rawGroupId);
+          if (accessErr) return accessErr;
         }
       }
 
@@ -511,7 +539,7 @@ export const registerStockTools = (server: unknown) => {
           if (rpcErr) {
             console.error("[MCP] consume_stock_fifo:", rpcErr.code, rpcErr.message);
             const detail = rpcErr.message ? `: ${rpcErr.message}` : "";
-            throw new Error(`Falha ao consumir estoque${detail}`);
+            return mcpErrorResult("DATABASE_ERROR", `Falha ao consumir estoque${detail}`);
           }
         }
 
@@ -528,7 +556,8 @@ export const registerStockTools = (server: unknown) => {
 
           if (updateError) {
             console.error("[MCP] Falha ao limpar alerta de validade de item zerado:", updateError);
-            throw new Error(
+            return mcpErrorResult(
+              "DATABASE_ERROR",
               `Falha ao limpar alertas de validade do item zerado: ${updateError.message || updateError.code || "erro no banco de dados"}`,
             );
           }
@@ -562,6 +591,7 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Get Expiring Items",
       description: "Lista itens que vencem nos próximos N dias ou apenas itens já vencidos",
+      annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z
           .string()
@@ -577,13 +607,14 @@ export const registerStockTools = (server: unknown) => {
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        return {
-          content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }],
-        };
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const apenasVencidos = Boolean((args as { apenas_vencidos?: boolean }).apenas_vencidos);
       const dias = (args as { dias?: number }).dias ?? 7;
@@ -608,11 +639,12 @@ export const registerStockTools = (server: unknown) => {
 
       if (error) {
         console.error(error);
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao carregar itens a vencer: ${error.message || error.code || "erro no banco de dados"}`,
         );
       }
-      return { content: [{ type: "text", text: JSON.stringify(data || [], null, 2) }] };
+      return mcpJsonResult(data || []);
     },
   );
 
@@ -621,6 +653,7 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Get Low Stock Items",
       description: "Lista itens abaixo da quantidade mínima configurada",
+      annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z
           .string()
@@ -631,13 +664,14 @@ export const registerStockTools = (server: unknown) => {
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        return {
-          content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }],
-        };
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const { data, error } = await supabase
         .from("stock_items")
@@ -647,7 +681,8 @@ export const registerStockTools = (server: unknown) => {
 
       if (error) {
         console.error(error);
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao carregar itens com estoque baixo: ${error.message || error.code || "erro no banco de dados"}`,
         );
       }
@@ -667,6 +702,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Update Stock Item Validity",
       description:
         "Atualiza a data de validade de um ou mais itens do estoque, calcula validade relativa por prazo em dias ('prazo_dias') ou marca como 'Não se aplica' (não perecível)",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -692,7 +732,8 @@ export const registerStockTools = (server: unknown) => {
         prazo_dias: z
           .number()
           .int()
-          .positive()
+          .min(1)
+          .max(3650)
           .optional()
           .describe(
             "Prazo de validade em dias a partir da data de compra ou de hoje (ex: 14 para 2 semanas, 365 para 1 ano)",
@@ -714,9 +755,9 @@ export const registerStockTools = (server: unknown) => {
       const groupId = (args as { group_id?: string }).group_id;
 
       if (groupId && Array.isArray(groups) && groups.length > 0) {
-        const resolved = resolveGroupId(groups, groupId);
-        if (resolved.error) {
-          throw new Error(resolved.error);
+        const groupResolution = resolveGroupOrError(groups, groupId);
+        if ("errorResult" in groupResolution) {
+          return groupResolution.errorResult;
         }
       }
 
@@ -730,11 +771,17 @@ export const registerStockTools = (server: unknown) => {
       );
 
       if (itemIds.length === 0) {
-        throw new Error("Informe ao menos um item ('item_id' ou 'item_ids') para atualizar a validade.");
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Informe ao menos um item ('item_id' ou 'item_ids') para atualizar a validade.",
+        );
       }
 
       if (!itemIds.every((id) => UUID_REGEX.test(id))) {
-        throw new Error("Todos os IDs de itens informados devem ser UUIDs válidos.");
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Todos os IDs de itens informados devem ser UUIDs válidos.",
+        );
       }
 
       const naoAplica = Boolean((args as { nao_aplica?: boolean }).nao_aplica);
@@ -749,16 +796,23 @@ export const registerStockTools = (server: unknown) => {
 
       if (!naoAplica) {
         if (!dataValidade && prazoDias === undefined) {
-          throw new Error(
+          return mcpErrorResult(
+            "INVALID_INPUT",
             "Informe 'data_validade' (YYYY-MM-DD), 'prazo_dias' (número de dias) ou defina 'nao_aplica' como true para itens não perecíveis.",
           );
         }
         if (dataValidade) {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(dataValidade)) {
-            throw new Error("Formato inválido para 'data_validade'. Use YYYY-MM-DD.");
+            return mcpErrorResult(
+              "INVALID_INPUT",
+              "Formato inválido para 'data_validade'. Use YYYY-MM-DD.",
+            );
           }
           if (!isValidIsoDate(dataValidade)) {
-            throw new Error("Data de validade inválida. Informe uma data real no formato YYYY-MM-DD.");
+            return mcpErrorResult(
+              "INVALID_INPUT",
+              "Data de validade inválida. Informe uma data real no formato YYYY-MM-DD.",
+            );
           }
         }
       }
@@ -781,7 +835,8 @@ export const registerStockTools = (server: unknown) => {
           .in("id", itemIds);
 
         if (itemsFetchError) {
-          throw new Error(
+          return mcpErrorResult(
+            "DATABASE_ERROR",
             `Falha ao consultar itens para cálculo de validade: ${itemsFetchError.message || itemsFetchError.code || "erro no banco de dados"}`,
           );
         }
@@ -870,7 +925,7 @@ export const registerStockTools = (server: unknown) => {
         if (error) {
           console.error("[MCP] rpc_bulk_update_stock_validity:", error.code, error.message);
           const detail = error.message ? `: ${error.message}` : "";
-          throw new Error(`Falha ao atualizar validade do estoque${detail}`);
+          return mcpErrorResult("DATABASE_ERROR", `Falha ao atualizar validade do estoque${detail}`);
         }
       }
 
@@ -908,6 +963,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Add Stock Item",
       description:
         "Cria um item no estoque (ex: carga de estoque inicial pré-existente) e registra movimentação auditada",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -915,10 +975,11 @@ export const registerStockTools = (server: unknown) => {
           .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
         nome: z.string().min(1).describe("Nome do item de estoque"),
         categoria: z.string().default("Outros").describe("Categoria do item"),
-        quantidade: z.number().min(0).default(1).describe("Quantidade inicial em estoque"),
+        quantidade: z.number().min(0).max(100000).default(1).describe("Quantidade inicial em estoque"),
         quantidade_minima: z
           .number()
           .min(0)
+          .max(100000)
           .default(0)
           .describe("Quantidade mínima para alerta de reposição"),
         unidade: z
@@ -950,27 +1011,33 @@ export const registerStockTools = (server: unknown) => {
       const context = extractWriteContext(extra);
       const { supabase, userId } = context;
 
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        throw new Error(resolved.error ?? "Acesso negado ao grupo especificado.");
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const nome = String((args as { nome?: string }).nome ?? "").trim();
       if (!nome) {
-        throw new Error("Informe o nome do item de estoque.");
+        return mcpErrorResult("INVALID_INPUT", "Informe o nome do item de estoque.");
       }
 
       const quantidade = Number((args as { quantidade?: number }).quantidade ?? 1);
       if (Number.isNaN(quantidade) || quantidade < 0) {
-        throw new Error("A quantidade deve ser maior ou igual a zero.");
+        return mcpErrorResult("INVALID_INPUT", "A quantidade deve ser maior ou igual a zero.");
       }
 
       const quantidadeMinima = Number(
         (args as { quantidade_minima?: number }).quantidade_minima ?? 0,
       );
       if (Number.isNaN(quantidadeMinima) || quantidadeMinima < 0) {
-        throw new Error("A quantidade mínima deve ser maior ou igual a zero.");
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "A quantidade mínima deve ser maior ou igual a zero.",
+        );
       }
 
       const naoAplica = Boolean((args as { nao_aplica?: boolean }).nao_aplica);
@@ -978,7 +1045,10 @@ export const registerStockTools = (server: unknown) => {
 
       if (!naoAplica && rawValidade) {
         if (!isValidIsoDate(rawValidade)) {
-          throw new Error("Data de validade inválida. Informe uma data real no formato YYYY-MM-DD.");
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            "Data de validade inválida. Informe uma data real no formato YYYY-MM-DD.",
+          );
         }
       }
 
@@ -1020,7 +1090,8 @@ export const registerStockTools = (server: unknown) => {
         .maybeSingle();
 
       if (insertError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao adicionar item no estoque: ${insertError.message || insertError.code || "erro no banco de dados"}`,
         );
       }
@@ -1042,7 +1113,8 @@ export const registerStockTools = (server: unknown) => {
 
         if (movementError) {
           console.error("[MCP] Falha ao registrar movimentação de estoque inicial:", movementError);
-          throw new Error(
+          return mcpErrorResult(
+            "DATABASE_ERROR",
             `Falha ao registrar movimentação no histórico de estoque: ${movementError.message || movementError.code || "erro no banco de dados"}`,
           );
         }
@@ -1066,13 +1138,18 @@ export const registerStockTools = (server: unknown) => {
       title: "Set Stock Quantity",
       description:
         "Realiza a correção auditada de quantidade de um item do estoque (inventário ou erro na nota fiscal) e registra auditoria em stock_movements com tipo = 'ajuste'",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
           .optional()
           .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
         item_id: z.string().uuid().describe("ID do item de estoque"),
-        quantidade: z.number().min(0).describe("Nova quantidade correta em estoque (>= 0)"),
+        quantidade: z.number().min(0).max(100000).describe("Nova quantidade correta em estoque (>= 0)"),
         motivo: z
           .string()
           .optional()
@@ -1089,19 +1166,22 @@ export const registerStockTools = (server: unknown) => {
 
       const itemId = String((args as { item_id?: string }).item_id ?? "");
       if (!UUID_REGEX.test(itemId)) {
-        throw new Error("ID do item inválido. Informe um UUID válido.");
+        return mcpErrorResult("INVALID_INPUT", "ID do item inválido. Informe um UUID válido.");
       }
 
       const novaQuantidade = Number((args as { quantidade?: number }).quantidade);
       if (Number.isNaN(novaQuantidade) || !Number.isFinite(novaQuantidade) || novaQuantidade < 0) {
-        throw new Error("A quantidade deve ser um número maior ou igual a zero.");
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "A quantidade deve ser um número maior ou igual a zero.",
+        );
       }
 
       const rawGroupId = (args as { group_id?: string }).group_id;
       if (rawGroupId) {
-        const resolved = resolveGroupId(context.groups, rawGroupId);
-        if (resolved.error) {
-          throw new Error(resolved.error);
+        const groupResolution = resolveGroupOrError(context.groups, rawGroupId);
+        if ("errorResult" in groupResolution) {
+          return groupResolution.errorResult;
         }
       }
 
@@ -1112,19 +1192,21 @@ export const registerStockTools = (server: unknown) => {
         .maybeSingle();
 
       if (fetchError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao consultar item de estoque: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
         );
       }
       if (!existingItem) {
-        throw new Error("Item de estoque não encontrado.");
+        return mcpErrorResult("NOT_FOUND", "Item de estoque não encontrado.");
       }
 
-      verifyItemGroupAccess(
+      const accessErr = verifyItemGroupAccessOrError(
         (existingItem as { group_id?: string }).group_id,
         context.groups,
         rawGroupId,
       );
+      if (accessErr) return accessErr;
 
       const previousQuantity = Number((existingItem as { quantidade?: number }).quantidade ?? 0);
       const unidade = String((existingItem as { unidade?: string }).unidade ?? "Un");
@@ -1139,7 +1221,8 @@ export const registerStockTools = (server: unknown) => {
         .eq("id", itemId);
 
       if (updateError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao ajustar quantidade do estoque: ${updateError.message || updateError.code || "erro no banco de dados"}`,
         );
       }
@@ -1162,7 +1245,8 @@ export const registerStockTools = (server: unknown) => {
       });
 
       if (movementError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao registrar auditoria de ajuste: ${movementError.message || movementError.code || "erro no banco de dados"}`,
         );
       }
@@ -1184,6 +1268,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Update Stock Item",
       description:
         "Edita metadados de um item de estoque (nome, categoria, unidade, quantidade mínima, auto_adicionar_lista)",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -1193,7 +1282,7 @@ export const registerStockTools = (server: unknown) => {
         nome: z.string().min(1).optional().describe("Novo nome do item"),
         categoria: z.string().min(1).optional().describe("Nova categoria do item"),
         unidade: z.string().min(1).optional().describe("Nova unidade de medida"),
-        quantidade_minima: z.number().min(0).optional().describe("Nova quantidade mínima"),
+        quantidade_minima: z.number().min(0).max(100000).optional().describe("Nova quantidade mínima"),
         auto_adicionar_lista: z
           .boolean()
           .optional()
@@ -1206,14 +1295,14 @@ export const registerStockTools = (server: unknown) => {
 
       const itemId = String((args as { item_id?: string }).item_id ?? "");
       if (!UUID_REGEX.test(itemId)) {
-        throw new Error("ID do item inválido. Informe um UUID válido.");
+        return mcpErrorResult("INVALID_INPUT", "ID do item inválido. Informe um UUID válido.");
       }
 
       const rawGroupId = (args as { group_id?: string }).group_id;
       if (rawGroupId) {
-        const resolved = resolveGroupId(context.groups, rawGroupId);
-        if (resolved.error) {
-          throw new Error(resolved.error);
+        const groupResolution = resolveGroupOrError(context.groups, rawGroupId);
+        if ("errorResult" in groupResolution) {
+          return groupResolution.errorResult;
         }
       }
 
@@ -1222,7 +1311,7 @@ export const registerStockTools = (server: unknown) => {
       if ((args as { nome?: string }).nome !== undefined) {
         const nome = String((args as { nome?: string }).nome).trim();
         if (!nome) {
-          throw new Error("O nome do item não pode ser vazio.");
+          return mcpErrorResult("INVALID_INPUT", "O nome do item não pode ser vazio.");
         }
         updatePayload.nome = nome;
       }
@@ -1230,7 +1319,7 @@ export const registerStockTools = (server: unknown) => {
       if ((args as { categoria?: string }).categoria !== undefined) {
         const categoria = String((args as { categoria?: string }).categoria).trim();
         if (!categoria) {
-          throw new Error("A categoria não pode ser vazia.");
+          return mcpErrorResult("INVALID_INPUT", "A categoria não pode ser vazia.");
         }
         updatePayload.categoria = categoria;
       }
@@ -1242,7 +1331,10 @@ export const registerStockTools = (server: unknown) => {
       if ((args as { quantidade_minima?: number }).quantidade_minima !== undefined) {
         const qMin = Number((args as { quantidade_minima?: number }).quantidade_minima);
         if (Number.isNaN(qMin) || qMin < 0) {
-          throw new Error("A quantidade mínima deve ser maior ou igual a zero.");
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            "A quantidade mínima deve ser maior ou igual a zero.",
+          );
         }
         updatePayload.quantidade_minima = qMin;
       }
@@ -1254,7 +1346,8 @@ export const registerStockTools = (server: unknown) => {
       }
 
       if (Object.keys(updatePayload).length === 0) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           "Informe ao menos um campo para atualizar (nome, categoria, unidade, quantidade_minima ou auto_adicionar_lista).",
         );
       }
@@ -1266,19 +1359,21 @@ export const registerStockTools = (server: unknown) => {
         .maybeSingle();
 
       if (fetchError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao consultar item de estoque: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
         );
       }
       if (!existingItem) {
-        throw new Error("Item de estoque não encontrado.");
+        return mcpErrorResult("NOT_FOUND", "Item de estoque não encontrado.");
       }
 
-      verifyItemGroupAccess(
+      const accessErr = verifyItemGroupAccessOrError(
         (existingItem as { group_id?: string }).group_id,
         context.groups,
         rawGroupId,
       );
+      if (accessErr) return accessErr;
 
       const { error: updateError } = await supabase
         .from("stock_items")
@@ -1286,7 +1381,8 @@ export const registerStockTools = (server: unknown) => {
         .eq("id", itemId);
 
       if (updateError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao atualizar item de estoque: ${updateError.message || updateError.code || "erro no banco de dados"}`,
         );
       }
@@ -1310,12 +1406,21 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Delete Stock Item",
       description: "Exclui um item do estoque com validação de grupo",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
           .optional()
           .describe("ID ou nome do grupo. Opcional caso o usuário só tenha 1 grupo"),
         item_id: z.string().uuid().describe("ID do item de estoque a excluir"),
+        dry_run: z
+          .boolean()
+          .default(false)
+          .describe("Se true, simula a exclusão e retorna o preview do item sem removê-lo do banco"),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -1324,54 +1429,71 @@ export const registerStockTools = (server: unknown) => {
 
       const itemId = String((args as { item_id?: string }).item_id ?? "");
       if (!UUID_REGEX.test(itemId)) {
-        throw new Error("ID do item inválido. Informe um UUID válido.");
+        return mcpErrorResult("INVALID_INPUT", "ID do item inválido. Informe um UUID válido.");
       }
 
       const rawGroupId = (args as { group_id?: string }).group_id;
       if (rawGroupId) {
-        const resolved = resolveGroupId(context.groups, rawGroupId);
-        if (resolved.error) {
-          throw new Error(resolved.error);
+        const groupResolution = resolveGroupOrError(context.groups, rawGroupId);
+        if ("errorResult" in groupResolution) {
+          return groupResolution.errorResult;
         }
       }
 
       const { data: existingItem, error: fetchError } = await supabase
         .from("stock_items")
-        .select("id, group_id, nome")
+        .select("id, group_id, nome, categoria, quantidade, unidade")
         .eq("id", itemId)
         .maybeSingle();
 
       if (fetchError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao consultar item de estoque: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
         );
       }
       if (!existingItem) {
-        throw new Error("Item de estoque não encontrado.");
+        return mcpErrorResult("NOT_FOUND", "Item de estoque não encontrado.");
       }
 
-      verifyItemGroupAccess(
+      const accessErr = verifyItemGroupAccessOrError(
         (existingItem as { group_id?: string }).group_id,
         context.groups,
         rawGroupId,
       );
+      if (accessErr) return accessErr;
+
+      if ((args as { dry_run?: boolean }).dry_run) {
+        const typedItem = existingItem as {
+          id: string;
+          nome?: string;
+          categoria?: string;
+          quantidade?: number;
+          unidade?: string;
+        };
+        return mcpJsonResult({
+          dry_run: true,
+          action: "delete_stock_item",
+          would_delete: {
+            id: typedItem.id,
+            nome: typedItem.nome ?? itemId,
+            categoria: typedItem.categoria ?? null,
+            quantidade: typedItem.quantidade ?? null,
+            unidade: typedItem.unidade ?? null,
+          },
+        });
+      }
 
       const { error: deleteError } = await supabase.from("stock_items").delete().eq("id", itemId);
       if (deleteError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao excluir item de estoque: ${deleteError.message || deleteError.code || "erro no banco de dados"}`,
         );
       }
 
       const itemNome = String((existingItem as { nome?: string }).nome ?? itemId);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Item '${itemNome}' excluído do estoque com sucesso.`,
-          },
-        ],
-      };
+      return mcpTextResult(`Item '${itemNome}' excluído do estoque com sucesso.`);
     },
   );
 
@@ -1381,6 +1503,7 @@ export const registerStockTools = (server: unknown) => {
       title: "Find Duplicate Stock Items",
       description:
         "Detecta itens duplicados ou similares no estoque do grupo por normalização textual e similaridade de tokens",
+      annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z
           .string()
@@ -1398,13 +1521,14 @@ export const registerStockTools = (server: unknown) => {
       const context = extractContext(extra);
       const { supabase } = context;
 
-      const resolved = resolveGroupId(context.groups, (args as { group_id?: string }).group_id);
-      if (resolved.error || !resolved.groupId) {
-        return {
-          content: [{ type: "text", text: resolved.error ?? "Acesso negado ao grupo especificado." }],
-        };
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
       }
-      const groupId = resolved.groupId;
+      const { groupId } = groupResolution;
 
       const threshold = Number(
         (args as { limiar_similaridade?: number }).limiar_similaridade ?? 0.75,
@@ -1419,7 +1543,8 @@ export const registerStockTools = (server: unknown) => {
 
       if (error) {
         console.error(error);
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao buscar itens para detecção de duplicados: ${error.message || error.code || "erro no banco de dados"}`,
         );
       }
@@ -1519,6 +1644,11 @@ export const registerStockTools = (server: unknown) => {
       title: "Merge Stock Items",
       description:
         "Mescla itens duplicados de estoque em um item alvo (principal), consolidando quantidade, lotes e histórico de movimentações",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
       inputSchema: z.object({
         group_id: z
           .string()
@@ -1542,6 +1672,10 @@ export const registerStockTools = (server: unknown) => {
           .boolean()
           .default(true)
           .describe("Se true (padrão), soma as quantidades dos itens duplicados ao item alvo"),
+        dry_run: z
+          .boolean()
+          .default(false)
+          .describe("Se true, simula a mesclagem e retorna o preview das alterações sem persistir no banco"),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -1550,7 +1684,10 @@ export const registerStockTools = (server: unknown) => {
 
       const targetItemId = String((args as { target_item_id?: string }).target_item_id ?? "");
       if (!UUID_REGEX.test(targetItemId)) {
-        throw new Error("ID do item alvo ('target_item_id') inválido. Informe um UUID válido.");
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "ID do item alvo ('target_item_id') inválido. Informe um UUID válido.",
+        );
       }
 
       const rawSourceIds = (args as { source_item_ids?: string[] }).source_item_ids;
@@ -1563,20 +1700,24 @@ export const registerStockTools = (server: unknown) => {
       ).filter((id) => id !== targetItemId);
 
       if (combinedSourceIds.length === 0) {
-        throw new Error(
+        return mcpErrorResult(
+          "INVALID_INPUT",
           "Informe ao menos um item duplicado distinto do item principal ('source_item_id' ou 'source_item_ids').",
         );
       }
 
       if (!combinedSourceIds.every((id) => UUID_REGEX.test(id))) {
-        throw new Error("Todos os IDs de itens duplicados devem ser UUIDs válidos.");
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Todos os IDs de itens duplicados devem ser UUIDs válidos.",
+        );
       }
 
       const rawGroupId = (args as { group_id?: string }).group_id;
       if (rawGroupId) {
-        const resolved = resolveGroupId(context.groups, rawGroupId);
-        if (resolved.error) {
-          throw new Error(resolved.error);
+        const groupResolution = resolveGroupOrError(context.groups, rawGroupId);
+        if ("errorResult" in groupResolution) {
+          return groupResolution.errorResult;
         }
       }
 
@@ -1589,7 +1730,8 @@ export const registerStockTools = (server: unknown) => {
         .in("id", allIds);
 
       if (fetchError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao consultar itens para mesclagem: ${fetchError.message || fetchError.code || "erro no banco de dados"}`,
         );
       }
@@ -1611,20 +1753,27 @@ export const registerStockTools = (server: unknown) => {
       const rows = (Array.isArray(foundItems) ? foundItems : []) as MergeStockRow[];
       const targetItem = rows.find((r) => r.id === targetItemId);
       if (!targetItem) {
-        throw new Error("Item principal (alvo) não encontrado.");
+        return mcpErrorResult("NOT_FOUND", "Item principal (alvo) não encontrado.");
       }
 
       const sourceItems = rows.filter((r) => combinedSourceIds.includes(r.id));
       if (sourceItems.length !== combinedSourceIds.length) {
-        throw new Error("Um ou mais itens duplicados de origem não foram encontrados.");
+        return mcpErrorResult(
+          "NOT_FOUND",
+          "Um ou mais itens duplicados de origem não foram encontrados.",
+        );
       }
 
-      verifyItemGroupAccess(targetItem.group_id, context.groups, rawGroupId);
+      const accessErr = verifyItemGroupAccessOrError(targetItem.group_id, context.groups, rawGroupId);
+      if (accessErr) return accessErr;
       if (
         targetItem.group_id &&
         sourceItems.some((s) => s.group_id && s.group_id !== targetItem.group_id)
       ) {
-        throw new Error("Todos os itens da mesclagem devem pertencer ao mesmo grupo.");
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Todos os itens da mesclagem devem pertencer ao mesmo grupo.",
+        );
       }
 
       const somarQuantidades = (args as { somar_quantidades?: boolean }).somar_quantidades !== false;
@@ -1643,6 +1792,28 @@ export const registerStockTools = (server: unknown) => {
         .sort();
       const earliestValidity = candidateDates[0] ?? null;
 
+      if ((args as { dry_run?: boolean }).dry_run) {
+        return mcpJsonResult({
+          dry_run: true,
+          action: "merge_stock_items",
+          target_item: {
+            id: targetItem.id,
+            nome: targetItem.nome,
+            current_quantity: Number(targetItem.quantidade) || 0,
+            final_quantity: finalQuantity,
+            final_min_quantity: finalMinQuantity,
+            earliest_validity: earliestValidity,
+            unidade: targetItem.unidade ?? "Un",
+          },
+          would_remove_sources: sourceItems.map((s) => ({
+            id: s.id,
+            nome: s.nome,
+            quantidade: Number(s.quantidade) || 0,
+          })),
+          somar_quantidades: somarQuantidades,
+        });
+      }
+
       // 1. Reatribuir lotes (stock_lots) dos itens duplicados para o item principal
       const { error: lotsError } = await supabase
         .from("stock_lots")
@@ -1650,7 +1821,8 @@ export const registerStockTools = (server: unknown) => {
         .in("stock_item_id", combinedSourceIds);
 
       if (lotsError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao transferir lotes na mesclagem: ${lotsError.message || lotsError.code || "erro no banco de dados"}`,
         );
       }
@@ -1662,7 +1834,8 @@ export const registerStockTools = (server: unknown) => {
         .in("stock_item_id", combinedSourceIds);
 
       if (movementsTransferError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao transferir histórico de movimentações na mesclagem: ${movementsTransferError.message || movementsTransferError.code || "erro no banco de dados"}`,
         );
       }
@@ -1674,7 +1847,8 @@ export const registerStockTools = (server: unknown) => {
         .in("id", combinedSourceIds);
 
       if (deleteError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao remover itens duplicados após mesclagem: ${deleteError.message || deleteError.code || "erro no banco de dados"}`,
         );
       }
@@ -1700,7 +1874,8 @@ export const registerStockTools = (server: unknown) => {
         .eq("id", targetItemId);
 
       if (updateTargetError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao atualizar item principal na mesclagem: ${updateTargetError.message || updateTargetError.code || "erro no banco de dados"}`,
         );
       }
@@ -1719,7 +1894,8 @@ export const registerStockTools = (server: unknown) => {
       });
 
       if (auditError) {
-        throw new Error(
+        return mcpErrorResult(
+          "DATABASE_ERROR",
           `Falha ao registrar auditoria da mesclagem: ${auditError.message || auditError.code || "erro no banco de dados"}`,
         );
       }
