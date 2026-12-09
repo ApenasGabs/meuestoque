@@ -122,7 +122,7 @@ jobs:
             echo "VERCEL_PROJECT_ID=$PRIMARY_PROJECT" >> "$GITHUB_ENV"
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Credenciais da Vercel ausentes; pulando job deploy (gerenciado por sync-backup-deploy.yml)."
+            echo "::warning::Credenciais da Vercel ausentes; pulando job deploy na Vercel (deploy do homelab gerenciado via dell-cd)."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -133,7 +133,7 @@ jobs:
           if npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"; then
             echo "connected=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Projeto Vercel nao encontrado ou credenciais legadas invalidas; deploy gerenciado por sync-backup-deploy.yml."
+            echo "::warning::Projeto Vercel nao encontrado ou credenciais legadas invalidas; pulando deploy na Vercel (deploy do homelab gerenciado via dell-cd)."
             echo "connected=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -170,8 +170,8 @@ jobs:
             echo "### 🔺 Deploy na Vercel: SUCESSO" >> $GITHUB_STEP_SUMMARY
             echo "Sua aplicação (v${{ needs.release.outputs.version }}) já está no ar!" >> $GITHUB_STEP_SUMMARY
           else
-            echo "### ⏭️ Deploy na Vercel: DELEGADO AO WORKFLOW BACKUP" >> $GITHUB_STEP_SUMMARY
-            echo "O deploy foi processado pelo workflow Sync Fork & Deploy to Backup Vercel." >> $GITHUB_STEP_SUMMARY
+            echo "### ⏭️ Deploy na Vercel: IGNORADO" >> $GITHUB_STEP_SUMMARY
+            echo "Credenciais/projeto Vercel indisponíveis; o deploy em produção segue gerenciado pelo dell-cd no homelab." >> $GITHUB_STEP_SUMMARY
           fi
 
   # ==========================================
@@ -327,6 +327,13 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: 🎭 Executar Playwright
+        env:
+          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          E2E_REMOTE_EMAIL: ${{ secrets.E2E_REMOTE_EMAIL }}
+          E2E_REMOTE_PASSWORD: ${{ secrets.E2E_REMOTE_PASSWORD }}
+          E2E_SUPABASE_URL: ${{ secrets.E2E_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           echo "Iniciando testes E2E de CI com Playwright..."
           npm run e2e:ci
