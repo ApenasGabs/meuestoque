@@ -163,7 +163,8 @@ export const Drawer = ({
         aria-label={title ? undefined : "Painel lateral"}
         tabIndex={-1}
         className={`
-          fixed top-0 bottom-0 h-dvh ${width} max-w-[100%] sm:max-w-[90vw] bg-base-100 shadow-2xl
+          fixed top-0 bottom-0 h-dvh ${width} max-w-[100%] sm:max-w-[90vw] bg-base-100 shadow-lg
+          ${isRight ? "border-l border-base-300" : "border-r border-base-300"}
           transition-transform duration-300 ease-in-out flex flex-col outline-none
           ${isRight ? "right-0" : "left-0"}
           ${open ? "translate-x-0" : isRight ? "translate-x-full" : "-translate-x-full"}
