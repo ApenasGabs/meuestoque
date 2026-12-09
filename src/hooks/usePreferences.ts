@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { applyTheme, getStoredTheme as readStoredTheme } from "../lib/theme";
 
 export const FONT_SIZE_OPTIONS = ["xs", "sm", "md", "lg", "xl", "2xl"] as const;
 export type FontSize = (typeof FONT_SIZE_OPTIONS)[number];
@@ -33,13 +34,7 @@ export const getStoredFontSize = (): FontSize => {
   return savedFontSize && isFontSize(savedFontSize) ? savedFontSize : "md";
 };
 
-export const getStoredTheme = (): string => {
-  if (typeof window === "undefined") {
-    return "light";
-  }
-
-  return localStorage.getItem("theme") || "light";
-};
+export const getStoredTheme = (): string => readStoredTheme();
 
 const applyFontSizeClass = (fontSize: FontSize): void => {
   Object.values(FONT_SIZE_CLASSES).forEach((className) => {
@@ -57,8 +52,7 @@ export const applyStoredPreferences = (): void => {
   const storedTheme = getStoredTheme();
   const storedFontSize = getStoredFontSize();
 
-  document.documentElement.setAttribute("data-theme", storedTheme);
-  document.body.setAttribute("data-theme", storedTheme);
+  applyTheme(storedTheme);
   applyFontSizeClass(storedFontSize);
 };
 

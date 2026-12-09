@@ -77,6 +77,7 @@ export const applyTheme = (theme: string): void => {
   }
 
   updateThemeColorMeta();
+  window.dispatchEvent(new CustomEvent("meuestoque:theme-change", { detail: theme }));
 };
 
 export const initializeTheme = (): void => {

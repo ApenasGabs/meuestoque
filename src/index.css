@@ -42,7 +42,7 @@
 /* Tema customizado gerado no daisyUI Theme Generator */
 @plugin "daisyui/theme" {
   name: "purplewind";
-  default: true;
+  default: false;
   prefersdark: false;
   color-scheme: "light";
   --color-base-100: oklch(96% 0.016 293.756);
@@ -75,8 +75,8 @@
   --noise: 1;
 }
 
-/* Ajuste WCAG 2.1 AA (>= 4.5:1) para secondary e error no tema padrao light */
-:root,
+/* Ajuste WCAG 2.1 AA (>= 4.5:1) para secondary e error apenas no tema padrao light */
+:root:not([data-theme]),
 :root:has(input.theme-controller[value="light"]:checked),
 [data-theme="light"] {
   --color-secondary: oklch(48% 0.22 354.308);
@@ -94,7 +94,7 @@
   :root {
     color: var(--color-base-content);
     background: var(--color-base-200);
-    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     line-height: 1.4;
   }
 
