@@ -187,6 +187,10 @@ export const ShoppingListView = ({
     return shoppingList.reduce((sum, item) => sum + (item.price || 0), 0);
   }, [shoppingList]);
 
+  const checkedTotalValue = useMemo(() => {
+    return shoppingList.reduce((sum, item) => sum + (item.checked ? item.price || 0 : 0), 0);
+  }, [shoppingList]);
+
   const filteredList = useMemo(() => {
     if (selectedCategory === "Todos") return shoppingList;
     return shoppingList.filter((item) => {
@@ -292,7 +296,7 @@ export const ShoppingListView = ({
   };
 
   return (
-    <div className="flex flex-col h-full max-w-4xl mx-auto w-full">
+    <div className="flex flex-col h-full max-w-6xl mx-auto w-full">
       <div className="px-4 py-3 border-b border-base-300 bg-base-100 sticky top-0 z-10 space-y-2.5 max-w-6xl mx-auto w-full">
         {listBulk && (
           <div className="flex items-center justify-between gap-3 h-10">
@@ -321,7 +325,8 @@ export const ShoppingListView = ({
                   Lista de Compras
                 </h1>
                 <p className="text-xs text-base-content/70 tabular-nums">
-                  {uncheckedCount} pendentes · {checkedCount} comprados
+                  {uncheckedCount} {uncheckedCount === 1 ? "pendente" : "pendentes"} ·{" "}
+                  {checkedCount} {checkedCount === 1 ? "comprado" : "comprados"}
                   {totalValue > 0 && ` · ${formatBrl(totalValue)}`}
                 </p>
               </div>
@@ -451,31 +456,41 @@ export const ShoppingListView = ({
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div>
                 <Label htmlFor="smart-shopping-input">Adicionar item rápido</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="smart-shopping-input"
-                    value={smartInput}
-                    onChange={(event) => onSmartInputChange(event.target.value)}
-                    onKeyDown={handleSmartKeyDown}
-                    placeholder="Nome, quantidade, valor"
-                    data-testid="smart-shopping-input"
-                    className="flex-1 min-h-11 h-11"
-                  />
-                  {canUseScanner && onScannerOpen && (
-                    <Button
-                      variant="ghost"
-                      className="px-3 text-lg min-h-11 min-w-11 border border-base-300 text-base-content"
-                      onClick={onScannerOpen}
-                      title="Escanear código de barras"
-                      aria-label="Escanear código"
-                      data-testid="camera-scan-button"
-                    >
-                      <CameraOutlined aria-hidden="true" />
-                    </Button>
-                  )}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="flex gap-2 flex-1 min-w-0">
+                    <Input
+                      id="smart-shopping-input"
+                      value={smartInput}
+                      onChange={(event) => onSmartInputChange(event.target.value)}
+                      onKeyDown={handleSmartKeyDown}
+                      placeholder="Ex: Café, 2, 18,90"
+                      data-testid="smart-shopping-input"
+                      className="flex-1 min-h-11 h-11"
+                    />
+                    {canUseScanner && onScannerOpen && (
+                      <Button
+                        variant="ghost"
+                        className="px-3 text-lg min-h-11 min-w-11 border border-base-300 text-base-content shrink-0"
+                        onClick={onScannerOpen}
+                        title="Escanear código de barras"
+                        aria-label="Escanear código"
+                        data-testid="camera-scan-button"
+                      >
+                        <CameraOutlined aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                  <Button
+                    variant="primary"
+                    className="w-full sm:w-auto sm:px-6 min-h-11 shrink-0"
+                    onClick={handleSmartSubmit}
+                    data-testid="add-item-button"
+                  >
+                    Adicionar
+                  </Button>
                 </div>
               </div>
 
@@ -540,17 +555,6 @@ export const ShoppingListView = ({
                   )}
                 </div>
               )}
-
-              <div className="flex items-end">
-                <Button
-                  variant="primary"
-                  className="w-full min-h-11"
-                  onClick={handleSmartSubmit}
-                  data-testid="add-item-button"
-                >
-                  Adicionar
-                </Button>
-              </div>
             </div>
 
             <div className="flex overflow-x-auto gap-2 pb-1 -mx-2 px-2">
@@ -619,10 +623,20 @@ export const ShoppingListView = ({
           className="fixed bottom-[calc(4rem_+_env(safe-area-inset-bottom))] lg:bottom-0 left-0 right-0 z-20 bg-base-100 border-t border-base-300 px-4 py-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.08)]"
           data-testid="finalize-shopping-container"
         >
-          <div className="max-w-6xl mx-auto w-full">
+          <div className="max-w-6xl mx-auto w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
+            <div className="hidden sm:flex flex-col min-w-0">
+              <span className="text-sm font-semibold text-base-content tabular-nums">
+                {checkedCount} {checkedCount === 1 ? "item no carrinho" : "itens no carrinho"}
+              </span>
+              {checkedTotalValue > 0 && (
+                <span className="text-xs text-base-content/70 tabular-nums">
+                  Subtotal no carrinho: {formatBrl(checkedTotalValue)}
+                </span>
+              )}
+            </div>
             <Button
               variant="primary"
-              className="w-full min-h-11"
+              className="w-full sm:w-auto sm:min-w-64 min-h-11"
               size="sm"
               onClick={onFinalizeShopping}
               disabled={finalizeDisabled}

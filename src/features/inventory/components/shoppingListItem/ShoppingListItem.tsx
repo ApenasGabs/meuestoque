@@ -501,7 +501,7 @@ export const ShoppingListItem = memo(({
               data-testid="shopping-item-quantity"
             />
             <select
-              className="select select-bordered select-sm h-11 min-h-11 sm:h-7 sm:min-h-7 px-1 text-xs uppercase font-bold"
+              className="select select-bordered select-sm h-11 min-h-11 sm:h-7 sm:min-h-7 min-w-[5.25rem] pl-2 pr-7 text-xs uppercase font-bold"
               value={baseUnit}
               onChange={(event) => {
                 event.stopPropagation();
@@ -509,6 +509,7 @@ export const ShoppingListItem = memo(({
               }}
               onClick={(event) => event.stopPropagation()}
               aria-label="Alterar unidade"
+              data-testid="shopping-item-unit"
             >
               {UNITS.map((u) => (
                 <option key={u} value={u}>{u}</option>
@@ -544,11 +545,12 @@ export const ShoppingListItem = memo(({
                 aria-label="Rendimento por embalagem"
               />
               <select
-                className="select select-bordered select-sm h-11 min-h-11 sm:h-7 sm:min-h-7 px-1 text-xs uppercase font-bold"
+                className="select select-bordered select-sm h-11 min-h-11 sm:h-7 sm:min-h-7 min-w-[5.25rem] pl-2 pr-7 text-xs uppercase font-bold"
                 value={packUnitDraft}
                 onChange={(e) => { e.stopPropagation(); handlePackUnitChange(e.target.value as Unit); }}
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Unidade do rendimento"
+                data-testid="shopping-item-pack-unit"
               >
                 {UNITS.map((u) => (
                   <option key={u} value={u}>{u}</option>
@@ -586,7 +588,7 @@ export const ShoppingListItem = memo(({
               data-testid="shopping-item-price"
             />
             {priceMode === "unit" && calculatedTotal != null && (
-              <span className="text-[10px] font-bold text-primary tabular-nums whitespace-nowrap">
+              <span className="text-xs font-semibold text-base-content/85 tabular-nums whitespace-nowrap">
                 = R$ {calculatedTotal.toFixed(2).replace(".", ",")}
               </span>
             )}

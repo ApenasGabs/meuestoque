@@ -187,23 +187,32 @@ export function HistoryPage() {
       {error && <Alert type="error">{error}</Alert>}
 
       <Card className="card">
-        <CardBody>
+        <CardBody className="py-5">
           {loading ? (
             <p className="empty-state">Carregando histórico...</p>
           ) : history.length === 0 ? (
-            <p className="empty-state">Nenhuma lista finalizada ainda.</p>
+            <p className="empty-state">Nenhuma compra registrada ainda.</p>
           ) : (
             <div className="stack-list">
-              {history.map((list) => (
-                <article key={list.id} className="history-item min-w-0 w-full overflow-hidden">
+              {history.map((list) => {
+                const boughtItems = list.items?.filter((i) => i.comprado) ?? [];
+                const purchaseDateLabel = list.closed_purchase_date
+                  ? formatIsoDatePtBr(list.closed_purchase_date)
+                  : null;
+                return (
+                <article
+                  key={list.id}
+                  className="history-item min-w-0 w-full overflow-hidden rounded-lg border border-base-300/80 bg-base-100 p-4"
+                >
                   <div className="history-head">
                     <div className="min-w-0 flex-1">
-                      <strong>Lista finalizada</strong>
-                      <p className="text-sm text-base-content/85 tabular-nums">
-                        {formatDateTimePtBr(list.finalizada_em)}
-                      </p>
+                      <strong className="text-base text-base-content">
+                        {purchaseDateLabel
+                          ? `Compra de ${purchaseDateLabel}`
+                          : "Compra finalizada"}
+                      </strong>
                       <p className="text-xs text-base-content/70 mt-0.5 tabular-nums">
-                        Data da compra: {formatIsoDatePtBr(list.closed_purchase_date)}
+                        Registrada em {formatDateTimePtBr(list.finalizada_em)}
                       </p>
                     </div>
                     <Badge variant={list.total !== null ? "success" : "warning"}>
@@ -213,14 +222,13 @@ export function HistoryPage() {
 
                   <div className="mt-4 border-t border-base-300 pt-3">
                     <p className="font-semibold text-sm text-base-content/80 mb-2">
-                      {list.items?.filter((i) => i.comprado).length ?? 0} itens comprados
+                      {boughtItems.length}{" "}
+                      {boughtItems.length === 1 ? "item comprado" : "itens comprados"}
                     </p>
 
-                    {list.items && list.items.filter((i) => i.comprado).length > 0 && (
+                    {boughtItems.length > 0 && (
                       <div className="space-y-2 mb-4">
-                        {list.items
-                          .filter((i) => i.comprado)
-                          .map((item) => (
+                        {boughtItems.map((item) => (
                             <div
                               key={item.id}
                               className="flex items-center justify-between bg-base-200/50 border border-base-300/50 p-2 rounded-lg text-sm gap-2"
@@ -308,7 +316,7 @@ export function HistoryPage() {
                       </div>
                     </div>
                   )}
-                  <div className="actions-row mt-3 pt-2 border-t border-base-200 items-center">
+                  <div className="actions-row mt-4 pt-3 border-t border-base-200 items-center">
                     <Button
                       type="button"
                       variant="secondary"
@@ -316,8 +324,9 @@ export function HistoryPage() {
                       className="min-h-11 sm:min-h-8"
                       disabled={duplicatingListId !== null}
                       onClick={() => void handleDuplicateList(list.id)}
+                      data-testid={`history-duplicate-button-${list.id}`}
                     >
-                      {duplicatingListId === list.id ? "Duplicando..." : "Duplicar na lista"}
+                      {duplicatingListId === list.id ? "Copiando..." : "Refazer lista"}
                     </Button>
                     <Button
                       type="button"
@@ -329,6 +338,7 @@ export function HistoryPage() {
                           current === list.id ? null : list.id,
                         )
                       }
+                      data-testid={`history-edit-date-button-${list.id}`}
                     >
                       <EditOutlined aria-hidden="true" />
                       <span>Alterar data</span>
@@ -340,12 +350,14 @@ export function HistoryPage() {
                       className="border border-error/40 text-error hover:bg-error hover:text-error-content min-h-11 sm:min-h-8 sm:ml-auto"
                       disabled={deletingListId !== null}
                       onClick={() => void handleDeleteHistory(list.id)}
+                      data-testid={`history-delete-button-${list.id}`}
                     >
-                      {deletingListId === list.id ? "Apagando..." : "Apagar histórico"}
+                      {deletingListId === list.id ? "Excluindo..." : "Excluir compra"}
                     </Button>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardBody>

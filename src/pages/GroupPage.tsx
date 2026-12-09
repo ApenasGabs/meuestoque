@@ -162,8 +162,8 @@ export function GroupPage() {
   return (
     <main className="page">
       <Card className="mb-6">
-        <CardBody>
-          <h1 className="text-2xl font-bold mb-4">Grupo</h1>
+        <CardBody className="py-5">
+          <h1 className="text-2xl font-bold mb-2">Grupo</h1>
           <p>
             {userName
               ? `Olá, ${userName}`
@@ -225,7 +225,7 @@ export function GroupPage() {
 
       {successCode && (
         <Card className="mb-6">
-          <CardBody>
+          <CardBody className="py-5">
             <h2 className="text-2xl font-bold mb-4">Convite criado</h2>
             <Badge variant="success">{successCode}</Badge>
             <p className="muted mt-3">
@@ -249,7 +249,7 @@ export function GroupPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <Card>
-          <CardBody>
+          <CardBody className="py-5">
             <h2 className="text-xl font-bold mb-4">Entrar com código</h2>
             <form className="form" onSubmit={handleJoinGroup}>
                 <Input
@@ -269,7 +269,7 @@ export function GroupPage() {
         </Card>
 
         <Card>
-          <CardBody>
+          <CardBody className="py-5">
             <h2 className="text-xl font-bold mb-4">Novo grupo</h2>
             <form className="form" onSubmit={handleCreateGroup}>
                 <Input
@@ -290,7 +290,7 @@ export function GroupPage() {
       </div>
 
       <Card className="mt-6">
-        <CardBody>
+        <CardBody className="py-5">
           <h2 className="text-2xl font-bold mb-4">Meus grupos</h2>
           {allGroups.length === 0 ? (
             <p className="muted">Nenhum grupo encontrado.</p>
@@ -299,9 +299,11 @@ export function GroupPage() {
               {allGroups.map((group) => (
                 <article
                   key={group.id}
-                  className={
-                    group.id === groupId ? "group-item active border-l-4 border-l-primary pl-4" : "group-item"
-                  }
+                  className={`group-item flex-wrap rounded-lg border p-3 ${
+                    group.id === groupId
+                      ? "active border-primary/60 bg-primary/5"
+                      : "border-base-300 bg-base-200/30"
+                  }`.trim()}
                 >
                   <div className="flex-1">
                     <strong>{group.nome}</strong>

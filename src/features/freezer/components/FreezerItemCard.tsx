@@ -247,7 +247,7 @@ export const FreezerItemCard = memo(({
             className="border border-base-300 gap-1 min-h-11 sm:min-h-8"
           >
             <ShoppingCartOutlined />
-            <span>Lista</span>
+            <span>+ Lista</span>
           </Button>
 
           <Button

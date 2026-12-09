@@ -99,8 +99,10 @@ export function RegisterPage() {
     <main className="page auth min-h-[calc(100vh-10rem)] flex flex-col justify-center">
       <Card>
         <CardBody className="py-6">
-          <h1 className="text-2xl font-bold mb-4">Criar conta</h1>
-          <p>Cadastro web inicial</p>
+          <h1 className="text-2xl font-bold text-base-content">Criar conta</h1>
+          <p className="text-sm text-base-content/70 mt-1">
+            Crie sua conta para gerenciar lista e estoque
+          </p>
 
           <form onSubmit={onSubmit} className="form mt-6">
             <Input

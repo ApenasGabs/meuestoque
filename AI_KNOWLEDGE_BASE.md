@@ -59,16 +59,17 @@ graph TD
 |---|---|
 | `src/utils/formatters.ts` + `src/utils/stockStatus.test.ts` | Adicionados `formatIsoDatePtBr` (`DD/MM/YYYY`) e `formatDateTimePtBr` (`DD/MM/YYYY, HH:mm`) com testes |
 | `src/index.css` | `.card.form` com `padding: 16px 0` para eliminar padding lateral duplo com `CardBody` (`px-6`) |
-| `ShoppingListView.tsx`, `ShoppingListItem.tsx` | Cabeçalho sem truncamento (`A6`), 1 ação destaque (`Escanear Nota`) + `Lista inteligente` + menu `Mais` no mobile, pills do parser ocultos quando input vazio, `<CameraOutlined />` e `<InboxOutlined />` no lugar de `📸`/`📦`, largura `max-w-6xl` |
-| `FreezerItemCard.tsx`, `FreezerPage.tsx` | `h-full flex flex-col` + `mt-auto`, `line-clamp-2` nos títulos, botão `Descartar` com contraste WCAG (`bg-warning/15 text-base-content`), `Pronto` → `Descongelado`, tooltips `Descartar` vs `Excluir`, KPIs clicáveis |
-| `HistoryPage.tsx` | Datas padronizadas em `DD/MM/YYYY`, edição de data colapsável atrás de `Alterar data`, `Apagar histórico` em vermelho, `Voltar` com `<ArrowLeftOutlined />` |
-| `LoginPage.tsx`, `RegisterPage.tsx` | Auth centralizado verticalmente, link `Criar conta`/`Entrar` dentro do card, toggle mostrar/ocultar senha, remoção do título `Meu Estoque` duplicado no login |
-| `GroupPage.tsx`, `ProfilePage.tsx` | Código único + feedback `Código copiado!`, `Ir para a lista` primário, `Sair do grupo` em vermelho (`btn-outline btn-error`), `appTitle` alinhado a `useAppMode()` e `Voltar` com `<ArrowLeftOutlined />` |
+| `ShoppingListView.tsx`, `ShoppingListItem.tsx` | Cabeçalho sem truncamento (`A6`), 1 ação destaque (`Escanear Nota`) + `Lista inteligente` + menu `Mais` no mobile, input rápido + `Adicionar` lado a lado em `sm+`, pills do parser ocultos quando input vazio, `<CameraOutlined />` e `<InboxOutlined />` no lugar de `📸`/`📦`, wrapper `max-w-6xl`, dock `Finalizar compra` com resumo do carrinho no desktop, `<select>` de unidade `min-w-[5.25rem] pl-2 pr-7` (sem corte em `PCT`), subtotal desktop com alto contraste (`text-base-content/85`) |
+| `FreezerItemCard.tsx`, `FreezerPage.tsx` | `h-full flex flex-col` + `mt-auto`, `line-clamp-2` nos títulos, botão `Descartar` com contraste WCAG (`bg-warning/15 text-base-content`), `Pronto` → `Descongelado`, `Lista` → `+ Lista`, tooltips `Descartar` vs `Excluir`, KPIs clicáveis |
+| `HistoryPage.tsx` | `CardBody` com `py-5` e borda/respiro por compra, título `Compra de DD/MM/YYYY` + subtítulo `Registrada em DD/MM/YYYY, HH:mm`, edição de data colapsável atrás de `Alterar data`, microcopy contextual (`Refazer lista`, `Excluir compra`), `Voltar` com `<ArrowLeftOutlined />` |
+| `LoginPage.tsx`, `RegisterPage.tsx` | Auth centralizado verticalmente, subtítulo contextual no cadastro, link `Criar conta`/`Entrar` dentro do card, toggle mostrar/ocultar senha, remoção do título `Meu Estoque` duplicado no login |
+| `GroupPage.tsx`, `ProfilePage.tsx` | `CardBody` com padding vertical (`py-5` / `py-2 space-y-3`) e itens de grupo em caixas com borda, remoção de legendas redundantes (`Tema salvo:` / `Tamanho salvo:`), código único em `Badge` + feedback `Código copiado!`, `Ir para a lista` primário, `Sair do grupo` em vermelho (`btn-outline btn-error`), `appTitle` alinhado a `useAppMode()` e `Voltar` com `<ArrowLeftOutlined />` |
+| `PriceAlarmsDrawer.tsx`, `StockView.tsx`, `ThemeSelector.tsx` | Sino e nome do alarme em linha fixa (`min-w-0` + `truncate`) com badges na linha de baixo; pluralização e remoção de `backdrop-blur` em `StockView`; `ThemeSwatches` com `backgroundColor`/`borderColor` explícitos por tema |
 
 #### Lógica de Decisão
 ```text
 REGRA: Pills de preview do parser so aparecem enquanto o usuario digita (smartInput.trim().length > 0).
-REGRA: Acoes destrutivas (Sair da conta, Sair do grupo, Apagar historico) usam variante de erro semantica (text-error / btn-error).
+REGRA: Acoes destrutivas (Sair da conta, Sair do grupo, Excluir compra) usam variante de erro semantica (text-error / btn-error).
 REGRA: ProfilePage deriva appTitle de useAppMode() para manter consistencia com Navbar e document.title.
 ```
 
