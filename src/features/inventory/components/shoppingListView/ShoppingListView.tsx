@@ -16,7 +16,7 @@ import { ShoppingListItem } from "../shoppingListItem/ShoppingListItem";
 import { toUnit, type Unit } from "../../../../types/inventory.types";
 import { parseQuickShoppingInput } from "../../../../domain/quickShoppingParser";
 import { formatBrl } from "../../../../utils/formatters";
-import { XOutlined, DeleteOutlined } from "@ant-design/icons";
+import { CameraOutlined, DeleteOutlined, MoreOutlined, XOutlined } from "@ant-design/icons";
 
 interface SmartShoppingDraft {
   name: string;
@@ -143,6 +143,7 @@ export const ShoppingListView = ({
   const [selectedUnit, setSelectedUnit] = useState<Unit>("Un");
   const [selectedCategoryForDraft, setSelectedCategoryForDraft] = useState<string>("Outros");
   const [selectedCategory, setSelectedCategory] = useState<string>("Todos");
+  const [moreActionsOpen, setMoreActionsOpen] = useState<boolean>(false);
 
   const categories = [
     "Todos",
@@ -184,6 +185,10 @@ export const ShoppingListView = ({
 
   const totalValue = useMemo(() => {
     return shoppingList.reduce((sum, item) => sum + (item.price || 0), 0);
+  }, [shoppingList]);
+
+  const checkedTotalValue = useMemo(() => {
+    return shoppingList.reduce((sum, item) => sum + (item.checked ? item.price || 0 : 0), 0);
   }, [shoppingList]);
 
   const filteredList = useMemo(() => {
@@ -291,8 +296,8 @@ export const ShoppingListView = ({
   };
 
   return (
-    <div className="flex flex-col h-full max-w-4xl mx-auto w-full">
-      <div className="px-4 py-3 border-b border-base-300 bg-base-100 sticky top-0 z-10 space-y-3">
+    <div className="flex flex-col h-full max-w-6xl mx-auto w-full">
+      <div className="px-4 py-3 border-b border-base-300 bg-base-100 sticky top-0 z-10 space-y-2.5 max-w-6xl mx-auto w-full">
         {listBulk && (
           <div className="flex items-center justify-between gap-3 h-10">
             <div className="flex items-center gap-2">
@@ -311,168 +316,245 @@ export const ShoppingListView = ({
         )}
         {!listBulk && (
           <>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-3">
               <div className="min-w-0">
                 <h1
-                  className="text-base font-semibold truncate"
+                  className="text-lg font-bold leading-tight text-base-content"
                   data-testid="shopping-list-heading"
                 >
                   Lista de Compras
                 </h1>
-                <p className="text-xs text-base-content/60 truncate">
-                  {uncheckedCount} pendentes · {checkedCount} comprados
+                <p className="text-xs text-base-content/70 tabular-nums">
+                  {uncheckedCount} {uncheckedCount === 1 ? "pendente" : "pendentes"} ·{" "}
+                  {checkedCount} {checkedCount === 1 ? "comprado" : "comprados"}
                   {totalValue > 0 && ` · ${formatBrl(totalValue)}`}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-1.5 sm:gap-2 shrink-0">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={onGenerateSmartList}
-                  data-testid="smart-list-button"
-                  className="text-xs sm:text-sm"
-                >
-                  Lista inteligente
-                </Button>
-                {onOpenTendaQuotes && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={onOpenTendaQuotes}
-                    data-testid="tenda-quote-button"
-                    className="border border-base-300 text-xs sm:text-sm min-h-11 sm:min-h-8"
-                  >
-                    Preços Tenda
-                  </Button>
-                )}
-                {onOpenImportModal && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={onOpenImportModal}
-                    className="text-xs sm:text-sm"
-                  >
-                    Importar
-                  </Button>
-                )}
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {onOpenNfceScan && (
                   <Button
                     variant="secondary"
                     size="sm"
                     onClick={onOpenNfceScan}
                     data-testid="scan-receipt-button"
-                    className="text-xs sm:text-sm"
+                    className="text-xs sm:text-sm min-h-11 sm:min-h-8"
                   >
                     Escanear Nota
                   </Button>
                 )}
-                {onViewHistory && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={onViewHistory}
-                    className="text-xs sm:text-sm"
-                  >
-                    Histórico
-                  </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={onGenerateSmartList}
+                  data-testid="smart-list-button"
+                  className="border border-base-300 text-xs sm:text-sm min-h-11 sm:min-h-8"
+                >
+                  Lista inteligente
+                </Button>
+                {(onOpenTendaQuotes || onOpenImportModal || onViewHistory) && (
+                  <>
+                    <div className="hidden lg:flex items-center gap-1.5">
+                      {onOpenTendaQuotes && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={onOpenTendaQuotes}
+                          data-testid="tenda-quote-button"
+                          className="border border-base-300 text-xs sm:text-sm min-h-8"
+                        >
+                          Preços Tenda
+                        </Button>
+                      )}
+                      {onOpenImportModal && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={onOpenImportModal}
+                          className="border border-base-300 text-xs sm:text-sm min-h-8"
+                        >
+                          Importar
+                        </Button>
+                      )}
+                      {onViewHistory && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={onViewHistory}
+                          className="border border-base-300 text-xs sm:text-sm min-h-8"
+                        >
+                          Histórico
+                        </Button>
+                      )}
+                    </div>
+                    <div className="relative lg:hidden">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="border border-base-300 text-xs min-h-11 sm:min-h-8 px-2.5 gap-1"
+                        aria-expanded={moreActionsOpen}
+                        aria-haspopup="menu"
+                        data-testid="list-more-actions-button"
+                        onClick={() => setMoreActionsOpen((previous) => !previous)}
+                      >
+                        <MoreOutlined aria-hidden="true" />
+                        <span>Mais</span>
+                      </Button>
+                      {moreActionsOpen && (
+                        <div
+                          role="menu"
+                          className="absolute right-0 mt-1 w-48 rounded-lg border border-base-300 bg-base-100 shadow-lg p-1 z-30 flex flex-col gap-0.5"
+                          data-testid="list-more-actions-menu"
+                        >
+                          {onOpenTendaQuotes && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              data-testid="list-more-tenda-button"
+                              className="btn btn-ghost btn-sm justify-start min-h-11 text-sm font-normal"
+                              onClick={() => {
+                                setMoreActionsOpen(false);
+                                onOpenTendaQuotes();
+                              }}
+                            >
+                              Preços Tenda
+                            </button>
+                          )}
+                          {onOpenImportModal && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              data-testid="list-more-import-button"
+                              className="btn btn-ghost btn-sm justify-start min-h-11 text-sm font-normal"
+                              onClick={() => {
+                                setMoreActionsOpen(false);
+                                onOpenImportModal();
+                              }}
+                            >
+                              Importar
+                            </button>
+                          )}
+                          {onViewHistory && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              data-testid="list-more-history-button"
+                              className="btn btn-ghost btn-sm justify-start min-h-11 text-sm font-normal"
+                              onClick={() => {
+                                setMoreActionsOpen(false);
+                                onViewHistory();
+                              }}
+                            >
+                              Histórico
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div>
                 <Label htmlFor="smart-shopping-input">Adicionar item rápido</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="smart-shopping-input"
-                    value={smartInput}
-                    onChange={(event) => onSmartInputChange(event.target.value)}
-                    onKeyDown={handleSmartKeyDown}
-                    placeholder="Nome, quantidade, valor"
-                    data-testid="smart-shopping-input"
-                    className="flex-1 min-h-11 h-11"
-                  />
-                  {canUseScanner && onScannerOpen && (
-                    <Button
-                      variant="ghost"
-                      className="px-3 text-xl min-h-11"
-                      onClick={onScannerOpen}
-                      aria-label="Escanear código"
-                      data-testid="camera-scan-button"
-                    >
-                      📸
-                    </Button>
-                  )}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="flex gap-2 flex-1 min-w-0">
+                    <Input
+                      id="smart-shopping-input"
+                      value={smartInput}
+                      onChange={(event) => onSmartInputChange(event.target.value)}
+                      onKeyDown={handleSmartKeyDown}
+                      placeholder="Ex: Café, 2, 18,90"
+                      data-testid="smart-shopping-input"
+                      className="flex-1 min-h-11 h-11"
+                    />
+                    {canUseScanner && onScannerOpen && (
+                      <Button
+                        variant="ghost"
+                        className="px-3 text-lg min-h-11 min-w-11 border border-base-300 text-base-content shrink-0"
+                        onClick={onScannerOpen}
+                        title="Escanear código de barras"
+                        aria-label="Escanear código"
+                        data-testid="camera-scan-button"
+                      >
+                        <CameraOutlined aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                  <Button
+                    variant="primary"
+                    className="w-full sm:w-auto sm:px-6 min-h-11 shrink-0"
+                    onClick={handleSmartSubmit}
+                    data-testid="add-item-button"
+                  >
+                    Adicionar
+                  </Button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-base-content/70">
-                <Badge
-                  variant={parsedDraft.name ? "info" : "default"}
-                  size="sm"
-                  className="max-w-[120px] sm:max-w-none truncate"
+              {smartInput.trim().length > 0 && (
+                <div
+                  className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-base-content/70"
+                  data-testid="smart-draft-preview"
                 >
-                  {parsedDraft.name || "Digite o nome"}
-                </Badge>
-                <Badge variant="secondary" size="sm">
-                  Qtd {parsedDraft.quantity}
-                </Badge>
+                  <Badge
+                    variant={parsedDraft.name ? "info" : "default"}
+                    size="sm"
+                    className="max-w-[160px] sm:max-w-none truncate"
+                  >
+                    {parsedDraft.name || "Digite o nome"}
+                  </Badge>
+                  <Badge variant="secondary" size="sm">
+                    Qtd {parsedDraft.quantity}
+                  </Badge>
 
-                <Badge variant="warning" size="sm">
-                  {parsedDraft?.price != null ? formatBrl(parsedDraft.price) : "R$ 0"}
-                </Badge>
-                {parsedDraft.hasQuantity && (
-                  <div className="flex items-center gap-1.5">
-                    <Label htmlFor="smart-unit" className="text-xs sr-only sm:not-sr-only">
-                      Unidade
-                    </Label>
-                    <Select
-                      id="smart-unit"
-                      size="sm"
-                      value={selectedUnit}
-                      onChange={(event) => setSelectedUnit(toUnit(event.target.value))}
-                      options={[
-                        { value: "Kg", label: "Kg" },
-                        { value: "L", label: "L" },
-                        { value: "Un", label: "Un" },
-                        { value: "cx", label: "cx" },
-                        { value: "pct", label: "pct" },
-                      ]}
-                    />
-                  </div>
-                )}
+                  <Badge variant="warning" size="sm">
+                    {parsedDraft?.price != null ? formatBrl(parsedDraft.price) : "R$ 0"}
+                  </Badge>
+                  {parsedDraft.hasQuantity && (
+                    <div className="flex items-center gap-1.5">
+                      <Label htmlFor="smart-unit" className="text-xs sr-only sm:not-sr-only">
+                        Unidade
+                      </Label>
+                      <Select
+                        id="smart-unit"
+                        size="sm"
+                        value={selectedUnit}
+                        onChange={(event) => setSelectedUnit(toUnit(event.target.value))}
+                        options={[
+                          { value: "Kg", label: "Kg" },
+                          { value: "L", label: "L" },
+                          { value: "Un", label: "Un" },
+                          { value: "cx", label: "cx" },
+                          { value: "pct", label: "pct" },
+                        ]}
+                      />
+                    </div>
+                  )}
 
-                {(parsedDraft.hasQuantity || smartInput.includes(",")) && (
-                  <div className="flex items-center gap-1.5">
-                    <Label htmlFor="smart-category" className="text-xs sr-only sm:not-sr-only">
-                      Categoria
-                    </Label>
-                    <Select
-                      id="smart-category"
-                      size="sm"
-                      value={selectedCategoryForDraft}
-                      onChange={(event) => setSelectedCategoryForDraft(event.target.value)}
-                      options={categories
-                        .filter((c) => c !== "Todos")
-                        .map((c) => ({
-                          value: c,
-                          label: c,
-                        }))}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-end">
-                <Button
-                  variant="primary"
-                  className="w-full min-h-11"
-                  onClick={handleSmartSubmit}
-                  data-testid="add-item-button"
-                >
-                  Adicionar
-                </Button>
-              </div>
+                  {(parsedDraft.hasQuantity || smartInput.includes(",")) && (
+                    <div className="flex items-center gap-1.5">
+                      <Label htmlFor="smart-category" className="text-xs sr-only sm:not-sr-only">
+                        Categoria
+                      </Label>
+                      <Select
+                        id="smart-category"
+                        size="sm"
+                        value={selectedCategoryForDraft}
+                        onChange={(event) => setSelectedCategoryForDraft(event.target.value)}
+                        options={categories
+                          .filter((c) => c !== "Todos")
+                          .map((c) => ({
+                            value: c,
+                            label: c,
+                          }))}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex overflow-x-auto gap-2 pb-1 -mx-2 px-2">
@@ -493,7 +575,7 @@ export const ShoppingListView = ({
       </div>
 
       <div
-        className={`flex-1 overflow-y-auto p-4 space-y-2 ${!listBulk && checkedCount > 0 && onFinalizeShopping ? "pb-40" : "pb-36"} max-w-4xl mx-auto w-full`}
+        className={`flex-1 overflow-y-auto p-4 space-y-2 ${!listBulk && checkedCount > 0 && onFinalizeShopping ? "pb-40 lg:pb-24" : "pb-36 lg:pb-12"} max-w-6xl mx-auto w-full`}
         data-testid="shopping-list-items-container"
       >
         {filteredList.length === 0 ? (
@@ -541,10 +623,20 @@ export const ShoppingListView = ({
           className="fixed bottom-[calc(4rem_+_env(safe-area-inset-bottom))] lg:bottom-0 left-0 right-0 z-20 bg-base-100 border-t border-base-300 px-4 py-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.08)]"
           data-testid="finalize-shopping-container"
         >
-          <div className="max-w-4xl mx-auto w-full">
+          <div className="max-w-6xl mx-auto w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
+            <div className="hidden sm:flex flex-col min-w-0">
+              <span className="text-sm font-semibold text-base-content tabular-nums">
+                {checkedCount} {checkedCount === 1 ? "item no carrinho" : "itens no carrinho"}
+              </span>
+              {checkedTotalValue > 0 && (
+                <span className="text-xs text-base-content/70 tabular-nums">
+                  Subtotal no carrinho: {formatBrl(checkedTotalValue)}
+                </span>
+              )}
+            </div>
             <Button
               variant="primary"
-              className="w-full min-h-11"
+              className="w-full sm:w-auto sm:min-w-64 min-h-11"
               size="sm"
               onClick={onFinalizeShopping}
               disabled={finalizeDisabled}

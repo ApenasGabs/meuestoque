@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ArrowLeftOutlined } from "@ant-design/icons";
 import { Alert } from "../components/Alert/Alert";
 import { Badge } from "../components/Badge/Badge";
 import { Button } from "../components/Button/Button";
@@ -8,10 +9,10 @@ import { Card, CardBody } from "../components/Card/Card";
 import { Fieldset } from "../components/Fieldset/Fieldset";
 import { McpKeysSection } from "../components/McpKeysSection/McpKeysSection";
 import ThemeSelector from "../components/ThemeSelector/ThemeSelector";
+import { useAppMode } from "../hooks/useAppMode";
 import {
   FONT_SIZE_LABELS,
   FONT_SIZE_OPTIONS,
-  getStoredTheme,
   useFontSizePreference,
 } from "../hooks/usePreferences";
 import { supabase } from "../lib/supabase";
@@ -61,32 +62,13 @@ export const ProfilePage = (): ReactElement => {
   const clearStock = useStockStore((state) => state.clearStock);
   const clearFreezer = useFreezerStore((state) => state.clearFreezer);
   const { fontSize, setFontSize } = useFontSizePreference();
-  const [storedTheme, setStoredTheme] = useState<string>(() => getStoredTheme());
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const isShared = members.length > 1;
+  const { isShared } = useAppMode();
   const appTitle = isShared ? "NossoEstoque" : "MeuEstoque";
   const appName = appTitle.toLowerCase();
-
-  useEffect(() => {
-    const handleThemeChange = (event: Event): void => {
-      const customEvent = event as CustomEvent<string>;
-      setStoredTheme(typeof customEvent.detail === "string" ? customEvent.detail : getStoredTheme());
-    };
-    const handleStorage = (event: StorageEvent): void => {
-      if (event.key === "theme") {
-        setStoredTheme(getStoredTheme());
-      }
-    };
-    window.addEventListener("meuestoque:theme-change", handleThemeChange);
-    window.addEventListener("storage", handleStorage);
-    return () => {
-      window.removeEventListener("meuestoque:theme-change", handleThemeChange);
-      window.removeEventListener("storage", handleStorage);
-    };
-  }, []);
 
   useEffect(() => {
     const loadProfileData = async (): Promise<void> => {
@@ -170,8 +152,15 @@ export const ProfilePage = (): ReactElement => {
             <h1 className="text-2xl font-semibold tracking-tight">Perfil</h1>
             <p className="text-sm text-base-content/70">{userName ?? "Usuário autenticado"}</p>
           </div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => navigate("/list")}>
-            Voltar
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 min-h-11 sm:min-h-9"
+            onClick={() => navigate("/list")}
+          >
+            <ArrowLeftOutlined aria-hidden="true" />
+            <span>Voltar</span>
           </Button>
         </div>
       </header>
@@ -179,11 +168,12 @@ export const ProfilePage = (): ReactElement => {
       {error && <Alert type="error">{error}</Alert>}
 
       <Card className="card form mb-4">
-        <CardBody>
-          <p className="section-title">Preferências do app</p>
+        <CardBody className="py-2 space-y-3">
+          <p className="section-title text-xs font-semibold uppercase tracking-wider">
+            Preferências do app
+          </p>
           <Fieldset legend="Tema">
             <ThemeSelector />
-            <p className="text-xs text-base-content/60">Tema salvo: {storedTheme}</p>
           </Fieldset>
 
           <Fieldset legend="Tamanho da fonte">
@@ -195,27 +185,37 @@ export const ProfilePage = (): ReactElement => {
                   size="sm"
                   className={`min-h-11 sm:min-h-9 ${fontSize === size ? "" : "border border-base-300"}`}
                   onClick={() => setFontSize(size)}
+                  data-testid={`font-size-option-${size}`}
                 >
                   {FONT_SIZE_LABELS[size]}
                 </Button>
               ))}
             </div>
-            <p className="text-xs text-base-content/60 mt-2">
-              Tamanho salvo: {FONT_SIZE_LABELS[fontSize]}
-            </p>
           </Fieldset>
         </CardBody>
       </Card>
 
       <Card className="card form mb-4">
-        <CardBody>
-          <p className="section-title">Grupo ativo</p>
-          <h2>{groupName ?? "Sem grupo"}</h2>
-          <p className="muted">{groupCode ?? "Sem código"}</p>
-          <div className="flex flex-wrap gap-2">
+        <CardBody className="py-2 space-y-3">
+          <p className="section-title text-xs font-semibold uppercase tracking-wider">
+            Grupo ativo
+          </p>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="text-lg font-semibold text-base-content">{groupName ?? "Sem grupo"}</h2>
+            {groupCode ? (
+              <Badge variant="info" className="font-mono text-xs">
+                {groupCode}
+              </Badge>
+            ) : (
+              <span className="text-xs muted">Sem código</span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2 pt-1">
             <Button
               type="button"
               variant="primary"
+              size="sm"
+              className="min-h-11 sm:min-h-9"
               onClick={() => void handleCopyCode()}
               disabled={!groupCode}
               data-testid="profile-copy-code-button"
@@ -225,25 +225,27 @@ export const ProfilePage = (): ReactElement => {
             <Button
               type="button"
               variant="ghost"
-              className="border border-base-300"
+              size="sm"
+              className="border border-base-300 min-h-11 sm:min-h-9"
               onClick={() => navigate("/group")}
               data-testid="manage-groups-button"
             >
-              Gerenciar Grupos
+              Gerenciar grupos
             </Button>
           </div>
         </CardBody>
       </Card>
 
       <Card className="card form mb-4">
-        <CardBody>
-          <p className="section-title">Conta</p>
-          <p className="text-sm text-base-content/80 mb-3">{userName ?? "Usuário autenticado"}</p>
-          <div className="flex flex-wrap gap-2">
+        <CardBody className="py-2 space-y-3">
+          <p className="section-title text-xs font-semibold uppercase tracking-wider">Conta</p>
+          <p className="text-sm text-base-content/80">{userName ?? "Usuário autenticado"}</p>
+          <div className="flex flex-wrap gap-2 pt-1">
             <Button
               type="button"
               variant="ghost"
-              className="btn-outline btn-error"
+              size="sm"
+              className="btn-outline btn-error min-h-11 sm:min-h-9"
               onClick={() => void handleLogout()}
               disabled={loading}
               data-testid="logout-button"
@@ -255,16 +257,16 @@ export const ProfilePage = (): ReactElement => {
       </Card>
 
       <Card className="card form mb-4">
-        <CardBody>
-          <h2>Membros</h2>
+        <CardBody className="py-2 space-y-3">
+          <h2 className="text-lg font-semibold text-base-content">Membros</h2>
           {members.length === 0 ? (
             <p className="muted">Nenhum membro encontrado.</p>
           ) : (
-            <div className="stack-list">
+            <div className="flex flex-wrap gap-2">
               {members.map((member) => (
-                <article key={member.id} className="member-item">
-                  <Badge variant="info">{member.nome}</Badge>
-                </article>
+                <Badge key={member.id} variant="info">
+                  {member.nome}
+                </Badge>
               ))}
             </div>
           )}
@@ -272,8 +274,8 @@ export const ProfilePage = (): ReactElement => {
       </Card>
 
       <Card className="card form mb-4">
-        <CardBody>
-          <h2>Trocar grupo</h2>
+        <CardBody className="py-2 space-y-3">
+          <h2 className="text-lg font-semibold text-base-content">Trocar grupo</h2>
           {allGroups.length === 0 ? (
             <p className="muted">Nenhum grupo disponível.</p>
           ) : (
@@ -281,7 +283,10 @@ export const ProfilePage = (): ReactElement => {
               {allGroups.map((group) => {
                 const isCurrent = group.id === groupId;
                 return (
-                  <article key={group.id} className="group-item min-w-0">
+                  <article
+                    key={group.id}
+                    className="group-item min-w-0 rounded-lg border border-base-300 bg-base-200/30 p-3"
+                  >
                     <div className="min-w-0">
                       <strong className="block truncate">{group.nome}</strong>
                       <p className="text-xs muted">{group.codigo_convite}</p>
@@ -310,9 +315,11 @@ export const ProfilePage = (): ReactElement => {
       </Card>
 
       <Card className="card form mb-4">
-        <CardBody>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="!mb-0">Integração IA (MCP Server)</h2>
+        <CardBody className="py-2">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-semibold text-base-content !mb-0">
+              Integração IA (MCP Server)
+            </h2>
             <Badge variant="primary" className="text-xs">
               BETA
             </Badge>
@@ -325,9 +332,9 @@ export const ProfilePage = (): ReactElement => {
       </Card>
 
       <Card className="card form overflow-hidden">
-        <CardBody className="min-w-0">
-          <div className="flex items-center justify-between mb-4 gap-2">
-            <h2 className="!mb-0">Sobre o App</h2>
+        <CardBody className="min-w-0 py-2">
+          <div className="flex items-center justify-between mb-3 gap-2">
+            <h2 className="text-lg font-semibold text-base-content !mb-0">Sobre o App</h2>
             <Badge variant="accent" className="font-mono text-xs shrink-0">
               v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "1.7.0"}
             </Badge>

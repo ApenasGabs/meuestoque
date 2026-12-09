@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatBrl, formatDecimalPtBr } from "./formatters";
+import {
+  formatBrl,
+  formatDateTimePtBr,
+  formatDecimalPtBr,
+  formatIsoDatePtBr,
+} from "./formatters";
 import { parseInlineMarkdown } from "./inlineMarkdown";
 import {
   countStockAlerts,
@@ -54,6 +59,13 @@ describe("formatters e inlineMarkdown", () => {
     expect(formatBrl(1250.5)).toBe("R$ 1.250,50");
     expect(formatDecimalPtBr(1.5)).toBe("1,5");
     expect(formatDecimalPtBr(0.3)).toBe("0,3");
+  });
+
+  it("formata datas ISO e timestamps no padrao pt-BR DD/MM/YYYY", () => {
+    expect(formatIsoDatePtBr("2026-12-03")).toBe("03/12/2026");
+    expect(formatIsoDatePtBr(null)).toBe("não informada");
+    expect(formatDateTimePtBr(null)).toBe("Sem data");
+    expect(formatDateTimePtBr("2026-12-03T13:30:00Z")).toMatch(/^\d{2}\/\d{2}\/2026,\s*\d{2}:\d{2}$/);
   });
 
   it("converte negrito, codigo e links markdown em tokens seguros", () => {

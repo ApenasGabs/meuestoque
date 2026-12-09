@@ -302,7 +302,7 @@ export const StockView = ({
 
   return (
     <div className="flex flex-col h-full max-w-6xl mx-auto w-full">
-      <div className="px-4 py-3 border-b border-base-300 bg-base-100/95 backdrop-blur space-y-3 sticky top-0 z-10">
+      <div className="px-4 py-3 border-b border-base-300 bg-base-100 space-y-3 sticky top-0 z-10">
         {inventoryBulk ? (
           <div className="flex items-center justify-between gap-3 h-10">
             <div className="flex items-center gap-2">
@@ -324,7 +324,8 @@ export const StockView = ({
               <div>
                 <h1 className="text-base font-semibold" data-testid="stock-heading">Estoque</h1>
                 <p className="text-xs text-base-content/60">
-                  {lowStockCount} baixo · {outOfStockCount} zerado
+                  {lowStockCount} {lowStockCount === 1 ? "baixo" : "baixos"} · {outOfStockCount}{" "}
+                  {outOfStockCount === 1 ? "zerado" : "zerados"}
                   {expiringCount > 0 ? ` · ${expiringCount} vencendo` : ""}
                 </p>
               </div>

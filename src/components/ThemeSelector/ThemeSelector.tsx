@@ -62,7 +62,11 @@ const formatThemeLabel = (theme: string): string =>
 const ThemeSwatches = ({ theme }: { theme: string }): ReactElement => (
   <span
     data-theme={theme}
-    className="inline-flex items-center gap-1 rounded-md border border-base-300 bg-base-100 px-1.5 py-1 shrink-0"
+    className="inline-flex items-center gap-1 rounded-md border px-1.5 py-1 shrink-0"
+    style={{
+      backgroundColor: "var(--color-base-100)",
+      borderColor: "var(--color-base-300)",
+    }}
     aria-hidden="true"
   >
     <span className="h-2.5 w-2.5 rounded-full bg-primary" />

@@ -101,16 +101,16 @@ export const FreezerItemCard = memo(({
 
   return (
     <Card
-      className={`shadow-sm transition-colors ${cardHighlightClass}`}
+      className={`h-full flex flex-col shadow-sm transition-colors ${cardHighlightClass}`}
       testId={`freezer-card-${item.id}`}
     >
-      <CardBody className="p-3 sm:p-4 space-y-3">
+      <CardBody className="p-3 sm:p-4 flex-1 flex flex-col gap-3">
         <div className="flex items-start justify-between gap-2 min-w-0">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <SnowflakeIcon className="w-4 h-4 text-info shrink-0" />
+            <div className="flex items-start gap-1.5 min-w-0">
+              <SnowflakeIcon className="w-4 h-4 text-info shrink-0 mt-1" />
               <h3
-                className="font-bold text-base leading-snug truncate"
+                className="font-bold text-base leading-snug line-clamp-2 break-words"
                 title={item.nome}
                 data-testid={`freezer-card-name-${item.id}`}
               >
@@ -193,7 +193,7 @@ export const FreezerItemCard = memo(({
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-base-300/70">
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2 border-t border-base-300/70">
           {item.status === "congelado" && (
             <Button
               type="button"
@@ -201,7 +201,7 @@ export const FreezerItemCard = memo(({
               size="sm"
               onClick={() => onStartDefrost(item)}
               data-testid={`freezer-defrost-btn-${item.id}`}
-              className="gap-1"
+              className="gap-1 min-h-11 sm:min-h-8"
             >
               <FireOutlined />
               <span>Descongelar</span>
@@ -215,10 +215,11 @@ export const FreezerItemCard = memo(({
               size="sm"
               onClick={() => onMarkReady(item)}
               data-testid={`freezer-ready-btn-${item.id}`}
-              className="gap-1"
+              title="Marcar item como descongelado"
+              className="gap-1 min-h-11 sm:min-h-8"
             >
               <CheckCircleOutlined />
-              <span>Pronto</span>
+              <span>Descongelado</span>
             </Button>
           )}
 
@@ -230,6 +231,7 @@ export const FreezerItemCard = memo(({
               onClick={() => onConsumePortion(item)}
               data-testid={`freezer-consume-btn-${item.id}`}
               aria-label={`Consumir 1 porção de ${item.nome}`}
+              className="min-h-11 sm:min-h-8"
             >
               Consumir (-1 porção)
             </Button>
@@ -242,10 +244,10 @@ export const FreezerItemCard = memo(({
             onClick={() => onSendToList(item)}
             data-testid={`freezer-to-list-btn-${item.id}`}
             aria-label={`Mandar ${item.nome} para lista de compras`}
-            className="border border-base-300 gap-1"
+            className="border border-base-300 gap-1 min-h-11 sm:min-h-8"
           >
             <ShoppingCartOutlined />
-            <span>Lista</span>
+            <span>+ Lista</span>
           </Button>
 
           <Button
@@ -255,7 +257,7 @@ export const FreezerItemCard = memo(({
             onClick={() => onEdit(item)}
             data-testid={`freezer-edit-btn-${item.id}`}
             aria-label={`Editar ${item.nome}`}
-            className="border border-base-300"
+            className="border border-base-300 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
           >
             <EditOutlined />
           </Button>
@@ -267,8 +269,9 @@ export const FreezerItemCard = memo(({
               size="sm"
               onClick={() => onDiscard(item)}
               data-testid={`freezer-discard-btn-${item.id}`}
-              aria-label={`Descartar ${item.nome}`}
-              className="border border-base-300 text-warning"
+              aria-label={`Descartar ${item.nome} (registrar perda no histórico)`}
+              title="Registrar perda no histórico"
+              className="border border-warning/70 bg-warning/15 text-base-content hover:bg-warning hover:text-warning-content font-medium min-h-11 sm:min-h-8"
             >
               Descartar
             </Button>
@@ -306,8 +309,9 @@ export const FreezerItemCard = memo(({
               size="sm"
               onClick={() => setConfirmDelete(true)}
               data-testid={`freezer-delete-btn-${item.id}`}
-              aria-label={`Excluir ${item.nome}`}
-              className="ml-auto text-error"
+              aria-label={`Excluir registro de ${item.nome}`}
+              title="Excluir registro permanentemente"
+              className="ml-auto text-error min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
             >
               <DeleteOutlined />
             </Button>

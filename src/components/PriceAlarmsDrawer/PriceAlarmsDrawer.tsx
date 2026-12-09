@@ -640,13 +640,20 @@ export const PriceAlarmsDrawer = (): ReactElement => {
                     <CardBody className="p-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="flex items-center gap-1.5 min-w-0">
                             {triggered ? (
                               <BellFilled className="text-success shrink-0" />
                             ) : (
                               <BellOutlined className="text-primary shrink-0" />
                             )}
-                            <span className="font-semibold text-sm truncate">{alarm.itemName}</span>
+                            <span
+                              className="font-semibold text-sm truncate min-w-0"
+                              title={alarm.itemName}
+                            >
+                              {alarm.itemName}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <Badge variant="default" size="sm">
                               {SOURCE_LABELS[alarm.sourceType]}
                             </Badge>

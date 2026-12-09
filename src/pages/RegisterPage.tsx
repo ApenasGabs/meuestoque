@@ -96,11 +96,13 @@ export function RegisterPage() {
   };
 
   return (
-    <main className="page auth">
+    <main className="page auth min-h-[calc(100vh-10rem)] flex flex-col justify-center">
       <Card>
-        <CardBody>
-          <h1 className="text-2xl font-bold mb-4">Criar conta</h1>
-          <p>Cadastro web inicial</p>
+        <CardBody className="py-6">
+          <h1 className="text-2xl font-bold text-base-content">Criar conta</h1>
+          <p className="text-sm text-base-content/70 mt-1">
+            Crie sua conta para gerenciar lista e estoque
+          </p>
 
           <form onSubmit={onSubmit} className="form mt-6">
             <Input
@@ -145,21 +147,26 @@ export function RegisterPage() {
             <Button
               type="submit"
               disabled={loading}
-              className="w-full"
+              className="w-full min-h-11"
               data-testid="register-submit"
             >
               {loading ? "Criando..." : "Criar conta"}
             </Button>
           </form>
+
+          <div className="mt-6 pt-4 border-t border-base-300 text-center text-sm text-base-content/80">
+            <span>Já tem conta? </span>
+            <button
+              type="button"
+              data-testid="register-login-link"
+              onClick={() => navigate("/login")}
+              className="font-semibold text-base-content underline underline-offset-2 hover:opacity-80 cursor-pointer min-h-11 inline-flex items-center px-1"
+            >
+              Entrar
+            </button>
+          </div>
         </CardBody>
       </Card>
-
-      <p>
-        Já tem conta?{" "}
-        <Button variant="ghost" size="sm" onClick={() => navigate("/login")}>
-          Entrar
-        </Button>
-      </p>
     </main>
   );
 }

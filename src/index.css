@@ -148,7 +148,7 @@
     display: grid;
     gap: 12px;
     margin: 16px 0;
-    padding: 16px;
+    padding: 16px 0;
   }
 
   .form {
