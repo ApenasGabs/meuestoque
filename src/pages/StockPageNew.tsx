@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Alert } from "../components/Alert/Alert";
 import { StockView } from "../features/inventory/components/stockView/StockView";
 import { useInventoryFeatureWeb } from "../features/inventory/useInventoryFeatureWeb";
-import type { InventoryProduct } from "../features/inventory/types";
+import type { InventoryProduct, StockFilter } from "../features/inventory/types";
 import { useGroupStore } from "../stores/groupStore";
 import { usePriceAlarmStore } from "../stores/priceAlarmStore";
 import { useStockStore } from "../stores/stockStore";
@@ -27,7 +27,7 @@ export const StockPageNew = (): ReactElement => {
   const priceAlarmNotifications = usePriceAlarmStore((state) => state.notifications);
   const openPriceAlarmsDrawer = usePriceAlarmStore((state) => state.openDrawer);
   const [search, setSearch] = useState<string>("");
-  const [filters, setFilters] = useState<Array<"low" | "out">>([]);
+  const [filters, setFilters] = useState<StockFilter[]>([]);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "warning" } | null>(null);
 
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -221,7 +221,7 @@ export const StockPageNew = (): ReactElement => {
       {canUseCamera && (
         <Button
           variant="primary"
-          className="fixed bottom-[calc(5rem_+_env(safe-area-inset-bottom))] right-4 w-14 h-14 min-h-[3.5rem] p-0 rounded-full shadow-xl flex items-center justify-center text-2xl hover:scale-105 active:scale-95 transition-transform z-30"
+          className="md:hidden fixed bottom-[calc(5rem_+_env(safe-area-inset-bottom))] right-4 w-14 h-14 min-h-[3.5rem] p-0 rounded-full shadow-xl flex items-center justify-center text-2xl hover:scale-105 active:scale-95 transition-transform z-30"
           onClick={() => setScannerOpen(true)}
           aria-label="Escanear código de barras"
           data-testid="fab-scan-button"

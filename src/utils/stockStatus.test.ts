@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { formatBrl, formatDecimalPtBr } from "./formatters";
+import { parseInlineMarkdown } from "./inlineMarkdown";
+import {
+  countStockAlerts,
+  getStockPercent,
+  getStockProgressColor,
+  isStockExpiring,
+  isStockLow,
+  isStockOut,
+} from "./stockStatus";
+
+describe("stockStatus", () => {
+  it("trata quantidade igual ao minimo como OK (nao baixo) e barra verde", () => {
+    expect(isStockOut(2)).toBe(false);
+    expect(isStockLow(2, 2)).toBe(false);
+    expect(getStockPercent(2, 2)).toBe(100);
+    expect(getStockProgressColor(2, 2)).toBe("bg-success");
+  });
+
+  it("trata quantidade entre 0 e minStock como baixo com barra amarela", () => {
+    expect(isStockLow(0.5, 1)).toBe(true);
+    expect(getStockProgressColor(0.5, 1)).toBe("bg-warning");
+  });
+
+  it("nao conta itens zerados duas vezes em countStockAlerts", () => {
+    const counts = countStockAlerts([
+      { quantity: 0, minStock: 1 },
+      { quantity: 0.3, minStock: 1 },
+      { quantity: 0.5, minStock: 1 },
+      { quantity: 2, minStock: 2 },
+      { quantity: 3, minStock: 1 },
+    ]);
+
+    expect(counts).toEqual({
+      lowCount: 2,
+      outCount: 1,
+      warningCount: 3,
+    });
+  });
+
+  it("detecta itens vencidos ou vencendo em ate 7 dias", () => {
+    const ref = new Date("2026-12-08T12:00:00");
+    expect(isStockExpiring("2026-12-07", 7, ref)).toBe(true);
+    expect(isStockExpiring("2026-12-15", 7, ref)).toBe(true);
+    expect(isStockExpiring("2026-12-16", 7, ref)).toBe(false);
+    expect(isStockExpiring(null, 7, ref)).toBe(false);
+  });
+});
+
+describe("formatters e inlineMarkdown", () => {
+  it("formata BRL e decimais no padrao pt-BR", () => {
+    expect(formatBrl(26.9)).toBe("R$ 26,90");
+    expect(formatBrl(1250.5)).toBe("R$ 1.250,50");
+    expect(formatDecimalPtBr(1.5)).toBe("1,5");
+    expect(formatDecimalPtBr(0.3)).toBe("0,3");
+  });
+
+  it("converte negrito, codigo e links markdown em tokens seguros", () => {
+    const tokens = parseInlineMarkdown("**mcp:** suportar `structuredContent` em [docs](https://example.com)");
+    expect(tokens).toEqual([
+      { type: "bold", value: "mcp:" },
+      { type: "text", value: " suportar " },
+      { type: "code", value: "structuredContent" },
+      { type: "text", value: " em docs" },
+    ]);
+  });
+});

@@ -29,6 +29,7 @@ import { SnowflakeIcon } from "./components/Icons/SnowflakeIcon";
 import { computeFreezerSummary } from "./domain/freezerRules";
 import { FreezerPage } from "./pages/FreezerPage";
 import { useFreezerStore } from "./stores/freezerStore";
+import { countStockAlerts } from "./utils/stockStatus";
 
 const OAuthAuthorizePage = lazy(() =>
   import("./pages/OAuthAuthorizePage").then((m) => ({ default: m.OAuthAuthorizePage }))
@@ -54,11 +55,12 @@ export const ComprasWebShell = () => {
   // Synchronizes document.title based on app mode and provides the title for the Navbar
   const { appTitle } = useAppTitleSync();
 
-  const lowStockCount = stockItems.filter(
-    (item) => item.quantidade <= item.quantidade_minima,
-  ).length;
-  const outOfStockCount = stockItems.filter((item) => item.quantidade === 0).length;
-  const stockWarningCount = lowStockCount + outOfStockCount;
+  const { warningCount: stockWarningCount } = countStockAlerts(
+    stockItems.map((item) => ({
+      quantity: item.quantidade,
+      minStock: item.quantidade_minima,
+    })),
+  );
 
   const listId = useGroupStore((state) => state.listId);
   const groupId = useGroupStore((state) => state.groupId);
@@ -114,13 +116,13 @@ export const ComprasWebShell = () => {
   }, [listId]);
 
   const navigationItems: NavigationItem[] = [
-    { label: "Lista", path: "/list", testId: "nav-list", badgeCount: listBadgeCount, ariaLabel: "Lista de Compras" },
+    { label: "Lista", path: "/list", testId: "nav-list", badgeCount: listBadgeCount, ariaLabel: "Lista" },
     {
       label: "Estoque",
       path: "/stock",
       testId: "nav-stock",
       badgeCount: stockWarningCount,
-      ariaLabel: "Meu Estoque",
+      ariaLabel: "Estoque",
     },
     {
       label: (
@@ -132,7 +134,7 @@ export const ComprasWebShell = () => {
       path: "/freezer",
       testId: "nav-freezer",
       badgeCount: freezerAlertCount,
-      ariaLabel: "Produtos Congelados",
+      ariaLabel: "Congelados",
     },
     { label: <SettingOutlined style={{ fontSize: '1.25rem' }} />, path: "/profile", testId: "nav-config", ariaLabel: "Configurações" },
   ];
@@ -305,6 +307,7 @@ export const ComprasWebShell = () => {
                 onClick={() => navigate(item.path)}
                 data-testid={item.testId}
                 aria-label={item.ariaLabel}
+                aria-current={isActive ? "page" : undefined}
               >
                 {isActive && (
                   <span className="absolute left-3 right-3 top-1 h-1 rounded-full bg-primary" />

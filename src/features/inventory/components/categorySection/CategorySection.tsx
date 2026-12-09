@@ -7,6 +7,8 @@ import {
   findMatchingAlarmForItem,
   type PriceAlarm,
 } from "../../../../services/priceAlarmService";
+import { SyncOutlined } from "@ant-design/icons";
+import { countStockAlerts } from "../../../../utils/stockStatus";
 import { ProductCard } from "../productCard/ProductCard";
 
 interface CategorySectionProps {
@@ -53,7 +55,7 @@ export const CategorySection = ({
   onConfigureAlarm,
 }: CategorySectionProps): ReactElement => {
   const [expanded, setExpanded] = useState<boolean>(true);
-  const lowStockCount = products.filter((product) => product.quantity <= product.minStock).length;
+  const { lowCount: lowStockCount, outCount: outOfStockCount } = countStockAlerts(products);
   const autoConsumeCount = products.filter((p) => (p.consumeValue ?? 0) > 0).length;
 
   return (
@@ -69,13 +71,19 @@ export const CategorySection = ({
         </span>
         <span className="flex items-center gap-1">
           {autoConsumeCount > 0 && (
-            <Badge variant="info" size="sm">
-              🤖 {autoConsumeCount}
+            <Badge variant="info" size="sm" className="gap-1">
+              <SyncOutlined aria-hidden="true" />
+              <span>{autoConsumeCount}</span>
+            </Badge>
+          )}
+          {outOfStockCount > 0 && (
+            <Badge variant="error" size="sm">
+              {outOfStockCount} zerado{outOfStockCount > 1 ? "s" : ""}
             </Badge>
           )}
           {lowStockCount > 0 && (
             <Badge variant="warning" size="sm">
-              {lowStockCount} baixo
+              {lowStockCount} baixo{lowStockCount > 1 ? "s" : ""}
             </Badge>
           )}
         </span>
