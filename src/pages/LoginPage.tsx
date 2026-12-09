@@ -37,7 +37,6 @@ export function LoginPage() {
 
     if (data.user) {
       const userName = data.user.user_metadata?.nome ?? data.user.email ?? "";
-      useAuthStore.getState().setUser(data.user.id, userName);
       useGroupStore.getState().setSnapshotUserId(data.user.id);
       const persistedSnapshot = getPersistedGroupSnapshotForUser(data.user.id);
 
@@ -50,12 +49,13 @@ export function LoginPage() {
       const context = await restoreGroupContext(data.user.id, currentGroupId);
       useGroupStore.getState().setAllGroups(context.groups);
 
+      let destination = "/group";
       if (context.group) {
         useGroupStore
           .getState()
           .setGroup(context.group.id, context.group.nome, context.group.codigo_convite);
         useGroupStore.getState().setListId(context.listId ?? null);
-        navigate("/list");
+        destination = "/list";
       } else if (
         persistedSnapshot?.lastGroupId &&
         persistedSnapshot.groupName &&
@@ -71,11 +71,14 @@ export function LoginPage() {
         useGroupStore
           .getState()
           .setListId(persistedSnapshot.lastListId ?? persistedSnapshot.listId ?? null);
-        navigate("/list");
+        destination = "/list";
       } else {
         useGroupStore.getState().clearGroup();
-        navigate("/group");
       }
+
+      // Set authenticated user only after group context resolves so PublicOnly never flashes /group.
+      useAuthStore.getState().setUser(data.user.id, userName);
+      navigate(destination, { replace: true });
     }
 
     setLoading(false);

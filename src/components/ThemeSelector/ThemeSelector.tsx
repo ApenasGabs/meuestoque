@@ -14,6 +14,7 @@ const ThemeSelector = () => {
     document.documentElement.setAttribute("data-theme", theme);
     document.body.setAttribute("data-theme", theme);
     localStorage.setItem("theme", theme);
+    window.dispatchEvent(new CustomEvent("meuestoque:theme-change", { detail: theme }));
   };
 
   const toggleDrawer = useCallback((): void => {
@@ -108,7 +109,7 @@ const ThemeSelector = () => {
             Temas
           </label>
         </div>
-        <div className="drawer-side z-1">
+        <div className="drawer-side z-50">
           <label
             htmlFor="theme-drawer"
             className="drawer-overlay"

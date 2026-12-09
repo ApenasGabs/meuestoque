@@ -70,7 +70,7 @@ export const SessionBootstrap = (): ReactElement => {
 
       clearInitialTimer();
 
-      setUser(session.user.id, session.user.user_metadata?.nome ?? session.user.email ?? "");
+      const resolvedUserName = session.user.user_metadata?.nome ?? session.user.email ?? "";
       setSnapshotUserId(session.user.id);
 
       // Sincroniza marcas globais do Supabase apenas no login/troca de usuário
@@ -94,6 +94,7 @@ export const SessionBootstrap = (): ReactElement => {
           persistedSnapshot.groupCode,
         );
         setListId(persistedSnapshot.lastListId ?? persistedSnapshot.listId ?? null);
+        setUser(session.user.id, resolvedUserName);
       }
 
       if (persistedSnapshot?.allGroups?.length) {
@@ -135,11 +136,13 @@ export const SessionBootstrap = (): ReactElement => {
         } else {
           clearGroup();
         }
+        setUser(session.user.id, resolvedUserName);
       } catch (error) {
         console.error(error);
         if (!useGroupStore.getState().groupId) {
           clearGroup();
         }
+        setUser(session.user.id, resolvedUserName);
       } finally {
         if (active) {
           setReady(true);

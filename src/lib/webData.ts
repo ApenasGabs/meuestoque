@@ -122,7 +122,15 @@ export const restoreGroupContext = async (userId: string, savedGroupId: string |
   };
 };
 
-export const loadMembers = async (groupId: string): Promise<MemberRecord[]> => {
+interface CurrentUserFallback {
+  id?: string | null;
+  name?: string | null;
+}
+
+export const loadMembers = async (
+  groupId: string,
+  currentUser?: CurrentUserFallback,
+): Promise<MemberRecord[]> => {
   const { data: memberData, error: membersError } = await supabase
     .from("group_members")
     .select("user_id")
@@ -130,7 +138,7 @@ export const loadMembers = async (groupId: string): Promise<MemberRecord[]> => {
 
   if (membersError) throw new Error(membersError.message);
 
-  const userIds = (memberData ?? []).map((member) => member.user_id);
+  const userIds = Array.from(new Set((memberData ?? []).map((member) => member.user_id)));
   if (userIds.length === 0) return [];
 
   const { data: profileData, error: profileError } = await supabase
@@ -140,10 +148,24 @@ export const loadMembers = async (groupId: string): Promise<MemberRecord[]> => {
 
   if (profileError) throw new Error(profileError.message);
 
-  return (profileData ?? []).map((profile) => ({
-    id: profile.id,
-    nome: profile.nome ?? "Usuário",
-  }));
+  const profileById = new Map<string, string | null>(
+    (profileData ?? []).map((profile) => [profile.id, profile.nome]),
+  );
+
+  return userIds.map((memberId) => {
+    const profileName = profileById.get(memberId)?.trim();
+    if (profileName) {
+      return { id: memberId, nome: profileName };
+    }
+
+    const isSelf = Boolean(currentUser?.id && currentUser.id === memberId);
+    const selfName = isSelf ? currentUser?.name?.trim() : "";
+
+    return {
+      id: memberId,
+      nome: selfName || "Membro",
+    };
+  });
 };
 
 export const loadActiveList = async (groupId: string): Promise<ShoppingListRecord | null> => {
