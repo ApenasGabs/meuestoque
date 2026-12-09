@@ -5,6 +5,21 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.36.0](https://github.com/ApenasGabs/meuestoque/compare/v1.35.2...v1.36.0) (2026-12-09)
+
+### ✨ Features
+
+* **nav:** ✨ bottom bar simetrica, nav desktop no Navbar e touch targets 44px (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([c46ca05](https://github.com/ApenasGabs/meuestoque/commit/c46ca05290afe784f87339aca375b8e413696645))
+
+### 🐛 Bug Fixes
+
+* **theme:** 🐛 unifica DEFAULT_THEME, isola override WCAG e melhora ThemeSelector (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([f7fde73](https://github.com/ApenasGabs/meuestoque/commit/f7fde7340bdbfda492903b3fc6173a312c9ba4bf))
+* **ui:** 🐛 temas, contraste WCAG, navegação responsiva e touch targets (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([#96](https://github.com/ApenasGabs/meuestoque/issues/96)) ([6be37ea](https://github.com/ApenasGabs/meuestoque/commit/6be37ea9e89248676eb0a9979f9c6a75c2105100))
+
+### 🧪 Tests
+
+* **theme:** 🧪 cobre busca, agrupamento e fechamento do ThemeSelector (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([1fa1187](https://github.com/ApenasGabs/meuestoque/commit/1fa1187cf9d9721308008e4cea666d8dd058cad7))
+
 ## [1.35.2](https://github.com/ApenasGabs/meuestoque/compare/v1.35.1...v1.35.2) (2026-12-09)
 
 ### 🐛 Bug Fixes
