@@ -5,6 +5,23 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.37.0](https://github.com/ApenasGabs/meuestoque/compare/v1.36.0...v1.37.0) (2026-12-09)
+
+### ✨ Features
+
+* **auth,group,profile:** ✨ auth centralizado com toggle senha, Sair destrutivo e useAppMode (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([ffb62d4](https://github.com/ApenasGabs/meuestoque/commit/ffb62d46abf730362caeaa2e6cd6900ffb728ade))
+* **list:** ✨ enxuga acoes do topo, oculta pills vazios e usa icones lineares (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([5982f44](https://github.com/ApenasGabs/meuestoque/commit/5982f4412b43da9fd8605f7a389e524d47985415))
+
+### 🐛 Bug Fixes
+
+* **freezer,history:** 🐛 contraste de Descartar, mt-auto, datas DD/MM/YYYY e edicao colapsavel (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([548fce6](https://github.com/ApenasGabs/meuestoque/commit/548fce6bd15517ad47ba16904568d44b1eb81d68))
+* **ux:** 🐛 ajusta respiro de cards, microcopy contextual e alinhamentos finais (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([ecf0b8a](https://github.com/ApenasGabs/meuestoque/commit/ecf0b8aec8d314bed8b833674f26f705b2c01f15))
+* **ux:** 🐛 polimento visual, respiro de cards e microcopy contextual (Closes [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([#97](https://github.com/ApenasGabs/meuestoque/issues/97)) ([b77deaa](https://github.com/ApenasGabs/meuestoque/commit/b77deaa2c17a7eafeea0b832b4fb103ea7ad7c3b))
+
+### 🧪 Tests
+
+* **ui:** 🧪 adiciona data-testid nos novos botoes interativos (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([1873f11](https://github.com/ApenasGabs/meuestoque/commit/1873f1153077e91a7139d8e9888a7b870a42b5d5))
+
 ## [1.36.0](https://github.com/ApenasGabs/meuestoque/compare/v1.35.2...v1.36.0) (2026-12-09)
 
 ### ✨ Features
