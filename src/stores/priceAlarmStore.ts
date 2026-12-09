@@ -64,7 +64,7 @@ interface PriceAlarmState {
   resetStore: () => void;
 }
 
-const DEFAULT_TENDA_CEP = "13064-789";
+const DEFAULT_TENDA_CEP = import.meta.env.VITE_DEFAULT_TENDA_CEP ?? "";
 const MAX_NOTIFICATIONS = 50;
 
 const createUuid = (): string => {
@@ -356,16 +356,9 @@ export const usePriceAlarmStore = create<PriceAlarmState>()(
                 source: first.source,
               })}`;
             } else if (newNotifications.length > 1) {
-              const summaryList = newNotifications
-                .map((n) =>
-                  formatPriceAlarmNotificationMessage({
-                    itemName: n.itemName,
-                    currentPrice: n.currentPrice,
-                    targetPrice: n.targetPrice,
-                  }),
-                )
-                .join(" | ");
-              nextToast = `${newNotifications.length} alarmes de preço atingidos: ${summaryList}`;
+              const firstItem = newNotifications[0].itemName;
+              const remaining = newNotifications.length - 1;
+              nextToast = `${newNotifications.length} alarmes de preço atingidos (${firstItem} e mais ${remaining}).`;
             }
 
             return {

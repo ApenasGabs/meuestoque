@@ -44,11 +44,13 @@ interface TendaPriceDrawerProps {
  * @param props.onApplyPrice - Callback para aplicar o preço de um item
  * @param props.onApplyAllPrices - Callback para aplicar todos os preços cotados
  */
+import { formatBrl } from "../../utils/formatters";
+
 export const TendaPriceDrawer = ({
   open,
   onClose,
   items,
-  defaultCep = "13064-789",
+  defaultCep = import.meta.env.VITE_DEFAULT_TENDA_CEP ?? "",
   onApplyPrice,
   onApplyAllPrices,
 }: TendaPriceDrawerProps): ReactElement => {
@@ -319,7 +321,7 @@ export const TendaPriceDrawer = ({
                 Loja: {branchInfo.branchName}
               </Badge>
               <Badge variant="default" size="sm">
-                Frete: R$ {branchInfo.deliveryPrice.toFixed(2)}
+                Frete: {formatBrl(branchInfo.deliveryPrice)}
               </Badge>
               {branchInfo.deliveryDays > 0 && (
                 <span className="text-base-content/70">Prazo: {branchInfo.deliveryDays} dias</span>
@@ -376,7 +378,7 @@ export const TendaPriceDrawer = ({
                     <div className="text-xs text-base-content/60">
                       Qtd: {item.quantity} {item.unit}
                       {item.currentPrice != null && (
-                        <span> | Atual: R$ {item.currentPrice.toFixed(2)}</span>
+                        <span> | Atual: {formatBrl(item.currentPrice)}</span>
                       )}
                     </div>
                   </div>
@@ -386,8 +388,8 @@ export const TendaPriceDrawer = ({
                   ) : quote?.startingFromPrice ? (
                     <div className="text-right">
                       <div className="text-xs text-base-content/60">A partir de</div>
-                      <div className="font-mono text-base font-bold text-success">
-                        R$ {quote.startingFromPrice.toFixed(2)}
+                      <div className="tabular-nums text-base font-bold text-success">
+                        {formatBrl(quote.startingFromPrice)}
                       </div>
                       {priceTrends[item.id] && priceTrends[item.id].direction !== "none" && (
                         <div
@@ -398,7 +400,7 @@ export const TendaPriceDrawer = ({
                                 ? "text-warning"
                                 : "text-base-content/60"
                           }`}
-                          title={`Comparado a ${priceTrends[item.id].previousPrice ? `R$ ${priceTrends[item.id].previousPrice?.toFixed(2)} em ` : ""}${priceTrends[item.id].previousDate || "data anterior"}`}
+                          title={`Comparado a ${priceTrends[item.id].previousPrice ? `${formatBrl(priceTrends[item.id].previousPrice!)} em ` : ""}${priceTrends[item.id].previousDate || "data anterior"}`}
                         >
                           {priceTrends[item.id].direction === "down" && (
                             <span>↓ {Math.abs(priceTrends[item.id].percentageChange!)}%</span>
@@ -447,13 +449,13 @@ export const TendaPriceDrawer = ({
                         >
                           {quote.recommended.name}
                         </div>
-                        <div className="text-base-content/70">
-                          {quote.recommended.brand} - R$ {quote.recommended.price.toFixed(2)}
+                        <div className="text-base-content/70 tabular-nums">
+                          {quote.recommended.brand} - {formatBrl(quote.recommended.price)}
                         </div>
                         {quote.recommended.wholesalePrices &&
                           quote.recommended.wholesalePrices.length > 0 && (
-                            <div className="text-primary font-medium">
-                              Atacado: R$ {quote.recommended.wholesalePrices[0].price.toFixed(2)} (a
+                            <div className="text-base-content font-medium tabular-nums">
+                              Atacado: {formatBrl(quote.recommended.wholesalePrices[0].price)} (a
                               partir de {quote.recommended.wholesalePrices[0].minQuantity} un)
                             </div>
                           )}
@@ -508,11 +510,10 @@ export const TendaPriceDrawer = ({
                           <div className="flex-1 overflow-hidden">
                             <div className="flex items-center justify-between font-medium text-success-content">
                               <span className="flex items-center gap-1 font-semibold">
-                                <span>🤑</span> Alternativa mais barata (
-                                {quote.cheaperAlternativeOffer.brand}):
+                                Alternativa mais barata ({quote.cheaperAlternativeOffer.brand}):
                               </span>
-                              <span className="font-mono font-bold">
-                                R$ {quote.cheaperAlternativeOffer.price.toFixed(2)}
+                              <span className="tabular-nums font-bold">
+                                {formatBrl(quote.cheaperAlternativeOffer.price)}
                               </span>
                             </div>
                             <div
@@ -525,11 +526,11 @@ export const TendaPriceDrawer = ({
                         </div>
 
                         <div className="flex items-center justify-between pt-1 border-t border-success/10 text-success-content/90 text-[11px]">
-                          <span className="font-medium">
-                            Economia de R${" "}
-                            {(
-                              quote.recommended.price - quote.cheaperAlternativeOffer.price
-                            ).toFixed(2)}{" "}
+                          <span className="font-medium tabular-nums">
+                            Economia de{" "}
+                            {formatBrl(
+                              quote.recommended.price - quote.cheaperAlternativeOffer.price,
+                            )}{" "}
                             (
                             {(
                               100 -
@@ -597,8 +598,8 @@ export const TendaPriceDrawer = ({
                                 </div>
                               </div>
                               <div className="flex items-center gap-2 whitespace-nowrap">
-                                <span className="font-mono font-semibold text-xs">
-                                  R$ {opt.price.toFixed(2)}
+                                <span className="tabular-nums font-semibold text-xs">
+                                  {formatBrl(opt.price)}
                                 </span>
                                 <a
                                   href={opt.url}
@@ -634,20 +635,20 @@ export const TendaPriceDrawer = ({
           <div className="sticky bottom-0 -mx-4 -mb-4 mt-2 border-t border-base-300 bg-base-100 p-4 shadow-lg">
             <div className="flex items-center justify-between text-xs text-base-content/70">
               <span>Subtotal dos itens cotados:</span>
-              <span className="font-mono font-medium">R$ {totalEstimated.toFixed(2)}</span>
+              <span className="tabular-nums font-medium">{formatBrl(totalEstimated)}</span>
             </div>
             {branchInfo && branchInfo.deliveryPrice > 0 && (
               <div className="flex items-center justify-between text-xs text-base-content/70">
                 <span>Frete estimado ({branchInfo.branchName}):</span>
-                <span className="font-mono font-medium">
-                  R$ {branchInfo.deliveryPrice.toFixed(2)}
+                <span className="tabular-nums font-medium">
+                  {formatBrl(branchInfo.deliveryPrice)}
                 </span>
               </div>
             )}
             <div className="mt-1 flex items-center justify-between border-t border-base-200 pt-1 text-sm font-bold text-base-content">
               <span>Total Estimado:</span>
-              <span className="font-mono text-base text-primary">
-                R$ {(totalEstimated + (branchInfo?.deliveryPrice ?? 0)).toFixed(2)}
+              <span className="tabular-nums text-base text-base-content">
+                {formatBrl(totalEstimated + (branchInfo?.deliveryPrice ?? 0))}
               </span>
             </div>
           </div>

@@ -399,15 +399,25 @@ export const PriceAlarmsDrawer = (): ReactElement => {
               data-testid="price-alarm-tenda-toggle"
             />
             {includeTendaCheck && (
-              <input
-                type="text"
-                value={tendaCep}
-                onChange={(event) => setTendaCep(event.target.value)}
-                placeholder="CEP (00000-000)"
-                aria-label="CEP para consulta no Tenda"
-                data-testid="price-alarm-tenda-cep"
-                className="input input-xs input-bordered w-28 font-mono text-center"
-              />
+              <div className="w-full sm:w-auto flex flex-col gap-1">
+                <label
+                  htmlFor="price-alarm-tenda-cep-input"
+                  className="text-xs font-medium text-base-content/80"
+                >
+                  CEP da loja Tenda
+                </label>
+                <input
+                  id="price-alarm-tenda-cep-input"
+                  type="text"
+                  inputMode="numeric"
+                  value={tendaCep}
+                  onChange={(event) => setTendaCep(event.target.value)}
+                  placeholder="Ex: 01310-100"
+                  aria-label="CEP para consulta no Tenda"
+                  data-testid="price-alarm-tenda-cep"
+                  className="input input-sm input-bordered w-36 min-h-11 sm:min-h-8 tabular-nums"
+                />
+              </div>
             )}
           </div>
         </div>

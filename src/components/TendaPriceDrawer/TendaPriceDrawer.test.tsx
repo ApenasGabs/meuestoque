@@ -78,7 +78,7 @@ describe("TendaPriceDrawer", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Loja:\s*Ceasa - Campinas/i)).toBeInTheDocument();
-      expect(screen.getByText(/Frete:\s*R\$\s*14\.90/i)).toBeInTheDocument();
+      expect(screen.getByText(/Frete:\s*R\$\s*14,90/i)).toBeInTheDocument();
       expect(screen.getByText("Arroz Tipo 1 Pateko 5kg")).toBeInTheDocument();
     });
   });

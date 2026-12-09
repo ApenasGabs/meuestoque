@@ -14,6 +14,7 @@ import { BellFilled, BellOutlined } from "@ant-design/icons";
 
 import { UNITS } from "../../../../types/inventory.types";
 import type { Unit } from "../../../../types/inventory.types";
+import { formatBrl, formatDecimalPtBr } from "../../../../utils/formatters";
 
 interface ShoppingListItemProps {
   item: InventoryShoppingListItem;
@@ -303,7 +304,7 @@ export const ShoppingListItem = memo(({
           )}
 
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1 min-w-0">
               {isEditingName ? (
                 <div
                   className="flex items-center gap-1 w-full max-w-xs"
@@ -349,7 +350,8 @@ export const ShoppingListItem = memo(({
               ) : (
                 <>
                   <span
-                    className={`text-sm font-medium truncate max-w-[140px] sm:max-w-none ${item.checked ? "line-through text-base-content/70" : ""}`}
+                    className={`text-sm font-medium truncate min-w-0 ${item.checked ? "line-through text-base-content/70" : ""}`}
+                    title={product.name}
                     data-testid={`shopping-item-name-${item.id}`}
                   >
                     {product.name}
@@ -361,7 +363,7 @@ export const ShoppingListItem = memo(({
                         e.stopPropagation();
                         handleStartEditName();
                       }}
-                      className="btn btn-ghost btn-xs p-0.5 min-h-11 h-11 w-11 sm:min-h-0 sm:h-5 sm:w-5 opacity-40 hover:opacity-100 shrink-0"
+                      className="btn btn-ghost btn-xs p-0.5 min-h-11 h-11 w-9 sm:min-h-0 sm:h-6 sm:w-6 opacity-50 hover:opacity-100 shrink-0"
                       title="Editar nome"
                       aria-label={`Editar nome de ${product.name}`}
                       data-testid={`edit-item-name-${item.id}`}
@@ -371,42 +373,57 @@ export const ShoppingListItem = memo(({
                       </svg>
                     </button>
                   )}
-                  {item.checked && (
-                    <Badge variant="success" size="sm" className="shrink-0 text-[10px] h-5">
-                      No carrinho
-                    </Badge>
-                  )}
-                  {priceAlarm && (
-                    <Badge
-                      variant={
-                        priceAlarm.active &&
-                        isPriceBelowTarget(
-                          priceAlarm.lastCheckedPrice ?? item.pricePerUnit ?? item.price ?? null,
-                          priceAlarm.targetPrice,
-                        )
-                          ? "success"
-                          : "info"
-                      }
-                      size="sm"
-                      className="shrink-0 text-[10px] h-5"
-                    >
-                      {`Alarme < ${formatCurrencyBrl(priceAlarm.targetPrice)}`}
-                    </Badge>
-                  )}
                 </>
               )}
             </div>
+            {(item.checked || priceAlarm) && !isEditingName && (
+              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                {item.checked && (
+                  <Badge variant="success" size="sm" className="shrink-0 text-[11px] h-5">
+                    No carrinho
+                  </Badge>
+                )}
+                {priceAlarm && (
+                  <Badge
+                    variant={
+                      priceAlarm.active &&
+                      isPriceBelowTarget(
+                        priceAlarm.lastCheckedPrice ?? item.pricePerUnit ?? item.price ?? null,
+                        priceAlarm.targetPrice,
+                      )
+                        ? "success"
+                        : "info"
+                    }
+                    size="sm"
+                    className="shrink-0 text-[11px] h-5"
+                  >
+                    {`Alarme < ${formatCurrencyBrl(priceAlarm.targetPrice)}`}
+                  </Badge>
+                )}
+              </div>
+            )}
             {/* Mobile: info compacta quando colapsado */}
-            <div className="flex items-center gap-2 mt-0.5 sm:hidden">
+            <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-0.5 sm:hidden">
               {!isExpanded && (
                 <>
                   <span className="text-xs text-base-content/70 tabular-nums">
-                    {item.quantity} {baseUnit}
+                    {formatDecimalPtBr(item.quantity)} {baseUnit}
                   </span>
-                  {item.price != null && (
-                    <span className="text-xs font-medium text-base-content/80 tabular-nums">
-                      R$ {item.price.toFixed(2).replace(".", ",")}
+                  {item.pricePerUnit != null ? (
+                    <span className="text-xs text-base-content/75 tabular-nums">
+                      {formatBrl(item.pricePerUnit)}/{baseUnit.toLowerCase()}
+                      {calculatedTotal != null && (
+                        <strong className="ml-1.5 font-semibold text-base-content">
+                          = {formatBrl(calculatedTotal)}
+                        </strong>
+                      )}
                     </span>
+                  ) : (
+                    item.price != null && (
+                      <span className="text-xs font-semibold text-base-content tabular-nums">
+                        {formatBrl(item.price)}
+                      </span>
+                    )
                   )}
                 </>
               )}

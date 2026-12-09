@@ -1107,7 +1107,7 @@ export const ListPageNew = (): ReactElement => {
         open={tendaDrawerOpen}
         onClose={() => setTendaDrawerOpen(false)}
         items={quoteItems}
-        defaultCep="13064-789"
+        defaultCep={import.meta.env.VITE_DEFAULT_TENDA_CEP ?? ""}
         onApplyPrice={handleApplyTendaPrice}
         onApplyAllPrices={handleApplyAllTendaPrices}
       />
