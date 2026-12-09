@@ -73,7 +73,7 @@ export const StockItemDetailsPage = () => {
   if (loading) {
     return (
       <main className="page auth pb-28 sm:pb-24">
-        <h1>Carregando consumo</h1>
+        <h1 className="text-2xl font-bold">Carregando consumo</h1>
       </main>
     );
   }
@@ -93,7 +93,7 @@ export const StockItemDetailsPage = () => {
     <main className="page pb-36 sm:pb-28">
       <header className="page-header">
         <div>
-          <h1>Detalhes e consumo</h1>
+          <h1 className="text-2xl font-bold">Detalhes e consumo</h1>
           <p>{item.nome}</p>
         </div>
         <Button type="button" variant="ghost" onClick={() => navigate("/stock")}>

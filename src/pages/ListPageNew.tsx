@@ -922,7 +922,7 @@ export const ListPageNew = (): ReactElement => {
   ).length;
 
   return (
-    <div className="min-h-screen bg-base-200 flex flex-col">
+    <div className="bg-base-200 flex flex-col">
       <Toast visible={!!notice} onDismiss={() => setNotice(null)} testId="list-feedback-toast">
         {notice}
       </Toast>

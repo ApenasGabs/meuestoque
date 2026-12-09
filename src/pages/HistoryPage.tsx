@@ -167,7 +167,7 @@ export function HistoryPage() {
 
       <header className="page-header">
         <div>
-          <h1>Histórico</h1>
+          <h1 className="text-2xl font-bold">Histórico</h1>
           <p>{groupName ?? "Grupo ativo"}</p>
         </div>
         <Button type="button" variant="ghost" onClick={() => navigate("/list")}>

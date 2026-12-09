@@ -148,7 +148,7 @@ export const ComprasWebShell = () => {
   });
 
   return (
-    <div className="min-h-screen bg-base-200 flex flex-col pb-20">
+    <div className={`min-h-screen bg-base-200 flex flex-col ${showPrivateActions ? "pb-[calc(5rem_+_env(safe-area-inset-bottom))]" : ""}`.trim()}>
       <Navbar title={appTitle}>
         {showPrivateActions && groupId && (
           <Button
@@ -292,7 +292,7 @@ export const ComprasWebShell = () => {
       <Footer />
 
       {showPrivateActions && (
-        <nav className="fixed bottom-0 left-0 right-0 bg-base-100 border-t border-base-300 flex z-30">
+        <nav className="fixed bottom-0 left-0 right-0 bg-base-100 border-t border-base-300 flex z-30 pb-[env(safe-area-inset-bottom)]">
           {navigationItems.map((item) => {
             const isActive = activePath === item.path || activePath.startsWith(`${item.path}/`);
 

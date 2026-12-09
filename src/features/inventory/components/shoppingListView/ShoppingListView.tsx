@@ -587,7 +587,7 @@ export const ShoppingListView = ({
 
       {!listBulk && checkedCount > 0 && onFinalizeShopping && (
         <div
-          className="fixed bottom-16 left-0 right-0 z-20 bg-base-100/95 backdrop-blur border-t border-base-300 px-4 py-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.08)]"
+          className="fixed bottom-[calc(4rem_+_env(safe-area-inset-bottom))] left-0 right-0 z-20 bg-base-100/95 backdrop-blur border-t border-base-300 px-4 py-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.08)]"
           data-testid="finalize-shopping-container"
         >
           <div className="max-w-4xl mx-auto w-full">

@@ -147,7 +147,7 @@ export const StockPageNew = (): ReactElement => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-base-200 flex items-center justify-center">
+      <div className="bg-base-200 flex items-center justify-center py-24">
         <div className="loading loading-spinner loading-md text-primary" />
       </div>
     );
@@ -159,7 +159,7 @@ export const StockPageNew = (): ReactElement => {
   ).length;
 
   return (
-    <div className="min-h-screen bg-base-200 flex flex-col">
+    <div className="bg-base-200 flex flex-col">
       <div className={`flex-1 overflow-y-auto ${canUseCamera ? "pb-40" : "pb-28"}`}>
         <StockView
           products={products}
@@ -221,7 +221,7 @@ export const StockPageNew = (): ReactElement => {
       {canUseCamera && (
         <Button
           variant="primary"
-          className="fixed bottom-20 right-4 w-14 h-14 min-h-[3.5rem] p-0 rounded-full shadow-xl flex items-center justify-center text-2xl hover:scale-105 active:scale-95 transition-transform z-30"
+          className="fixed bottom-[calc(5rem_+_env(safe-area-inset-bottom))] right-4 w-14 h-14 min-h-[3.5rem] p-0 rounded-full shadow-xl flex items-center justify-center text-2xl hover:scale-105 active:scale-95 transition-transform z-30"
           onClick={() => setScannerOpen(true)}
           aria-label="Escanear código de barras"
           data-testid="fab-scan-button"
