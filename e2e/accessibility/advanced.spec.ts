@@ -9,8 +9,11 @@ test.describe("Accessibility Tests", () => {
     const h1 = page.locator("h1");
     await expect(h1).toBeVisible();
 
-    // Verificar que o subtítulo "Entrar na sua conta" está presente
-    await expect(page.getByText("Entrar na sua conta")).toBeVisible();
+    // Verificar que o subtítulo contextual do login está presente
+    await expect(h1).toHaveText("Entrar");
+    await expect(
+      page.getByText("Acesse sua conta para gerenciar lista e estoque"),
+    ).toBeVisible();
   });
 
   test("should have accessible buttons", async ({ page }) => {
@@ -88,7 +91,7 @@ test.describe("Responsiveness Tests", () => {
     await page.waitForLoadState("domcontentloaded");
 
     // Verificar se a navbar está visível
-    const navbar = page.locator("nav.navbar");
+    const navbar = page.locator("header.navbar");
     await expect(navbar).toBeVisible();
 
     // Verificar se o formulário de login está visível
