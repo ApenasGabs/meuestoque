@@ -106,7 +106,7 @@ export const verifyRedirectedToGroup = async (page: Page): Promise<void> => {
  */
 export const verifyOnLoginPage = async (page: Page): Promise<void> => {
   await expect(page).toHaveURL(/\/login(?:[?#].*)?$/);
-  await expect(page.getByText("Entrar na sua conta")).toBeVisible();
+  await expect(page.getByText("Acesse sua conta para gerenciar lista e estoque")).toBeVisible();
 };
 
 /**
