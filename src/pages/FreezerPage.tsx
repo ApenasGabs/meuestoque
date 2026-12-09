@@ -238,7 +238,7 @@ export const FreezerPage = (): ReactElement => {
                 setModalOpen(true);
               }}
               data-testid="add-freezer-item-button"
-              className="gap-1 shrink-0"
+              className="gap-1 shrink-0 min-h-11 sm:min-h-9"
             >
               <PlusOutlined />
               <span>Congelar item</span>
@@ -270,7 +270,7 @@ export const FreezerPage = (): ReactElement => {
                 Descongelando
               </span>
               <span
-                className="text-lg font-bold text-info"
+                className="text-lg font-bold text-base-content tabular-nums"
                 data-testid="freezer-stat-defrosting"
               >
                 {summary.defrostingCount + summary.readyCount}
@@ -305,7 +305,7 @@ export const FreezerPage = (): ReactElement => {
                 type="button"
                 variant={activeChip === chip.id ? "primary" : "ghost"}
                 size="sm"
-                className="rounded-full"
+                className={`rounded-full min-h-11 sm:min-h-8 px-3 ${activeChip === chip.id ? "" : "border border-base-300"}`}
                 onClick={() => setActiveChip(chip.id)}
                 data-testid={`freezer-filter-${chip.id}`}
               >

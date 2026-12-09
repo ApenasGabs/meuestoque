@@ -164,7 +164,7 @@ export const ProfilePage = (): ReactElement => {
       <header className="space-y-4 mb-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.16em] text-primary font-semibold">
+            <p className="text-xs uppercase tracking-[0.12em] text-base-content/75 font-semibold">
               Configurações
             </p>
             <h1 className="text-2xl font-semibold tracking-tight">Perfil</h1>
@@ -193,6 +193,7 @@ export const ProfilePage = (): ReactElement => {
                   key={size}
                   variant={fontSize === size ? "primary" : "ghost"}
                   size="sm"
+                  className={`min-h-11 sm:min-h-9 ${fontSize === size ? "" : "border border-base-300"}`}
                   onClick={() => setFontSize(size)}
                 >
                   {FONT_SIZE_LABELS[size]}

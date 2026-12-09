@@ -10,8 +10,7 @@ import { CategorySection } from "../categorySection/CategorySection";
 import { ConsumptionHistoryDrawer } from "../consumptionHistory/ConsumptionHistoryDrawer";
 import { ProductFormModal } from "../productFormModal/ProductFormModal";
 import { useBulkStore } from "../../../../stores/bulkStore";
-import { BellOutlined, XOutlined, DeleteOutlined } from "@ant-design/icons";
-import { Badge } from "../../../../components/Badge/Badge";
+import { XOutlined, DeleteOutlined } from "@ant-design/icons";
 
 interface StockViewProps {
   products: InventoryProduct[];
@@ -86,8 +85,6 @@ export const StockView = ({
   onClearScannedProduct,
   priceAlarms = [],
   onConfigureAlarm,
-  onOpenPriceAlarms,
-  triggeredAlarmsCount = 0,
 }: StockViewProps): ReactElement => {
   const [openForm, setOpenForm] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<InventoryProduct | null>(null);
@@ -332,26 +329,10 @@ export const StockView = ({
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {onOpenPriceAlarms && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={onOpenPriceAlarms}
-                    data-testid="stock-price-alarms-button"
-                    className="border border-base-300 gap-1"
-                  >
-                    <BellOutlined />
-                    <span>Alarmes</span>
-                    {triggeredAlarmsCount > 0 && (
-                      <Badge variant="success" size="sm">
-                        {triggeredAlarmsCount}
-                      </Badge>
-                    )}
-                  </Button>
-                )}
                 <Button
                   variant="primary"
                   size="sm"
+                  className="min-h-11 sm:min-h-9"
                   onClick={() => setOpenForm(true)}
                   data-testid="add-product-button"
                 >
@@ -373,7 +354,7 @@ export const StockView = ({
               <Button
                 variant={hasFilters ? "ghost" : "primary"}
                 size="sm"
-                className="rounded-full"
+                className={`rounded-full min-h-11 sm:min-h-8 px-3.5 ${hasFilters ? "border border-base-300" : ""}`}
                 onClick={onClearFilters}
                 data-testid="filter-all"
               >
@@ -382,7 +363,7 @@ export const StockView = ({
               <Button
                 variant={filters.includes("low") ? "primary" : "ghost"}
                 size="sm"
-                className="rounded-full"
+                className={`rounded-full min-h-11 sm:min-h-8 px-3.5 ${filters.includes("low") ? "" : "border border-base-300"}`}
                 onClick={() => onToggleFilter("low")}
                 data-testid="filter-low"
               >
@@ -391,7 +372,7 @@ export const StockView = ({
               <Button
                 variant={filters.includes("out") ? "primary" : "ghost"}
                 size="sm"
-                className="rounded-full"
+                className={`rounded-full min-h-11 sm:min-h-8 px-3.5 ${filters.includes("out") ? "" : "border border-base-300"}`}
                 onClick={() => onToggleFilter("out")}
                 data-testid="filter-out"
               >
@@ -400,7 +381,7 @@ export const StockView = ({
               <Button
                 variant={filters.includes("expiring") ? "primary" : "ghost"}
                 size="sm"
-                className="rounded-full"
+                className={`rounded-full min-h-11 sm:min-h-8 px-3.5 ${filters.includes("expiring") ? "" : "border border-base-300"}`}
                 onClick={() => onToggleFilter("expiring")}
                 data-testid="filter-expiring"
               >

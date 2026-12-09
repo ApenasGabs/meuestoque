@@ -23,10 +23,16 @@ import { usePriceAlarmStore } from "./stores/priceAlarmStore";
 import { useSessionStore } from "./stores/sessionStore";
 import { useStockStore } from "./stores/stockStore";
 import { ProfilePage } from "./pages/ProfilePage";
-import { BellOutlined, SettingOutlined } from "@ant-design/icons";
+import {
+  AppstoreOutlined,
+  BellOutlined,
+  SettingOutlined,
+  ShoppingCartOutlined,
+} from "@ant-design/icons";
 import type { ReactElement } from "react";
 import { SnowflakeIcon } from "./components/Icons/SnowflakeIcon";
 import { computeFreezerSummary } from "./domain/freezerRules";
+import { useIsDesktop } from "./hooks/useIsDesktop";
 import { FreezerPage } from "./pages/FreezerPage";
 import { useFreezerStore } from "./stores/freezerStore";
 import { countStockAlerts } from "./utils/stockStatus";
@@ -36,11 +42,12 @@ const OAuthAuthorizePage = lazy(() =>
 );
 
 interface NavigationItem {
-  label: string | ReactElement;
+  label: string;
+  icon: ReactElement;
   path: string;
   testId: string;
   badgeCount?: number;
-  ariaLabel?: string;
+  ariaLabel: string;
 }
 
 export const ComprasWebShell = () => {
@@ -51,6 +58,7 @@ export const ComprasWebShell = () => {
   const freezerItems = useFreezerStore((state) => state.items);
   const fetchFreezerItems = useFreezerStore((state) => state.fetchItems);
   const ready = useSessionStore((state) => state.ready);
+  const isDesktop = useIsDesktop();
 
   // Synchronizes document.title based on app mode and provides the title for the Navbar
   const { appTitle } = useAppTitleSync();
@@ -116,31 +124,79 @@ export const ComprasWebShell = () => {
   }, [listId]);
 
   const navigationItems: NavigationItem[] = [
-    { label: "Lista", path: "/list", testId: "nav-list", badgeCount: listBadgeCount, ariaLabel: "Lista" },
+    {
+      label: "Lista",
+      icon: <ShoppingCartOutlined className="text-lg leading-none" aria-hidden="true" />,
+      path: "/list",
+      testId: "nav-list",
+      badgeCount: listBadgeCount,
+      ariaLabel: "Lista",
+    },
     {
       label: "Estoque",
+      icon: <AppstoreOutlined className="text-lg leading-none" aria-hidden="true" />,
       path: "/stock",
       testId: "nav-stock",
       badgeCount: stockWarningCount,
       ariaLabel: "Estoque",
     },
     {
-      label: (
-        <span className="inline-flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1">
-          <SnowflakeIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="text-[10px] sm:text-xs">Congelados</span>
-        </span>
-      ),
+      label: "Congelados",
+      icon: <SnowflakeIcon className="w-[18px] h-[18px] shrink-0" />,
       path: "/freezer",
       testId: "nav-freezer",
       badgeCount: freezerAlertCount,
       ariaLabel: "Congelados",
     },
-    { label: <SettingOutlined style={{ fontSize: '1.25rem' }} />, path: "/profile", testId: "nav-config", ariaLabel: "Configurações" },
+    {
+      label: "Perfil",
+      icon: <SettingOutlined className="text-lg leading-none" aria-hidden="true" />,
+      path: "/profile",
+      testId: "nav-config",
+      ariaLabel: "Perfil",
+    },
   ];
 
   const showPrivateActions = ready && Boolean(userId);
   const activePath = location.pathname;
+
+  const isRouteActive = (path: string): boolean =>
+    activePath === path || activePath.startsWith(`${path}/`);
+
+  const desktopNavigation =
+    showPrivateActions && isDesktop ? (
+      <nav aria-label="Navegação principal" className="flex items-center gap-1">
+        {navigationItems.map((item) => {
+          const isActive = isRouteActive(item.path);
+
+          return (
+            <Button
+              key={item.path}
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={`min-h-10 px-3 gap-2 rounded-lg transition-colors ${
+                isActive
+                  ? "bg-primary/20 text-base-content font-semibold border border-primary/40"
+                  : "text-base-content/75 hover:text-base-content hover:bg-base-200"
+              }`}
+              onClick={() => navigate(item.path)}
+              data-testid={item.testId}
+              aria-label={item.ariaLabel}
+              aria-current={isActive ? "page" : undefined}
+            >
+              {item.icon}
+              <span className="text-sm">{item.label}</span>
+              {item.badgeCount !== undefined && item.badgeCount > 0 && (
+                <span className="badge badge-xs badge-warning font-bold tabular-nums">
+                  {item.badgeCount}
+                </span>
+              )}
+            </Button>
+          );
+        })}
+      </nav>
+    ) : undefined;
 
   usePriceAlarmMonitor({
     enabled: showPrivateActions && Boolean(groupId),
@@ -150,8 +206,12 @@ export const ComprasWebShell = () => {
   });
 
   return (
-    <div className={`min-h-screen bg-base-200 flex flex-col ${showPrivateActions ? "pb-[calc(5rem_+_env(safe-area-inset-bottom))]" : ""}`.trim()}>
-      <Navbar title={appTitle}>
+    <div
+      className={`min-h-screen bg-base-200 flex flex-col ${
+        showPrivateActions && !isDesktop ? "pb-[calc(4.5rem_+_env(safe-area-inset-bottom))]" : ""
+      }`.trim()}
+    >
+      <Navbar title={appTitle} center={desktopNavigation}>
         {showPrivateActions && groupId && (
           <Button
             type="button"
@@ -160,13 +220,13 @@ export const ComprasWebShell = () => {
             onClick={() => openPriceAlarmsDrawer()}
             data-testid="navbar-price-alarms-button"
             aria-label="Central de Alarmes de Preço"
-            className="gap-1.5"
+            className="gap-1.5 min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 text-base-content"
           >
             <BellOutlined className="text-lg" />
-            <span className="hidden sm:inline text-xs">Alarmes</span>
+            <span className="hidden sm:inline text-xs font-medium">Alarmes</span>
             {unreadAlarmCount > 0 && (
               <span
-                className="badge badge-sm badge-success"
+                className="badge badge-sm badge-warning font-bold tabular-nums"
                 data-testid="navbar-price-alarms-badge"
               >
                 {unreadAlarmCount}
@@ -293,30 +353,46 @@ export const ComprasWebShell = () => {
 
       <Footer />
 
-      {showPrivateActions && (
-        <nav className="fixed bottom-0 left-0 right-0 bg-base-100 border-t border-base-300 flex z-30 pb-[env(safe-area-inset-bottom)]">
+      {showPrivateActions && !isDesktop && (
+        <nav
+          aria-label="Navegação principal"
+          className="fixed bottom-0 left-0 right-0 bg-base-100 border-t border-base-300 grid grid-cols-4 z-30 pb-[env(safe-area-inset-bottom)]"
+        >
           {navigationItems.map((item) => {
-            const isActive = activePath === item.path || activePath.startsWith(`${item.path}/`);
+            const isActive = isRouteActive(item.path);
 
             return (
-              <Button
+              <button
                 key={item.path}
                 type="button"
-                variant="ghost"
-                className={`relative flex-1 rounded-none h-16 flex-col gap-1 ${isActive ? "text-primary bg-primary/10 font-semibold" : "text-base-content/60"}`}
+                className={`relative flex flex-col items-center justify-center gap-1 h-16 px-1 transition-colors cursor-pointer ${
+                  isActive
+                    ? "text-base-content bg-primary/15 font-semibold"
+                    : "text-base-content/70 hover:text-base-content hover:bg-base-200/60"
+                }`}
                 onClick={() => navigate(item.path)}
                 data-testid={item.testId}
                 aria-label={item.ariaLabel}
                 aria-current={isActive ? "page" : undefined}
               >
                 {isActive && (
-                  <span className="absolute left-3 right-3 top-1 h-1 rounded-full bg-primary" />
+                  <span
+                    className="absolute left-3 right-3 top-0 h-[3px] rounded-b-full bg-primary"
+                    aria-hidden="true"
+                  />
                 )}
-                <span className="text-xs uppercase tracking-wide">{item.label}</span>
-                {item.badgeCount !== undefined && item.badgeCount > 0 && (
-                  <span className="badge badge-sm badge-warning">{item.badgeCount}</span>
-                )}
-              </Button>
+                <span className="relative inline-flex items-center justify-center h-6 w-6">
+                  {item.icon}
+                  {item.badgeCount !== undefined && item.badgeCount > 0 && (
+                    <span className="absolute -top-1.5 -right-3 min-w-[18px] h-[18px] px-1 rounded-full bg-warning text-warning-content text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums">
+                      {item.badgeCount > 99 ? "99+" : item.badgeCount}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[11px] leading-tight truncate max-w-full">
+                  {item.label}
+                </span>
+              </button>
             );
           })}
         </nav>
