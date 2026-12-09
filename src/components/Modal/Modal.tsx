@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { acquireBodyScrollLock, releaseBodyScrollLock } from "../../utils/bodyScrollLock";
 
 interface ModalProps {
   open: boolean;
@@ -34,6 +35,19 @@ export const Modal = ({
   testId,
 }: ModalProps): ReactElement | null => {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const lockedRef = useRef<boolean>(false);
+
+  const lockScroll = (): void => {
+    if (lockedRef.current) return;
+    acquireBodyScrollLock();
+    lockedRef.current = true;
+  };
+
+  const unlockScroll = (): void => {
+    if (!lockedRef.current) return;
+    releaseBodyScrollLock();
+    lockedRef.current = false;
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -41,15 +55,16 @@ export const Modal = ({
 
     if (!open) {
       if (dialog.open) dialog.close();
+      unlockScroll();
       return;
     }
 
     if (!dialog.open) dialog.showModal();
-    document.body.style.overflow = "hidden";
+    lockScroll();
 
     // Runs when `open` turns false and on unmount, so the body never stays locked.
     return () => {
-      document.body.style.overflow = "";
+      unlockScroll();
     };
   }, [open]);
 
@@ -59,7 +74,7 @@ export const Modal = ({
 
     // Native close (ESC, Android back) bypasses `open`; release the scroll lock here too.
     const handleClose = (): void => {
-      document.body.style.overflow = "";
+      unlockScroll();
       onClose();
     };
 
@@ -87,7 +102,7 @@ export const Modal = ({
             {subtitle && <p className="text-xs text-base-content/60 mt-1">{subtitle}</p>}
           </div>
         )}
-        <div className="max-h-[70vh] overflow-y-auto scrollbar-hide overscroll-contain">
+        <div className="max-h-[70vh] overflow-y-auto overscroll-contain">
           {children}
         </div>
       </div>

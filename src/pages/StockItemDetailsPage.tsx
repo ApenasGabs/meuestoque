@@ -91,7 +91,7 @@ export const StockItemDetailsPage = () => {
 
   return (
     <main className="page pb-36 sm:pb-28">
-      <header className="page-header">
+      <header className="page-header mb-4">
         <div>
           <h1 className="text-2xl font-bold">Detalhes e consumo</h1>
           <p>{item.nome}</p>
@@ -103,7 +103,7 @@ export const StockItemDetailsPage = () => {
 
       {error && <Alert type="error">{error}</Alert>}
 
-      <div className="grid">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <Card className="card form">
           <CardBody>
             <h2>Estoque atual</h2>

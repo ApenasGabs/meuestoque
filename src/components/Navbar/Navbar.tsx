@@ -18,12 +18,12 @@ export const Navbar = ({ title, children }: NavbarProps): ReactElement => {
   return (
     <nav className="navbar flex items-center justify-between bg-base-100 shadow-lg px-6 py-4">
       <div className="flex-1">
-        <a
-          className="text-xl font-bold text-base-content hover:text-primary transition-colors cursor-pointer"
+        <span
+          className="text-xl font-bold text-base-content select-none"
           data-testid="navbar-title"
         >
           {title}
-        </a>
+        </span>
       </div>
       <div className="flex items-center gap-4">{children}</div>
     </nav>

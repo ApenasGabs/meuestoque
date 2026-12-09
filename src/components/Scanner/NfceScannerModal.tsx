@@ -99,6 +99,16 @@ export const NfceScannerModal = ({
   if (!canUseCamera && open) {
     return (
       <Modal open={open} onClose={onClose} title="Escanear Nota Fiscal" data-testid="nfce-scanner-modal">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onClose}
+          className="btn-circle absolute right-2 top-2 z-50"
+          aria-label="Fechar scanner de nota fiscal"
+          data-testid="nfce-scanner-close-button"
+        >
+          ✕
+        </Button>
         <Alert type="warning">
           A câmera só pode ser acessada em conexões seguras (HTTPS).
         </Alert>
@@ -119,7 +129,7 @@ export const NfceScannerModal = ({
             disabled={!manualInput.trim()}
             data-testid="nfce-scanner-manual-submit"
           >
-            OK
+            Carregar
           </Button>
         </div>
       </Modal>

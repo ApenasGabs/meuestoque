@@ -368,26 +368,6 @@ export function GroupPage() {
           )}
         </CardBody>
       </Card>
-
-      <nav className="tabs">
-        <Button type="button" variant="ghost" onClick={() => navigate("/list")}>
-          Lista
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => navigate("/history")}
-        >
-          Historico
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => navigate("/profile")}
-        >
-          Perfil
-        </Button>
-      </nav>
     </main>
   );
 }

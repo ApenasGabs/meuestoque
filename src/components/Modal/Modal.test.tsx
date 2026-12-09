@@ -1,19 +1,29 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetBodyScrollLockForTests } from "../../utils/bodyScrollLock";
+import { Drawer } from "../Drawer/Drawer";
 import { Modal } from "./Modal";
 
 describe("Modal - bloqueio de scroll do body", () => {
+  let closeSpy: ReturnType<typeof vi.fn<() => void>>;
+
   beforeEach(() => {
-    HTMLDialogElement.prototype.showModal = vi.fn();
-    HTMLDialogElement.prototype.close = vi.fn();
-    document.body.style.overflow = "";
+    resetBodyScrollLockForTests();
+    closeSpy = vi.fn<() => void>();
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+      closeSpy();
+    };
   });
 
   afterEach(() => {
-    document.body.style.overflow = "";
+    resetBodyScrollLockForTests();
   });
 
-  it("bloqueia ao abrir e libera ao fechar pela prop open", () => {
+  it("bloqueia ao abrir, chama dialog.close() e libera ao fechar pela prop open", () => {
     const { rerender } = render(
       <Modal open onClose={vi.fn()} testId="modal">
         conteudo
@@ -26,6 +36,7 @@ describe("Modal - bloqueio de scroll do body", () => {
         conteudo
       </Modal>,
     );
+    expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(document.body.style.overflow).toBe("");
   });
 
@@ -38,7 +49,9 @@ describe("Modal - bloqueio de scroll do body", () => {
     );
     expect(document.body.style.overflow).toBe("hidden");
 
-    screen.getByTestId("modal").dispatchEvent(new Event("close"));
+    const dialog = screen.getByTestId("modal");
+    dialog.removeAttribute("open");
+    dialog.dispatchEvent(new Event("close"));
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(document.body.style.overflow).toBe("");
@@ -55,5 +68,45 @@ describe("Modal - bloqueio de scroll do body", () => {
     unmount();
 
     expect(document.body.style.overflow).toBe("");
+  });
+
+  it("mantem body travado quando Modal fecha enquanto um Drawer continua aberto", () => {
+    const { rerender } = render(
+      <>
+        <Drawer open onClose={vi.fn()} title="Painel" testId="drawer">
+          <button type="button">Acao</button>
+        </Drawer>
+        <Modal open onClose={vi.fn()} testId="modal">
+          confirmacao
+        </Modal>
+      </>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    rerender(
+      <>
+        <Drawer open onClose={vi.fn()} title="Painel" testId="drawer">
+          <button type="button">Acao</button>
+        </Drawer>
+        <Modal open={false} onClose={vi.fn()} testId="modal">
+          confirmacao
+        </Modal>
+      </>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+  });
+
+  it("nao perde scroll lock quando um Drawer monta fechado junto com Modal aberto", () => {
+    render(
+      <>
+        <Modal open onClose={vi.fn()} testId="modal">
+          conteudo
+        </Modal>
+        <Drawer open={false} onClose={vi.fn()} title="Fechado" testId="closed-drawer">
+          vazio
+        </Drawer>
+      </>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
   });
 });

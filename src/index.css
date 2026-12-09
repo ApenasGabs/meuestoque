@@ -156,20 +156,10 @@
     gap: 12px;
   }
 
-  .grid {
-    gap: 12px;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  }
-
-  .actions-row,
-  .tabs {
+  .actions-row {
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
-  }
-
-  .tabs {
-    margin-top: 16px;
   }
 
   .page-header,
