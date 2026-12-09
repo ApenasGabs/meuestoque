@@ -43,6 +43,44 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (09/12/2026) Fix/UI: Temas, contraste WCAG, navegação responsiva e touch targets (Issue #94 — PR #96)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["lib/theme.ts (DEFAULT_THEME unico)"] --> B["usePreferences.ts"]
+    A --> C["ThemeSelector.tsx (busca + swatches + grupos + X)"]
+    D["hooks/useIsDesktop.ts"] --> E["ComprasWebShell.tsx"]
+    E -->|">= 1024px"| F["Navbar center nav (desktop)"]
+    E -->|"< 1024px"| G["Bottom bar simetrica 4x icone+rotulo"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/index.css` | `purplewind` com `default: false` (alinhado a `DEFAULT_THEME = "light"`), escopo `:root:not([data-theme])` no bloco WCAG e font-stack nativa (`system-ui`) |
+| `src/lib/theme.ts`, `src/hooks/usePreferences.ts` | Fonte única da verdade para `DEFAULT_THEME`, `getStoredTheme` e `applyTheme` com evento `meuestoque:theme-change` |
+| `src/components/ExternalLink/ExternalLink.tsx` | Contraste WCAG AA/AAA (`text-base-content underline`) em todos os 33 temas |
+| `src/components/ThemeSelector/ThemeSelector.tsx` | Seletor com tema ativo + 4 swatches + chevron; drawer `z-50` com cabeçalho + `✕`, busca, grupos (`Recomendados`, `Claros`, `Escuros`), 4 swatches por tema e `safe-area` |
+| `src/hooks/useIsDesktop.ts`, `src/components/Navbar/Navbar.tsx`, `src/ComprasWebShell.tsx` | Bottom bar mobile simétrica (4 ícones + 4 rótulos + badge no ícone sem desalinhar texto, `text-base-content` de alto contraste) e navegação Desktop integrada ao `Navbar` com `data-testid` único |
+| `ShoppingListView.tsx`, `StockView.tsx`, `FreezerPage.tsx`, `ProfilePage.tsx` | Remoção de `Alarmes` duplicado, `lg:bottom-0` em `Finalizar compra`, contraste em `Configurações` e KPI `Descongelando`, chips com borda e touch targets `min-h-11` no mobile |
+
+#### Lógica de Decisão
+```text
+REGRA: useIsDesktop() garante que apenas um <nav> (desktop header OU mobile bottom bar) exista no DOM por vez, mantendo data-testid="nav-*" unico para testes E2E.
+REGRA: Estados ativos e links usam text-base-content sobre superficie com acento sutil (bg-primary/15), evitando falhas WCAG em temas pasteis/escuros.
+```
+
+#### Comportamento
+- `DEFAULT_THEME` unificado em `light`, sem vazar overrides WCAG para `dark`/`purplewind`.
+- Drawer de temas fica acima da bottom bar, permite buscar, visualizar paletas e fechar explicitamente.
+- Desktop (`>= 1024px`) exibe navegação horizontal no `Navbar`; mobile exibe bottom bar simétrica com 4 abas alinhadas.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck`
+- [x] `npm test`
+- [x] `npm run build`
+
 ### 📝 (09/12/2026) Fix/UX: Correções P0, acessibilidade base e integridade de dados (Issue #94 — PR #95)
 
 #### Arquitetura

@@ -16,7 +16,7 @@ import { ShoppingListItem } from "../shoppingListItem/ShoppingListItem";
 import { toUnit, type Unit } from "../../../../types/inventory.types";
 import { parseQuickShoppingInput } from "../../../../domain/quickShoppingParser";
 import { formatBrl } from "../../../../utils/formatters";
-import { BellOutlined, XOutlined, DeleteOutlined } from "@ant-design/icons";
+import { XOutlined, DeleteOutlined } from "@ant-design/icons";
 
 interface SmartShoppingDraft {
   name: string;
@@ -129,8 +129,6 @@ export const ShoppingListView = ({
   onSmartInputChange,
   priceAlarms = [],
   onConfigureAlarm,
-  onOpenPriceAlarms,
-  triggeredAlarmsCount = 0,
 }: ShoppingListViewProps): ReactElement => {
   // Bulk mode for shopping list (Spec Epic 1 + Epic 2). Mirrors the inventory action
   // bar but operates on shopping_list items via updateListItemValidityDate.
@@ -342,26 +340,9 @@ export const ShoppingListView = ({
                     size="sm"
                     onClick={onOpenTendaQuotes}
                     data-testid="tenda-quote-button"
-                    className="border border-base-300 text-xs sm:text-sm"
+                    className="border border-base-300 text-xs sm:text-sm min-h-11 sm:min-h-8"
                   >
                     Preços Tenda
-                  </Button>
-                )}
-                {onOpenPriceAlarms && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={onOpenPriceAlarms}
-                    data-testid="list-price-alarms-button"
-                    className="border border-base-300 text-xs sm:text-sm gap-1"
-                  >
-                    <BellOutlined />
-                    <span>Alarmes</span>
-                    {triggeredAlarmsCount > 0 && (
-                      <Badge variant="success" size="sm">
-                        {triggeredAlarmsCount}
-                      </Badge>
-                    )}
                   </Button>
                 )}
                 {onOpenImportModal && (
@@ -500,7 +481,7 @@ export const ShoppingListView = ({
                   key={cat}
                   variant={selectedCategory === cat ? "primary" : "ghost"}
                   size="sm"
-                  className="whitespace-nowrap rounded-full font-medium"
+                  className="whitespace-nowrap rounded-full font-medium min-h-11 sm:min-h-8 px-3.5"
                   onClick={() => setSelectedCategory(cat)}
                 >
                   {cat}
@@ -557,7 +538,7 @@ export const ShoppingListView = ({
 
       {!listBulk && checkedCount > 0 && onFinalizeShopping && (
         <div
-          className="fixed bottom-[calc(4rem_+_env(safe-area-inset-bottom))] left-0 right-0 z-20 bg-base-100 border-t border-base-300 px-4 py-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.08)]"
+          className="fixed bottom-[calc(4rem_+_env(safe-area-inset-bottom))] lg:bottom-0 left-0 right-0 z-20 bg-base-100 border-t border-base-300 px-4 py-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.08)]"
           data-testid="finalize-shopping-container"
         >
           <div className="max-w-4xl mx-auto w-full">

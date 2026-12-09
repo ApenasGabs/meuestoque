@@ -22,7 +22,7 @@ export const ExternalLink = ({
 }: ExternalLinkProps): ReactElement => {
   const defaultClasses =
     className ||
-    "text-primary hover:text-primary-focus underline transition-colors cursor-pointer";
+    "text-base-content font-medium underline underline-offset-2 decoration-base-content/60 hover:opacity-80 transition-opacity cursor-pointer";
 
   return (
     <a
