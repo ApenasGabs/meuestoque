@@ -39,20 +39,27 @@ export const Modal = ({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (open && !dialog.open) {
-      dialog.showModal();
-      document.body.style.overflow = "hidden";
-    } else if (!open && dialog.open) {
-      dialog.close();
-      document.body.style.overflow = "";
+    if (!open) {
+      if (dialog.open) dialog.close();
+      return;
     }
+
+    if (!dialog.open) dialog.showModal();
+    document.body.style.overflow = "hidden";
+
+    // Runs when `open` turns false and on unmount, so the body never stays locked.
+    return () => {
+      document.body.style.overflow = "";
+    };
   }, [open]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    // Native close (ESC, Android back) bypasses `open`; release the scroll lock here too.
     const handleClose = (): void => {
+      document.body.style.overflow = "";
       onClose();
     };
 
