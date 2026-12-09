@@ -24,3 +24,29 @@ export const formatDecimalPtBr = (value: number, maxFractionDigits = 2): string 
     maximumFractionDigits: maxFractionDigits,
   }).format(safeValue);
 };
+
+/**
+ * Formats an ISO date string (YYYY-MM-DD) as DD/MM/YYYY without timezone shifts.
+ */
+export const formatIsoDatePtBr = (isoDate: string | null | undefined): string => {
+  if (!isoDate) return "não informada";
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return isoDate;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+};
+
+/**
+ * Formats an ISO timestamp as "DD/MM/YYYY, HH:mm" in pt-BR (omitting noisy seconds).
+ */
+export const formatDateTimePtBr = (isoTimestamp: string | null | undefined): string => {
+  if (!isoTimestamp) return "Sem data";
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) return isoTimestamp;
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+};
