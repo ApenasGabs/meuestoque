@@ -5,6 +5,31 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.35.2](https://github.com/ApenasGabs/meuestoque/compare/v1.35.1...v1.35.2) (2026-12-09)
+
+### 🐛 Bug Fixes
+
+* 🐛 libera scroll do body ao fechar Modal por ESC ou voltar do Android (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([a820e2d](https://github.com/ApenasGabs/meuestoque/commit/a820e2da3832df6c2e1829c1c8207ffe8a3be21e))
+* 🐛 move CSS legado do index.css para [@layer](https://github.com/layer) e remove width 100vw (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([f5ef422](https://github.com/ApenasGabs/meuestoque/commit/f5ef4223858cea85f408f4c5e853810f02566432)), closes [html/body/#root](https://github.com/html/body//issues/root) [#e5e0d8](https://github.com/ApenasGabs/meuestoque/issues/e5e0d8)
+* 🐛 safe-area da barra inferior, min-h-screen duplicado e h1 sem estilo (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([14c1d62](https://github.com/ApenasGabs/meuestoque/commit/14c1d625e0485e496a4d039c1a9ebd1d86d47ac8))
+* **auth,profile:** 🐛 corrida pos-login, fallback/migration de profiles e changelog seguro (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([7ea4148](https://github.com/ApenasGabs/meuestoque/commit/7ea4148370749ca941120e3cdd1e13d037ef6727))
+* **list:** 🐛 parser pt-BR com virgula, quebra do lapis, formatacao BRL e toast compacto (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([36e0ff4](https://github.com/ApenasGabs/meuestoque/commit/36e0ff452758cb5767a62d9f109acbe4697c7998))
+* **stock:** 🐛 elimina dupla contagem, corrige barra verde e adiciona filtro Vencendo (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([a46e3b7](https://github.com/ApenasGabs/meuestoque/commit/a46e3b7b8dfce42bb2597697a70bdb08dedda58c))
+* **ui:** 🐛 acessibilidade em Drawer/Input/Toast, ref-count scroll lock e Analytics condicional (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([a3df78b](https://github.com/ApenasGabs/meuestoque/commit/a3df78b2691ad574f99f3cd1cf337af7e46ddcd9))
+* **ux:** 🐛 fase 2 CSS legado, a11y base e correções P0 (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([#95](https://github.com/ApenasGabs/meuestoque/issues/95)) ([028bca1](https://github.com/ApenasGabs/meuestoque/commit/028bca12b6ec074be2c681678f6891ad7aa03a87))
+
+### 📚 Documentation
+
+* 📚 registra correcoes da Fase 2 da auditoria visual no AI_KNOWLEDGE_BASE (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([b7e9f46](https://github.com/ApenasGabs/meuestoque/commit/b7e9f4609043ff077088443e1f009146b9d30161))
+
+### ♻️ Refactoring
+
+* **ui:** ♻️ atende apontamentos do agent-standards em Modal.test e Drawer (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([09c5683](https://github.com/ApenasGabs/meuestoque/commit/09c568387ec1c4a1fe4dd24473e1fe35abc8f0ab))
+
+### 🧪 Tests
+
+* 🧪 corrige corrida pos-login e seletores desatualizados no e2e autenticado (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([b276945](https://github.com/ApenasGabs/meuestoque/commit/b276945c037d71ee4afc8b14e572d144811f97b0))
+
 ## [1.35.1](https://github.com/ApenasGabs/meuestoque/compare/v1.35.0...v1.35.1) (2026-12-08)
 
 ### 🐛 Bug Fixes
