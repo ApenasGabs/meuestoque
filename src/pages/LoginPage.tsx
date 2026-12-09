@@ -1,11 +1,11 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { EyeInvisibleOutlined, EyeOutlined } from "@ant-design/icons";
 import { Alert } from "../components/Alert/Alert";
 import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
 import { Input } from "../components/Input/Input";
-import { useAppMode } from "../hooks/useAppMode";
 import { supabase } from "../lib/supabase";
 import { restoreGroupContext } from "../lib/webData";
 import { useAuthStore } from "../stores/authStore";
@@ -14,10 +14,10 @@ import { getPersistedGroupSnapshotForUser, useGroupStore } from "../stores/group
 export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
-  const { appTitle } = useAppMode();
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -85,11 +85,13 @@ export function LoginPage() {
   };
 
   return (
-    <main className="page auth">
+    <main className="page auth min-h-[calc(100vh-10rem)] flex flex-col justify-center">
       <Card>
-        <CardBody>
-          <h1 className="text-2xl font-bold mb-4">{appTitle}</h1>
-          <p>Entrar na sua conta</p>
+        <CardBody className="py-6">
+          <h1 className="text-2xl font-bold text-base-content">Entrar</h1>
+          <p className="text-sm text-base-content/70 mt-1">
+            Acesse sua conta para gerenciar lista e estoque
+          </p>
 
           <form onSubmit={onSubmit} className="form mt-6">
             <Input
@@ -97,17 +99,32 @@ export function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               type="email"
+              autoComplete="email"
               required
+              className="min-h-11"
               data-testid="login-email"
             />
-            <Input
-              label="Senha"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              type="password"
-              required
-              data-testid="login-password"
-            />
+            <div className="relative">
+              <Input
+                label="Senha"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                className="min-h-11 pr-12"
+                data-testid="login-password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((previous) => !previous)}
+                className="btn btn-ghost btn-xs btn-circle min-h-9 min-w-9 h-9 w-9 absolute right-1.5 bottom-1 text-base-content/70 hover:text-base-content"
+                aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                data-testid="login-toggle-password"
+              >
+                {showPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+              </button>
+            </div>
 
             {error && (
               <Alert type="error" data-testid="login-error">
@@ -118,21 +135,26 @@ export function LoginPage() {
             <Button
               type="submit"
               disabled={loading}
-              className="w-full"
+              className="w-full min-h-11"
               data-testid="login-submit"
             >
               {loading ? "Entrando..." : "Entrar"}
             </Button>
           </form>
+
+          <div className="mt-6 pt-4 border-t border-base-300 text-center text-sm text-base-content/80">
+            <span>Não tem conta? </span>
+            <button
+              type="button"
+              onClick={() => navigate("/register")}
+              className="font-semibold text-base-content underline underline-offset-2 hover:opacity-80 cursor-pointer min-h-11 inline-flex items-center px-1"
+              data-testid="login-register-link"
+            >
+              Criar conta
+            </button>
+          </div>
         </CardBody>
       </Card>
-
-      <p>
-        Não tem conta?{" "}
-        <Button variant="ghost" size="sm" onClick={() => navigate("/register")}>
-          Criar conta
-        </Button>
-      </p>
     </main>
   );
 }

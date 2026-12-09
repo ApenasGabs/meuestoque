@@ -43,6 +43,46 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (09/12/2026) Fix/UX: Polimento visual por tela — Lista, Congelados, Histórico, Login, Grupo e Perfil (Issue #94 — PR #97)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["ShoppingListView"] -->|"header limpo + menu Mais + pills sob demanda"| B["Mais itens acima da dobra"]
+    C["FreezerItemCard"] -->|"h-full + mt-auto + line-clamp-2"| D["Cards alinhados no desktop + Descartar WCAG"]
+    E["HistoryPage"] -->|"formatIsoDatePtBr / formatDateTimePtBr"| F["Data DD/MM/YYYY + edicao colapsavel"]
+    G["LoginPage / RegisterPage / GroupPage / ProfilePage"] --> H["Auth centralizado + links no card + useAppMode unificado"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/utils/formatters.ts` + `src/utils/stockStatus.test.ts` | Adicionados `formatIsoDatePtBr` (`DD/MM/YYYY`) e `formatDateTimePtBr` (`DD/MM/YYYY, HH:mm`) com testes |
+| `src/index.css` | `.card.form` com `padding: 16px 0` para eliminar padding lateral duplo com `CardBody` (`px-6`) |
+| `ShoppingListView.tsx`, `ShoppingListItem.tsx` | Cabeçalho sem truncamento (`A6`), 1 ação destaque (`Escanear Nota`) + `Lista inteligente` + menu `Mais` no mobile, pills do parser ocultos quando input vazio, `<CameraOutlined />` e `<InboxOutlined />` no lugar de `📸`/`📦`, largura `max-w-6xl` |
+| `FreezerItemCard.tsx`, `FreezerPage.tsx` | `h-full flex flex-col` + `mt-auto`, `line-clamp-2` nos títulos, botão `Descartar` com contraste WCAG (`bg-warning/15 text-base-content`), `Pronto` → `Descongelado`, tooltips `Descartar` vs `Excluir`, KPIs clicáveis |
+| `HistoryPage.tsx` | Datas padronizadas em `DD/MM/YYYY`, edição de data colapsável atrás de `Alterar data`, `Apagar histórico` em vermelho, `Voltar` com `<ArrowLeftOutlined />` |
+| `LoginPage.tsx`, `RegisterPage.tsx` | Auth centralizado verticalmente, link `Criar conta`/`Entrar` dentro do card, toggle mostrar/ocultar senha, remoção do título `Meu Estoque` duplicado no login |
+| `GroupPage.tsx`, `ProfilePage.tsx` | Código único + feedback `Código copiado!`, `Ir para a lista` primário, `Sair do grupo` em vermelho (`btn-outline btn-error`), `appTitle` alinhado a `useAppMode()` e `Voltar` com `<ArrowLeftOutlined />` |
+
+#### Lógica de Decisão
+```text
+REGRA: Pills de preview do parser so aparecem enquanto o usuario digita (smartInput.trim().length > 0).
+REGRA: Acoes destrutivas (Sair da conta, Sair do grupo, Apagar historico) usam variante de erro semantica (text-error / btn-error).
+REGRA: ProfilePage deriva appTitle de useAppMode() para manter consistencia com Navbar e document.title.
+```
+
+#### Comportamento
+- Mais itens da Lista visíveis antes do scroll no Galaxy S24 Ultra e `375px`, sem truncamento do resumo no desktop/tablet.
+- Cards de Congelados com títulos legíveis, botão `Descartar` com alto contraste e rodapé alinhado em 3 colunas.
+- Histórico padronizado em `DD/MM/YYYY` e mais compacto com edição de data sob demanda.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck`
+- [x] `npm test`
+- [x] `npm run build`
+- [x] Validação visual Browserless (`375`, `412`, `768`, `1440`)
+
 ### 📝 (09/12/2026) Fix/UI: Temas, contraste WCAG, navegação responsiva e touch targets (Issue #94 — PR #96)
 
 #### Arquitetura

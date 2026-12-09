@@ -24,6 +24,7 @@ export function GroupPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successCode, setSuccessCode] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
   const navigate = useNavigate();
   const userId = useAuthStore((state) => state.userId);
   const userName = useAuthStore((state) => state.userName);
@@ -151,10 +152,12 @@ export function GroupPage() {
     }
   }
 
-  async function copyInviteCode() {
+  const copyInviteCode = async (): Promise<void> => {
     if (!groupCode || !navigator.clipboard) return;
     await navigator.clipboard.writeText(groupCode);
-  }
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 2000);
+  };
 
   return (
     <main className="page">
@@ -178,34 +181,42 @@ export function GroupPage() {
               <h2 className="text-xl font-semibold" data-testid="group-heading">
                 {groupNameActive ?? "Nenhum grupo ativo"}
               </h2>
-              {groupCode ? <Badge variant="info">{groupCode}</Badge> : null}
+              {groupCode ? (
+                <Badge variant="info" className="font-mono">
+                  {groupCode}
+                </Badge>
+              ) : (
+                <p className="muted text-sm">Nenhum código disponível no momento.</p>
+              )}
             </div>
-            <p className="muted">
-              {groupCode
-                ? `Código: ${groupCode}`
-                : "Nenhum código disponível no momento."}
-            </p>
             {groupId && (
-              <div className="actions-row">
-                <Button type="button" onClick={copyInviteCode}>
-                  Copiar código
-                </Button>
+              <div className="actions-row pt-1">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="primary"
+                  className="min-h-11 sm:min-h-9"
                   onClick={() => navigate("/list")}
                 >
                   Ir para a lista
                 </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={handleLeaveGroup}
-                    disabled={loading}
-                    data-testid="leave-group-button"
-                  >
-                    Sair do grupo
-                  </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="border border-base-300 min-h-11 sm:min-h-9"
+                  onClick={copyInviteCode}
+                >
+                  {copiedCode ? "Código copiado!" : "Copiar código"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="btn-outline btn-error min-h-11 sm:min-h-9"
+                  onClick={handleLeaveGroup}
+                  disabled={loading}
+                  data-testid="leave-group-button"
+                >
+                  Sair do grupo
+                </Button>
               </div>
             )}
           </section>

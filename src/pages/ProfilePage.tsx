@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ArrowLeftOutlined } from "@ant-design/icons";
 import { Alert } from "../components/Alert/Alert";
 import { Badge } from "../components/Badge/Badge";
 import { Button } from "../components/Button/Button";
@@ -8,6 +9,7 @@ import { Card, CardBody } from "../components/Card/Card";
 import { Fieldset } from "../components/Fieldset/Fieldset";
 import { McpKeysSection } from "../components/McpKeysSection/McpKeysSection";
 import ThemeSelector from "../components/ThemeSelector/ThemeSelector";
+import { useAppMode } from "../hooks/useAppMode";
 import {
   FONT_SIZE_LABELS,
   FONT_SIZE_OPTIONS,
@@ -66,7 +68,7 @@ export const ProfilePage = (): ReactElement => {
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const isShared = members.length > 1;
+  const { isShared } = useAppMode();
   const appTitle = isShared ? "NossoEstoque" : "MeuEstoque";
   const appName = appTitle.toLowerCase();
 
@@ -170,8 +172,15 @@ export const ProfilePage = (): ReactElement => {
             <h1 className="text-2xl font-semibold tracking-tight">Perfil</h1>
             <p className="text-sm text-base-content/70">{userName ?? "Usuário autenticado"}</p>
           </div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => navigate("/list")}>
-            Voltar
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 min-h-11 sm:min-h-9"
+            onClick={() => navigate("/list")}
+          >
+            <ArrowLeftOutlined aria-hidden="true" />
+            <span>Voltar</span>
           </Button>
         </div>
       </header>
