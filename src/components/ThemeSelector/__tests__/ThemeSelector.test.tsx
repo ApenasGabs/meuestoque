@@ -309,4 +309,34 @@ describe("ThemeSelector", () => {
       }
     });
   });
+
+  describe("Busca, agrupamento e fechamento", () => {
+    it("exibe grupos Recomendados, Claros e Escuros", () => {
+      render(<ThemeSelector />);
+      expect(screen.getByText("Recomendados")).toBeInTheDocument();
+      expect(screen.getByText("Claros")).toBeInTheDocument();
+      expect(screen.getByText("Escuros")).toBeInTheDocument();
+    });
+
+    it("filtra temas pelo campo de busca e mostra estado vazio", () => {
+      render(<ThemeSelector />);
+      const searchInput = screen.getByTestId("theme-search-input");
+
+      fireEvent.change(searchInput, { target: { value: "purple" } });
+      expect(screen.getByTestId("theme-option-purplewind")).toBeInTheDocument();
+      expect(screen.queryByTestId("theme-option-cyberpunk")).not.toBeInTheDocument();
+
+      fireEvent.change(searchInput, { target: { value: "tema-inexistente-xyz" } });
+      expect(screen.getByText("Nenhum tema encontrado.")).toBeInTheDocument();
+    });
+
+    it("fecha o drawer ao clicar no botao explicito de fechar", () => {
+      render(<ThemeSelector />);
+      const toggle = screen.getByTestId("theme-drawer-toggle") as HTMLInputElement;
+      toggle.checked = true;
+
+      fireEvent.click(screen.getByTestId("theme-drawer-close"));
+      expect(toggle.checked).toBe(false);
+    });
+  });
 });
