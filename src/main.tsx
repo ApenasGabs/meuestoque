@@ -5,14 +5,19 @@ import "./index.css";
 import App from "./App.tsx";
 import { SessionBootstrap } from "./components/SessionBootstrap";
 import { applyStoredPreferences } from "./hooks/usePreferences";
-import { Analytics } from "@vercel/analytics/react"
+import { Analytics } from "@vercel/analytics/react";
+
 applyStoredPreferences();
+
+const isVercelAnalyticsEnabled =
+  import.meta.env.VITE_ENABLE_VERCEL_ANALYTICS === "true" ||
+  (typeof window !== "undefined" && window.location.hostname.endsWith(".vercel.app"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <SessionBootstrap />
-    <Analytics/>
+      {isVercelAnalyticsEnabled ? <Analytics /> : null}
       <App />
     </BrowserRouter>
   </StrictMode>,

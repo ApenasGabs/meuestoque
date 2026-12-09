@@ -30,19 +30,21 @@ const submitLogin = async (page: Page, email: string, password: string): Promise
 const ensureInListPage = async (page: Page): Promise<void> => {
   await expect(page).toHaveURL(/\/(group|list)(?:[?#].*)?$/);
 
-  if (page.url().includes("/group")) {
-    const groupName = `e2e-grupo-${Date.now()}`;
+  // Login passes through /group while the active group is restored; wait for it to settle.
+  const reachedList = await page
+    .waitForURL(/\/list(?:[?#].*)?$/, { timeout: 10000 })
+    .then(() => true)
+    .catch(() => false);
 
-    await page.getByLabel("Nome do grupo").fill(groupName);
-    await page.getByRole("button", { name: "Criar" }).click();
-
+  if (!reachedList) {
     const goToListButton = page.getByRole("button", { name: "Ir para a lista" });
-    const continueButton = page.getByRole("button", { name: "Continuar" });
 
     if (await goToListButton.isVisible()) {
       await goToListButton.click();
     } else {
-      await continueButton.click();
+      await page.getByLabel("Nome do grupo").fill(`e2e-grupo-${Date.now()}`);
+      await page.getByRole("button", { name: "Criar" }).click();
+      await page.getByRole("button", { name: /Ir para a lista|Continuar/ }).first().click();
     }
   }
 
@@ -71,9 +73,13 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
     await page.getByPlaceholder("Nome, quantidade, valor").fill(`${listItemName}, 2, 9.90`);
     await page.getByRole("button", { name: "Adicionar" }).click();
 
-    const listItemCard = page.locator(".card").filter({ hasText: listItemName }).first();
+    const listItemCard = page
+      .locator("div")
+      .filter({ has: page.getByText(listItemName, { exact: true }) })
+      .filter({ has: page.getByTestId("remove-item-button") })
+      .last();
     await expect(listItemCard).toBeVisible();
-    await listItemCard.getByRole("button", { name: "Excluir" }).click();
+    await listItemCard.getByTestId("remove-item-button").click();
     await expect(page.getByText(listItemName)).toHaveCount(0);
 
     await page.getByTestId("nav-stock").click();
@@ -84,17 +90,17 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
     await page.getByLabel("Nome do produto").fill(stockItemName);
     await page.getByLabel("Qtd atual").fill("3");
     await page.getByLabel("Mínimo").fill("1");
-    await page.getByLabel("Unidade").fill("un");
-    await page.getByRole("button", { name: "Adicionar" }).click();
+    await page.getByTestId("product-save-button").click();
 
     const stockCard = page
       .locator('[data-testid^="product-card-"]')
       .filter({ hasText: stockItemName })
       .first();
     await expect(stockCard).toBeVisible();
-    await expect(stockCard.getByText("Pendente Validade")).toBeVisible();
+    await expect(stockCard.getByText("Validade?")).toBeVisible();
 
-    await stockCard.click();
+    // Click the name: the card center holds the add-to-list action on compact cards.
+    await stockCard.getByText(stockItemName, { exact: true }).click();
     await expect(page.getByRole("heading", { name: "Data de validade" })).toBeVisible();
 
     const tomorrow = new Date();
@@ -108,6 +114,7 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
     const removeButton = page.getByRole("button", { name: `Remover ${stockItemName}` });
     await expect(removeButton).toBeVisible();
     await removeButton.click();
+    await page.getByRole("button", { name: "Remover", exact: true }).click();
 
     await expect(page.getByText(stockItemName)).toHaveCount(0);
   });

@@ -167,7 +167,7 @@ export const McpKeysSection = ({ appName, appTitle }: McpKeysSectionProps): Reac
           <label className="label cursor-pointer gap-2">
             <input
               type="checkbox"
-              className="checkbox checkbox-sm"
+              className="checkbox checkbox-sm rounded border-base-content/40"
               checked={readOnly}
               onChange={(e) => setReadOnly(e.target.checked)}
               data-testid="mcp-key-readonly-checkbox"

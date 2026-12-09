@@ -43,6 +43,99 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (09/12/2026) Fix/UX: Correções P0, acessibilidade base e integridade de dados (Issue #94 — PR #95)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Modal / Drawer"] -->|"ref-count"| B["utils/bodyScrollLock.ts"]
+    C["ComprasWebShell / StockView / CategorySection / ProductCard"] --> D["utils/stockStatus.ts (fonte unica)"]
+    E["ShoppingListView"] --> F["domain/quickShoppingParser.ts (pt-BR + R$)"]
+    G["ProfilePage changelog"] --> H["utils/inlineMarkdown.ts (sem innerHTML)"]
+    I["loadMembers"] -->|"fallback userIds"| J["profiles + migration trigger/backfill"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/utils/bodyScrollLock.ts` | Lock de scroll com ref-count preservando `overflow` anterior entre `Modal` e `Drawer` |
+| `src/utils/stockStatus.ts` + `stockStatus.test.ts` | Regras únicas (`isStockOut`, `isStockLow` `< minStock`, `getStockProgressColor` com `bg-success` alcançável, `countStockAlerts` sem dupla contagem, `isStockExpiring`) |
+| `src/utils/formatters.ts` | `formatBrl` e `formatDecimalPtBr` via `Intl.NumberFormat("pt-BR")` |
+| `src/utils/inlineMarkdown.ts` | Parser seguro (`**negrito**`, `` `code` ``, `[label](url)`) em tokens React sem `innerHTML` |
+| `src/domain/quickShoppingParser.ts` + `quickShoppingParser.test.ts` | Parser de item rápido preservando vírgula decimal pt-BR (`Arroz 5kg R$ 28,90`, `Banana, 1,5, 6,90`, `Leite, 2x1L, 11,90`) |
+| `src/components/Drawer/Drawer.tsx` + `Drawer.test.tsx` | Botão `✕` obrigatório, `role="dialog"`, `aria-modal`, focus trap, retorno de foco, remoção de `width: 100vw` e `scrollbar-hide`, ref-count scroll lock |
+| `src/components/Modal/Modal.tsx` + `Modal.test.tsx` | Ref-count scroll lock + remoção de `scrollbar-hide` + testes cobrindo `dialog.close()` e interação com `Drawer` |
+| `src/components/Toast/Toast.tsx` + `Toast.test.tsx` | Posição abaixo do header (`top-16`), `max-w-md`, `role="status"`/`alert`, botão `✕` para dispensar |
+| `src/components/Input/Input.tsx` | Associação `<label htmlFor>` via `useId()`, `aria-invalid` e `aria-describedby` |
+| `src/components/Footer/Footer.tsx`, `Navbar/Navbar.tsx`, `Scanner/NfceScannerModal.tsx` | Espaço em `"❤️ por"`, `<span>` não-clicável no título do Navbar, botão `✕` e CTA `Carregar` no fallback `!canUseCamera` |
+| `src/main.tsx` | `<Analytics />` condicionado ao ambiente Vercel (`VITE_ENABLE_VERCEL_ANALYTICS` / `.vercel.app`) |
+| `src/index.css`, `GroupPage.tsx`, `StockItemDetailsPage.tsx` | Remoção definitiva de `.tabs` e `.grid` legados e da `<nav className="tabs">` duplicada; `mb-4` no header |
+| `src/pages/LoginPage.tsx`, `SessionBootstrap.tsx` | Eliminação da corrida pós-login (`/group` → `/list`) adiando `setUser()` até restaurar o grupo |
+| `src/lib/webData.ts`, `supabase/migrations/20261209_01_profiles_auto_create_and_backfill.sql` | `loadMembers` iterando por `userIds` com fallback + migration idempotente com trigger `on_auth_user_created_profile` e backfill |
+| `src/pages/ProfilePage.tsx`, `ThemeSelector.tsx`, `McpKeysSection.tsx`, `usePreferences.ts` | Changelog parseado com `break-words`, `storedTheme` reativo, feedback `Código copiado!`, `Sair da conta` em card `Conta` (`btn-outline btn-error`), badge `Ativo` em `Trocar grupo`, `z-50` no drawer de temas, checkbox quadrado visível, `"Extra pequeno"` |
+| `src/features/inventory/**`, `ComprasWebShell.tsx`, `StockPageNew.tsx`, `HistoryPage.tsx`, `TendaPriceDrawer.tsx`, `PriceAlarmsDrawer.tsx`, `priceAlarmStore.ts` | Linha única nome + lápis e subtotal mobile na Lista, remoção de `backdrop-blur`, filtro `Vencendo`, `Consumir -1` desabilitado zerado + fix long-press touch, `BarChartOutlined`/`SyncOutlined`, FAB `md:hidden`, `aria-current="page"`, toast compacto de alarmes, `formatBrl`, CEP via `VITE_DEFAULT_TENDA_CEP` com `<label>` |
+
+#### Lógica de Decisão
+```text
+REGRA: isStockLow(qty, min) e isStockOut(qty) sao mutuamente exclusivos (qty > 0 && min > 0 && qty < min vs qty <= 0) para impedir dupla contagem.
+REGRA: Modal e Drawer usam bodyScrollLock ref-counted; overlays montados fechados nunca alteram document.body.style.overflow.
+REGRA: Parser de item rapido preserva virgula decimal diretamente entre digitos (ex: 28,90 / 1,5) e aceita R$ natural.
+REGRA: Analytics da Vercel so e montado em runtime Vercel para evitar pageerror em self-hosting.
+```
+
+#### Comportamento
+- Drawers e toasts agora sempre possuem saída explícita (`✕`) e não bloqueiam o header ou o foco por teclado.
+- Contagens e barras de progresso do estoque refletem o estado real (verde em `>= minStock`, amarelo abaixo, vermelho zerado).
+- Login com grupo ativo navega direto para `/list` sem piscar em `/group`.
+- `/profile` exibe membros mesmo sem linha prévia em `profiles`, renderiza changelog sem Markdown cru nem corte lateral e separa `Sair da conta` em seção própria.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck`
+- [x] `npm test` (suíte completa incluindo novos testes)
+- [x] `npm run build`
+
+### 📝 (08/12/2026) Fix/UI: CSS legado em @layer, scroll do Modal, safe-area e títulos (Issue #94 — Fase 2)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["src/index.css (legado v0)"] -->|"@layer base / components"| B["Tailwind utilities + daisyUI (camada utilities)"]
+    B --> C["grid-cols-*, flex, pb-* voltam a valer"]
+    D["Modal.tsx"] -->|"cleanup do efeito + evento close"| E["document.body.style.overflow liberado"]
+    F["ComprasWebShell / FAB / barra Finalizar"] -->|"env(safe-area-inset-bottom) + viewport-fit=cover"| G["Barra inferior acima do gesto do sistema"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/index.css` | Regras legadas movidas para `@layer base`/`@layer components`; removidos `width:100vw`, cores fixas (`white`, `#e5e0d8`, `rgba(42,42,42,.72)`) e classes mortas (`.error`, `.total`, `.hint`, `.two-cols`, `.modal-header`, `.modal-backdrop`, `.modal-card`, `.category-grid`, `.row`). Temas e bloco WCAG intocados (Fase 3). |
+| `src/components/Modal/Modal.tsx` + `Modal.test.tsx` | Bloqueio de scroll com cleanup; `close` nativo (ESC/voltar do Android) libera o body. 3 testes novos. |
+| `src/ComprasWebShell.tsx`, `StockPageNew.tsx`, `ShoppingListView.tsx`, `index.html` | Safe-area inferior; `pb` do shell só quando a barra existe; `viewport-fit=cover`; `lang="pt-BR"`. |
+| `ListPageNew.tsx`, `StockPageNew.tsx`, `FreezerPage.tsx` | Removido `min-h-screen` aninhado no shell. |
+| `NotFoundPage.tsx`, `HistoryPage.tsx`, `StockItemDetailsPage.tsx` | `h1` com `text-2xl font-bold`. |
+| `FreezerPage.tsx`, `FreezerItemCard.tsx`, `FreezerItemModal.tsx` | Removidos os `!` de contorno em `grid-cols-*`. |
+| `e2e/general/auth-and-core-flow.spec.ts` | Corrida pós-login (`/group` → `/list`) e seletores desatualizados (`.card`, select de Unidade, badge `Validade?`, confirmação de remoção). |
+
+#### Lógica de Decisão
+```text
+REGRA: CSS sem @layer vence qualquer utilitário do Tailwind v4 (inclusive daisyUI). Estilo global novo SEMPRE dentro de @layer base/components.
+REGRA: Nunca usar cor literal em CSS global; usar var(--color-*) do tema.
+REGRA: html/body não usam width:100vw nem overflow-x:hidden (quebra a propagação do overflow e o bloqueio de scroll); usar overflow-x:clip no body.
+REGRA: Telas dentro do shell não repetem min-h-screen.
+```
+
+#### Comportamento
+- Grids de 2/3 colunas (Histórico de Consumo, Novo produto) voltam a ter as colunas declaradas.
+- Perfil e Detalhe do item legíveis no tema escuro (contraste do título 1,07:1 → 14,75:1).
+- Desktop sem corte de 15px à direita; páginas curtas não rolam mais.
+- Fechar modal com ESC ou voltar do Android não deixa a página travada; com modal aberto o fundo não rola.
+
+#### Checklist de Aceite
+- [x] `npm run check` (lint + typecheck)
+- [x] `npm test` (47 arquivos / 399 testes)
+- [x] `npm run build`
+- [x] `npm run e2e:ci` (11/11)
+
 ### 🔍 (08/12/2026) Feat: Eficiência de Contexto, Busca, Paginação e `get_context` no MCP — Pacote 2/3 (Issue #87)
 
 #### Arquitetura

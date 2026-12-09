@@ -18,6 +18,7 @@ import {
 import { ShoppingCartOutlined } from "@ant-design/icons";
 import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
+import { formatBrl } from "../utils/formatters";
 
 export function HistoryPage() {
   const groupId = useGroupStore((state) => state.groupId);
@@ -165,9 +166,9 @@ export function HistoryPage() {
         {notice}
       </Toast>
 
-      <header className="page-header">
+      <header className="page-header mb-4">
         <div>
-          <h1>Histórico</h1>
+          <h1 className="text-2xl font-bold">Histórico</h1>
           <p>{groupName ?? "Grupo ativo"}</p>
         </div>
         <Button type="button" variant="ghost" onClick={() => navigate("/list")}>
@@ -200,7 +201,7 @@ export function HistoryPage() {
                       </p>
                     </div>
                     <Badge variant={list.total !== null ? "success" : "warning"}>
-                      {list.total !== null ? `R$ ${list.total.toFixed(2)}` : "Sem total"}
+                      {list.total !== null ? formatBrl(list.total) : "Sem total"}
                     </Badge>
                   </div>
 
@@ -227,12 +228,12 @@ export function HistoryPage() {
                               <div className="flex items-center gap-2 shrink-0">
                                 {(item.preco_total ?? item.preco) !== null && (
                                   <div className="flex flex-col items-end">
-                                    <span className="font-bold text-xs text-primary">
-                                      R$ {((item.preco_total ?? item.preco) as number).toFixed(2)}
+                                    <span className="font-bold text-xs text-base-content tabular-nums">
+                                      {formatBrl((item.preco_total ?? item.preco) as number)}
                                     </span>
                                     {item.preco_unitario != null && item.unidade && (
-                                      <span className="text-[10px] text-base-content/40 tabular-nums">
-                                        R$ {item.preco_unitario.toFixed(2)}/{item.unidade}
+                                      <span className="text-xs text-base-content/65 tabular-nums">
+                                        {formatBrl(item.preco_unitario)}/{item.unidade}
                                       </span>
                                     )}
                                   </div>

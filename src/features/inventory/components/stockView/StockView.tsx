@@ -4,6 +4,7 @@ import { Button } from "../../../../components/Button/Button";
 import { Drawer } from "../../../../components/Drawer/Drawer";
 import { Input } from "../../../../components/Input/Input";
 import type { InventoryCategory, InventoryProduct, StockFilter } from "../../types";
+import { countStockAlerts, isStockExpiring, isStockLow, isStockOut } from "../../../../utils/stockStatus";
 import type { PriceAlarm } from "../../../../services/priceAlarmService";
 import { CategorySection } from "../categorySection/CategorySection";
 import { ConsumptionHistoryDrawer } from "../consumptionHistory/ConsumptionHistoryDrawer";
@@ -123,9 +124,14 @@ export const StockView = ({
     const pending = products.filter((product) => product.needsValidity);
     if (!hasFilters) return pending;
     return pending.filter((product) => {
-      const isLow = product.quantity > 0 && product.quantity <= product.minStock;
-      const isOut = product.quantity === 0;
-      return (filters.includes("low") && isLow) || (filters.includes("out") && isOut);
+      const isLow = isStockLow(product.quantity, product.minStock);
+      const isOut = isStockOut(product.quantity);
+      const isExpiring = isStockExpiring(product.validityDate);
+      return (
+        (filters.includes("low") && isLow) ||
+        (filters.includes("out") && isOut) ||
+        (filters.includes("expiring") && isExpiring)
+      );
     });
   }, [products, hasFilters, filters]);
 
@@ -139,10 +145,14 @@ export const StockView = ({
 
       const matchesSearch =
         normalizedSearch.length === 0 || product.name.toLowerCase().includes(normalizedSearch);
-      const isLow = product.quantity > 0 && product.quantity <= product.minStock;
-      const isOut = product.quantity === 0;
+      const isLow = isStockLow(product.quantity, product.minStock);
+      const isOut = isStockOut(product.quantity);
+      const isExpiring = isStockExpiring(product.validityDate);
       const matchesFilter =
-        !hasFilters || (filters.includes("low") && isLow) || (filters.includes("out") && isOut);
+        !hasFilters ||
+        (filters.includes("low") && isLow) ||
+        (filters.includes("out") && isOut) ||
+        (filters.includes("expiring") && isExpiring);
 
       return matchesSearch && matchesFilter;
     });
@@ -185,18 +195,14 @@ export const StockView = ({
     return grouped;
   }, [categories, pendingProducts]);
 
-  const lowStockCount = products.filter((product) => product.quantity <= product.minStock).length;
-  const outOfStockCount = products.filter((product) => product.quantity === 0).length;
-  const expiringCount = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const sevenDaysLater = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
-    return products.filter((product) => {
-      if (!product.validityDate) return false;
-      const expiry = new Date(product.validityDate + "T00:00:00");
-      return expiry <= sevenDaysLater;
-    }).length;
-  }, [products]);
+  const { lowCount: lowStockCount, outCount: outOfStockCount } = useMemo(
+    () => countStockAlerts(products),
+    [products],
+  );
+  const expiringCount = useMemo(
+    () => products.filter((product) => isStockExpiring(product.validityDate)).length,
+    [products],
+  );
 
   const selectedProductsDetails = useMemo(() => {
     return products.filter((p) => selectedItems.includes(p.id));
@@ -390,6 +396,15 @@ export const StockView = ({
                 data-testid="filter-out"
               >
                 Zerados
+              </Button>
+              <Button
+                variant={filters.includes("expiring") ? "primary" : "ghost"}
+                size="sm"
+                className="rounded-full"
+                onClick={() => onToggleFilter("expiring")}
+                data-testid="filter-expiring"
+              >
+                Vencendo{expiringCount > 0 ? ` (${expiringCount})` : ""}
               </Button>
             </div>
           </>

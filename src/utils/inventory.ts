@@ -1,4 +1,5 @@
 import type { StockItem } from "../types/inventory.types";
+import { isStockLow } from "./stockStatus";
 
 export const CATEGORIES = [
   "Laticinios",
@@ -12,7 +13,7 @@ export const CATEGORIES = [
   "Outros",
 ] as const;
 
-export const isLow = (item: StockItem): boolean => item.qty <= item.min;
+export const isLow = (item: StockItem): boolean => isStockLow(item.qty, item.min);
 
 export const isExpiringSoon = (item: StockItem): boolean => {
   const soon = new Date();

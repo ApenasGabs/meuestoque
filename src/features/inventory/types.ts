@@ -57,4 +57,4 @@ export interface InventoryShoppingListItem {
 }
 
 export type InventoryTab = "stock" | "list" | "settings";
-export type StockFilter = "low" | "out";
+export type StockFilter = "low" | "out" | "expiring";

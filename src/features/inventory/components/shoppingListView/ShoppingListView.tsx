@@ -14,6 +14,8 @@ import {
 import type { InventoryProduct, InventoryShoppingListItem } from "../../types";
 import { ShoppingListItem } from "../shoppingListItem/ShoppingListItem";
 import { toUnit, type Unit } from "../../../../types/inventory.types";
+import { parseQuickShoppingInput } from "../../../../domain/quickShoppingParser";
+import { formatBrl } from "../../../../utils/formatters";
 import { BellOutlined, XOutlined, DeleteOutlined } from "@ant-design/icons";
 
 interface SmartShoppingDraft {
@@ -155,44 +157,12 @@ export const ShoppingListView = ({
   ];
 
   const parsedDraft = useMemo<SmartShoppingDraft>(() => {
-    const parts = smartInput
-      .split(",")
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0);
-
-    const name = parts[0] ?? "";
-    const rawQty = parts[1] ?? "";
-    const priceValue = parts[2] ? Number.parseFloat(parts[2].replace(",", ".")) : null;
-
-    // Parse '2x5kg' or '2X5Kg' format — quantity × pack size
-    const packMatch = rawQty.match(/^(\d+(?:[.,]\d+)?)\s*[xX]\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z]*)$/);
-    let quantity = 1;
-    let packSize: number | null = null;
-    let packUnit: Unit | null = null;
-    let hasQuantity = false;
-
-    if (packMatch) {
-      const qtyVal = Number.parseFloat(packMatch[1].replace(",", "."));
-      const sizeVal = Number.parseFloat(packMatch[2].replace(",", "."));
-      hasQuantity = Number.isFinite(qtyVal) && qtyVal > 0;
-      quantity = hasQuantity ? qtyVal : 1;
-      packSize = Number.isFinite(sizeVal) && sizeVal > 0 ? sizeVal : null;
-      packUnit = packMatch[3] ? toUnit(packMatch[3]) : selectedUnit;
-    } else {
-      const quantityValue = rawQty ? Number.parseFloat(rawQty.replace(",", ".")) : 1;
-      hasQuantity = parts.length >= 2 && !Number.isNaN(quantityValue) && quantityValue > 0;
-      quantity = hasQuantity ? quantityValue : 1;
-    }
+    const parsed = parseQuickShoppingInput(smartInput, selectedUnit);
 
     return {
-      name,
-      quantity,
-      price: priceValue !== null && !Number.isNaN(priceValue) ? priceValue : null,
-      hasQuantity,
+      ...parsed,
       unit: selectedUnit,
       category: selectedCategoryForDraft,
-      packSize,
-      packUnit,
     };
   }, [selectedCategoryForDraft, selectedUnit, smartInput]);
 
@@ -353,7 +323,7 @@ export const ShoppingListView = ({
                 </h1>
                 <p className="text-xs text-base-content/60 truncate">
                   {uncheckedCount} pendentes · {checkedCount} comprados
-                  {totalValue > 0 && ` · R$ ${totalValue.toFixed(2).replace(".", ",")}`}
+                  {totalValue > 0 && ` · ${formatBrl(totalValue)}`}
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5 sm:gap-2 shrink-0">
@@ -468,7 +438,7 @@ export const ShoppingListView = ({
                 </Badge>
 
                 <Badge variant="warning" size="sm">
-                  R$ {parsedDraft?.price?.toFixed(2).replace(".", ",") || 0}
+                  {parsedDraft?.price != null ? formatBrl(parsedDraft.price) : "R$ 0"}
                 </Badge>
                 {parsedDraft.hasQuantity && (
                   <div className="flex items-center gap-1.5">
@@ -524,7 +494,7 @@ export const ShoppingListView = ({
               </div>
             </div>
 
-            <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-hide -mx-2 px-2">
+            <div className="flex overflow-x-auto gap-2 pb-1 -mx-2 px-2">
               {categories.map((cat) => (
                 <Button
                   key={cat}
@@ -587,7 +557,7 @@ export const ShoppingListView = ({
 
       {!listBulk && checkedCount > 0 && onFinalizeShopping && (
         <div
-          className="fixed bottom-16 left-0 right-0 z-20 bg-base-100/95 backdrop-blur border-t border-base-300 px-4 py-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.08)]"
+          className="fixed bottom-[calc(4rem_+_env(safe-area-inset-bottom))] left-0 right-0 z-20 bg-base-100 border-t border-base-300 px-4 py-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.08)]"
           data-testid="finalize-shopping-container"
         >
           <div className="max-w-4xl mx-auto w-full">

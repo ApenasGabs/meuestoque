@@ -13,7 +13,7 @@ const FONT_SIZE_CLASSES: Record<FontSize, string> = {
 };
 
 export const FONT_SIZE_LABELS: Record<FontSize, string> = {
-  xs: "XS",
+  xs: "Extra pequeno",
   sm: "Pequeno",
   md: "Normal",
   lg: "Grande",

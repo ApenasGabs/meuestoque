@@ -98,6 +98,8 @@ interface PriceAlarmRow {
   updated_at: string;
 }
 
+import { formatBrl } from "../utils/formatters";
+
 const DAILY_RENOTIFY_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const HISTORY_LOOKBACK_DAYS = 14;
 
@@ -108,7 +110,7 @@ const HISTORY_LOOKBACK_DAYS = 14;
  * @returns String formatada como "R$ 0,00"
  */
 export const formatCurrencyBrl = (value: number): string => {
-  return `R$ ${value.toFixed(2).replace(".", ",")}`;
+  return formatBrl(value);
 };
 
 /**

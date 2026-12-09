@@ -10,6 +10,7 @@ import { useGroupStore } from "../../stores/groupStore";
 import { useStockStore } from "../../stores/stockStore";
 import { useAuthStore } from "../../stores/authStore";
 import { toUnit } from "../../types/inventory.types";
+import { countStockAlerts } from "../../utils/stockStatus";
 
 /**
  * Bridge hook between new inventory UI and Supabase-backed stores.
@@ -110,13 +111,8 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
 
   const categories = useMemo(() => extractCategories(items), [items]);
 
-  const lowStockCount = useMemo(
-    () => products.filter((product) => product.quantity <= product.minStock).length,
-    [products],
-  );
-
-  const outOfStockCount = useMemo(
-    () => products.filter((product) => product.quantity === 0).length,
+  const { lowCount: lowStockCount, outCount: outOfStockCount } = useMemo(
+    () => countStockAlerts(products),
     [products],
   );
 

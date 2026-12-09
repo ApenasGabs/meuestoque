@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useId, type ReactElement } from "react";
 
 interface InputProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
@@ -29,8 +29,12 @@ export const Input = ({
   error,
   helperText,
   className = "",
+  id,
   ...props
 }: InputProps): ReactElement => {
+  const generatedId = useId();
+  const inputId = id ?? (label ? generatedId : undefined);
+  const messageId = error || helperText ? `${generatedId}-message` : undefined;
   const variantClasses: Record<string, string> = {
     bordered: "input-bordered",
     filled: "input-filled",
@@ -52,23 +56,26 @@ export const Input = ({
   return (
     <div className={isFullWidth ? "w-full" : ""}>
       {label && (
-        <label className="label">
+        <label htmlFor={inputId} className="label">
           <span className="label-text">{label}</span>
         </label>
       )}
       <input
+        id={inputId}
+        aria-invalid={error ? true : props["aria-invalid"]}
+        aria-describedby={props["aria-describedby"] ?? messageId}
         className={`input ${isFullWidth ? "w-full" : ""} ${variantClass} ${sizeClass} ${hasError} ${className}`.trim()}
         {...props}
       />
       {error && (
-        <label className="label">
+        <p id={messageId} className="label py-1">
           <span className="label-text-alt text-error">{error}</span>
-        </label>
+        </p>
       )}
       {helperText && !error && (
-        <label className="label">
+        <p id={messageId} className="label py-1">
           <span className="label-text-alt">{helperText}</span>
-        </label>
+        </p>
       )}
     </div>
   );

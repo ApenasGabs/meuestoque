@@ -5,7 +5,21 @@ import { Button } from "../../../../components/Button/Button";
 import { Card, CardBody } from "../../../../components/Card/Card";
 import { Drawer } from "../../../../components/Drawer/Drawer";
 import type { InventoryProduct } from "../../types";
-import { BellFilled, BellOutlined, EditOutlined, ShoppingCartOutlined, DeleteOutlined } from "@ant-design/icons";
+import {
+  BarChartOutlined,
+  BellFilled,
+  BellOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  ShoppingCartOutlined,
+} from "@ant-design/icons";
+import { formatDecimalPtBr } from "../../../../utils/formatters";
+import {
+  getStockPercent,
+  getStockProgressColor,
+  isStockLow,
+  isStockOut,
+} from "../../../../utils/stockStatus";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import { Checkbox } from "../../../../components/Checkbox/Checkbox";
 import {
@@ -67,8 +81,8 @@ export const ProductCard = ({
   const { isBulkMode, isSelected, toggleItemSelection, enterBulkMode } = useBulkStore();
   const selected = isSelected(product.id);
 
-  const isOut = product.quantity === 0;
-  const isLow = product.quantity > 0 && product.quantity <= product.minStock;
+  const isOut = isStockOut(product.quantity);
+  const isLow = isStockLow(product.quantity, product.minStock);
   const isPendingValidity = Boolean(product.needsValidity);
 
   // Calculate expiry proximity for badge display
@@ -136,14 +150,8 @@ export const ProductCard = ({
   })();
 
   // Progress bar percentage (quantity vs minStock)
-  const stockPercent =
-    product.minStock > 0
-      ? Math.min(100, Math.round((product.quantity / product.minStock) * 100))
-      : product.quantity > 0
-        ? 100
-        : 0;
-  const progressColor =
-    stockPercent <= 0 ? "bg-error" : stockPercent <= 100 ? "bg-warning" : "bg-success";
+  const stockPercent = getStockPercent(product.quantity, product.minStock);
+  const progressColor = getStockProgressColor(product.quantity, product.minStock);
 
   return (
     <Card
@@ -196,7 +204,7 @@ export const ProductCard = ({
                   onClick={(e) => e.stopPropagation()}
                 />
               )}
-              <p className="text-sm font-bold truncate" title={product.name}>
+              <p className="text-sm font-bold line-clamp-2 break-words" title={product.name}>
                 {product.name}
               </p>
             </div>
@@ -261,8 +269,8 @@ export const ProductCard = ({
                   {" "}<span className="text-base-content/75 text-xs">({product.quantity} {product.unit ?? "Un"})</span>
                 </span>
               ) : (
-                <span className="text-sm font-medium text-base-content/75 tracking-tighter">
-                  {product.quantity} {product.unit ?? "Un"}
+                <span className="text-sm font-medium text-base-content/75 tracking-tighter tabular-nums">
+                  {formatDecimalPtBr(product.quantity)} {product.unit ?? "Un"}
                 </span>
               )}
               {product.minStock > 0 && !isPendingValidity && (
@@ -277,12 +285,15 @@ export const ProductCard = ({
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={isOut}
                 onClick={(event) => {
                   event.stopPropagation();
+                  if (isOut) return;
                   handleConsumeClick();
                 }}
                 onMouseDown={(event) => {
                   event.stopPropagation();
+                  if (isOut) return;
                   handleConsumePointerDown();
                 }}
                 onMouseUp={(event) => {
@@ -292,32 +303,52 @@ export const ProductCard = ({
                 onMouseLeave={clearLongPress}
                 onTouchStart={(event) => {
                   event.stopPropagation();
+                  if (isOut) return;
                   handleConsumePointerDown();
                 }}
                 onTouchEnd={(event) => {
                   event.stopPropagation();
                   event.preventDefault();
-                  longPressTriggeredRef.current = false;
                   clearLongPress();
+                  if (isOut) return;
+                  if (longPressTriggeredRef.current) {
+                    longPressTriggeredRef.current = false;
+                    return;
+                  }
                   onConsume(product);
                 }}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
+                  if (isOut) return;
                   onOpenCustomConsume(product);
                 }}
                 aria-label={`Consumir ${product.name}`}
-                className="h-11 min-h-11 sm:h-7 sm:min-h-7 px-1.5 bg-base-200 hover:bg-base-300 border-none text-[10px] font-bold font-mono"
+                className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2.5 bg-base-200 hover:bg-base-300 border border-base-300 text-xs font-semibold tabular-nums disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                Consumir -{product.portionSize ?? 1}
+                Consumir -{formatDecimalPtBr(product.portionSize ?? 1)}
               </Button>
             </div>
 
             {/* Icons Actions */}
             <div
-              className="flex flex-wrap items-center justify-end gap-0.5 ml-auto sm:ml-0"
+              className="flex flex-wrap items-center justify-end gap-0.5 ml-auto"
               data-testid={`product-card-actions-${product.id}`}
             >
+              {isPendingValidity && onCardClick ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onCardClick(product);
+                  }}
+                  aria-label={`Definir validade de ${product.name}`}
+                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs font-semibold text-error border border-error/40"
+                >
+                  Definir validade
+                </Button>
+              ) : null}
               <Button
                 variant="ghost"
                 size="sm"
@@ -369,7 +400,7 @@ export const ProductCard = ({
                   className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 opacity-70 hover:opacity-100"
                   title="Histórico de consumo"
                 >
-                  <span className="text-base">📊</span>
+                  <BarChartOutlined className="text-base" />
                 </Button>
               )}
               <Button

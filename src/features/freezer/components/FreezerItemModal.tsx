@@ -217,7 +217,7 @@ export const FreezerItemModal = ({
           required
         />
 
-        <div className="grid grid-cols-1! sm:grid-cols-2! gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select
             label="Origem"
             value={origem}
@@ -249,7 +249,7 @@ export const FreezerItemModal = ({
             data-testid="freezer-checkbox-auto-validade"
           />
 
-          <div className="grid grid-cols-1! sm:grid-cols-2! gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               type="date"
               label="Data de congelamento"
@@ -281,7 +281,7 @@ export const FreezerItemModal = ({
           />
         </div>
 
-        <div className="grid grid-cols-2! sm:grid-cols-4! gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <Input
             type="number"
             min="0"
@@ -319,7 +319,7 @@ export const FreezerItemModal = ({
           />
         </div>
 
-        <div className="grid grid-cols-1! sm:grid-cols-2! gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select
             label="Embalagem / Recipiente"
             value={tipoEmbalagem}
@@ -343,7 +343,7 @@ export const FreezerItemModal = ({
           />
         </div>
 
-        <div className="grid grid-cols-1! sm:grid-cols-2! gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select
             label="Método de descongelamento"
             value={metodoDescongelamento}

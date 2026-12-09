@@ -73,7 +73,7 @@ export const StockItemDetailsPage = () => {
   if (loading) {
     return (
       <main className="page auth pb-28 sm:pb-24">
-        <h1>Carregando consumo</h1>
+        <h1 className="text-2xl font-bold">Carregando consumo</h1>
       </main>
     );
   }
@@ -91,9 +91,9 @@ export const StockItemDetailsPage = () => {
 
   return (
     <main className="page pb-36 sm:pb-28">
-      <header className="page-header">
+      <header className="page-header mb-4">
         <div>
-          <h1>Detalhes e consumo</h1>
+          <h1 className="text-2xl font-bold">Detalhes e consumo</h1>
           <p>{item.nome}</p>
         </div>
         <Button type="button" variant="ghost" onClick={() => navigate("/stock")}>
@@ -103,7 +103,7 @@ export const StockItemDetailsPage = () => {
 
       {error && <Alert type="error">{error}</Alert>}
 
-      <div className="grid">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <Card className="card form">
           <CardBody>
             <h2>Estoque atual</h2>

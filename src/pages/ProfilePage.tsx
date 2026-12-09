@@ -25,6 +25,26 @@ import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
 import { useFreezerStore } from "../stores/freezerStore";
 import { useStockStore } from "../stores/stockStore";
+import { parseInlineMarkdown } from "../utils/inlineMarkdown";
+
+const renderChangelogText = (line: string): ReactElement[] =>
+  parseInlineMarkdown(line).map((token, index) => {
+    if (token.type === "bold") {
+      return (
+        <strong key={index} className="font-semibold text-base-content">
+          {token.value}
+        </strong>
+      );
+    }
+    if (token.type === "code") {
+      return (
+        <code key={index} className="rounded bg-base-200 px-1 py-0.5 text-xs font-mono break-all">
+          {token.value}
+        </code>
+      );
+    }
+    return <span key={index}>{token.value}</span>;
+  });
 
 export const ProfilePage = (): ReactElement => {
   const navigate = useNavigate();
@@ -41,13 +61,32 @@ export const ProfilePage = (): ReactElement => {
   const clearStock = useStockStore((state) => state.clearStock);
   const clearFreezer = useFreezerStore((state) => state.clearFreezer);
   const { fontSize, setFontSize } = useFontSizePreference();
-  const storedTheme = getStoredTheme();
+  const [storedTheme, setStoredTheme] = useState<string>(() => getStoredTheme());
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const isShared = members.length > 1;
   const appTitle = isShared ? "NossoEstoque" : "MeuEstoque";
   const appName = appTitle.toLowerCase();
+
+  useEffect(() => {
+    const handleThemeChange = (event: Event): void => {
+      const customEvent = event as CustomEvent<string>;
+      setStoredTheme(typeof customEvent.detail === "string" ? customEvent.detail : getStoredTheme());
+    };
+    const handleStorage = (event: StorageEvent): void => {
+      if (event.key === "theme") {
+        setStoredTheme(getStoredTheme());
+      }
+    };
+    window.addEventListener("meuestoque:theme-change", handleThemeChange);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("meuestoque:theme-change", handleThemeChange);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, []);
 
   useEffect(() => {
     const loadProfileData = async (): Promise<void> => {
@@ -58,7 +97,7 @@ export const ProfilePage = (): ReactElement => {
         setAllGroups(groups);
 
         if (groupId) {
-          const groupMembers = await loadMembers(groupId);
+          const groupMembers = await loadMembers(groupId, { id: userId, name: userName });
           setMembers(groupMembers);
         } else {
           setMembers([]);
@@ -69,7 +108,7 @@ export const ProfilePage = (): ReactElement => {
     };
 
     void loadProfileData();
-  }, [groupId, setAllGroups, userId]);
+  }, [groupId, setAllGroups, userId, userName]);
 
   const handleSwitchGroup = async (targetGroupId: string): Promise<void> => {
     const targetGroup = allGroups.find((group) => group.id === targetGroupId);
@@ -94,6 +133,8 @@ export const ProfilePage = (): ReactElement => {
     if (!groupCode || !navigator.clipboard) return;
 
     await navigator.clipboard.writeText(groupCode);
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 2000);
   };
 
   const handleLogout = async (): Promise<void> => {
@@ -173,24 +214,35 @@ export const ProfilePage = (): ReactElement => {
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              variant="secondary"
+              variant="primary"
               onClick={() => void handleCopyCode()}
               disabled={!groupCode}
+              data-testid="profile-copy-code-button"
             >
-              Copiar código
+              {copiedCode ? "Código copiado!" : "Copiar código"}
             </Button>
             <Button
               type="button"
               variant="ghost"
+              className="border border-base-300"
               onClick={() => navigate("/group")}
               data-testid="manage-groups-button"
             >
               Gerenciar Grupos
             </Button>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card className="card form mb-4">
+        <CardBody>
+          <p className="section-title">Conta</p>
+          <p className="text-sm text-base-content/80 mb-3">{userName ?? "Usuário autenticado"}</p>
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              variant="accent"
-              className="danger"
+              variant="ghost"
+              className="btn-outline btn-error"
               onClick={() => void handleLogout()}
               disabled={loading}
               data-testid="logout-button"
@@ -225,22 +277,32 @@ export const ProfilePage = (): ReactElement => {
             <p className="muted">Nenhum grupo disponível.</p>
           ) : (
             <div className="stack-list">
-              {allGroups.map((group) => (
-                <article key={group.id} className="group-item">
-                  <div>
-                    <strong>{group.nome}</strong>
-                    <p>{group.codigo_convite}</p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => void handleSwitchGroup(group.id)}
-                    disabled={loading}
-                  >
-                    Usar
-                  </Button>
-                </article>
-              ))}
+              {allGroups.map((group) => {
+                const isCurrent = group.id === groupId;
+                return (
+                  <article key={group.id} className="group-item min-w-0">
+                    <div className="min-w-0">
+                      <strong className="block truncate">{group.nome}</strong>
+                      <p className="text-xs muted">{group.codigo_convite}</p>
+                    </div>
+                    {isCurrent ? (
+                      <Badge variant="primary" size="sm">
+                        Ativo
+                      </Badge>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="border border-base-300 shrink-0"
+                        onClick={() => void handleSwitchGroup(group.id)}
+                        disabled={loading}
+                      >
+                        Usar
+                      </Button>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
         </CardBody>
@@ -261,37 +323,37 @@ export const ProfilePage = (): ReactElement => {
         </CardBody>
       </Card>
 
-      <Card className="card form">
-        <CardBody>
-          <div className="flex items-center justify-between mb-4">
+      <Card className="card form overflow-hidden">
+        <CardBody className="min-w-0">
+          <div className="flex items-center justify-between mb-4 gap-2">
             <h2 className="!mb-0">Sobre o App</h2>
-            <Badge variant="accent" className="font-mono text-xs">
+            <Badge variant="accent" className="font-mono text-xs shrink-0">
               v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "1.7.0"}
             </Badge>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             <h3 className="text-sm font-semibold text-base-content/80">Últimas Atualizações</h3>
-            <div className="stack-list max-h-64 overflow-y-auto pr-2">
+            <div className="stack-list max-h-64 overflow-y-auto overflow-x-hidden pr-1 min-w-0">
               {(typeof __APP_CHANGELOG__ !== "undefined" ? __APP_CHANGELOG__ : []).map((entry) => (
                 <article
                   key={entry.version}
-                  className="border border-base-200 p-3 rounded-lg bg-base-100/50"
+                  className="border border-base-300 p-3 rounded-lg bg-base-200/40 min-w-0 overflow-hidden"
                 >
-                  <div className="flex justify-between items-center mb-2">
-                    <strong className="text-primary font-mono text-sm">v{entry.version}</strong>
-                    <span className="text-xs text-base-content/60">{entry.date}</span>
+                  <div className="flex justify-between items-center gap-2 mb-2 min-w-0">
+                    <strong className="text-base-content font-mono text-sm">v{entry.version}</strong>
+                    <span className="text-xs text-base-content/70 shrink-0">{entry.date}</span>
                   </div>
 
                   {entry.features && entry.features.length > 0 && (
-                    <div className="mb-2">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-success mb-1 block">
-                        ✨ Novidades
+                    <div className="mb-2 min-w-0">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-base-content/80 mb-1 block">
+                        Novidades
                       </span>
-                      <ul className="list-disc list-inside text-sm text-base-content/80 space-y-1">
+                      <ul className="list-disc pl-5 text-sm text-base-content/85 space-y-1 min-w-0">
                         {entry.features.map((feature: string, idx: number) => (
-                          <li key={idx} className="leading-tight">
-                            {feature}
+                          <li key={idx} className="leading-snug break-words [overflow-wrap:anywhere]">
+                            {renderChangelogText(feature)}
                           </li>
                         ))}
                       </ul>
@@ -299,14 +361,14 @@ export const ProfilePage = (): ReactElement => {
                   )}
 
                   {entry.fixes && entry.fixes.length > 0 && (
-                    <div>
-                      <span className="text-xs font-semibold uppercase tracking-wider text-warning mb-1 block">
-                        🐛 Correções
+                    <div className="min-w-0">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-base-content/80 mb-1 block">
+                        Correções
                       </span>
-                      <ul className="list-disc list-inside text-sm text-base-content/80 space-y-1">
+                      <ul className="list-disc pl-5 text-sm text-base-content/85 space-y-1 min-w-0">
                         {entry.fixes.map((fix: string, idx: number) => (
-                          <li key={idx} className="leading-tight">
-                            {fix}
+                          <li key={idx} className="leading-snug break-words [overflow-wrap:anywhere]">
+                            {renderChangelogText(fix)}
                           </li>
                         ))}
                       </ul>
