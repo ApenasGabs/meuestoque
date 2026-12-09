@@ -15,10 +15,10 @@ import {
   type ItemRecord,
   type ShoppingListRecord,
 } from "../lib/webData";
-import { ShoppingCartOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, EditOutlined, ShoppingCartOutlined } from "@ant-design/icons";
 import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
-import { formatBrl } from "../utils/formatters";
+import { formatBrl, formatDateTimePtBr, formatIsoDatePtBr } from "../utils/formatters";
 
 export function HistoryPage() {
   const groupId = useGroupStore((state) => state.groupId);
@@ -29,6 +29,7 @@ export function HistoryPage() {
   const [history, setHistory] = useState<ShoppingListRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expandedDateEditorId, setExpandedDateEditorId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deletingListId, setDeletingListId] = useState<string | null>(null);
   const [duplicatingListId, setDuplicatingListId] = useState<string | null>(null);
@@ -171,8 +172,15 @@ export function HistoryPage() {
           <h1 className="text-2xl font-bold">Histórico</h1>
           <p>{groupName ?? "Grupo ativo"}</p>
         </div>
-        <Button type="button" variant="ghost" onClick={() => navigate("/list")}>
-          Voltar para a lista
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="gap-1.5 min-h-11 sm:min-h-9"
+          onClick={() => navigate("/list")}
+        >
+          <ArrowLeftOutlined aria-hidden="true" />
+          <span>Voltar</span>
         </Button>
       </header>
 
@@ -191,13 +199,11 @@ export function HistoryPage() {
                   <div className="history-head">
                     <div className="min-w-0 flex-1">
                       <strong>Lista finalizada</strong>
-                      <p>
-                        {list.finalizada_em
-                          ? new Date(list.finalizada_em).toLocaleString()
-                          : "Sem data"}
+                      <p className="text-sm text-base-content/85 tabular-nums">
+                        {formatDateTimePtBr(list.finalizada_em)}
                       </p>
-                      <p className="text-xs text-base-content/70 mt-1">
-                        Data da compra: {list.closed_purchase_date ?? "não informada"}
+                      <p className="text-xs text-base-content/70 mt-0.5 tabular-nums">
+                        Data da compra: {formatIsoDatePtBr(list.closed_purchase_date)}
                       </p>
                     </div>
                     <Badge variant={list.total !== null ? "success" : "warning"}>
@@ -256,36 +262,58 @@ export function HistoryPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-col gap-1 border-t border-base-300 pt-3">
-                    <span className="text-xs text-base-content/70">Editar data da compra</span>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <input
-                        type="date"
-                        className="input input-bordered input-sm w-auto"
-                        value={dateDrafts[list.id] ?? ""}
-                        onChange={(event) =>
-                          setDateDrafts((current) => ({
-                            ...current,
-                            [list.id]: event.target.value,
-                          }))
-                        }
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={editingDateListId !== null}
-                        onClick={() => void handleSavePurchaseDate(list.id)}
+                  {expandedDateEditorId === list.id && (
+                    <div className="flex flex-col gap-1.5 border-t border-base-300 pt-3 mt-2">
+                      <label
+                        htmlFor={`history-date-${list.id}`}
+                        className="text-xs font-medium text-base-content/80"
                       >
-                        {editingDateListId === list.id ? "Salvando..." : "Salvar data"}
-                      </Button>
+                        Editar data da compra
+                      </label>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <input
+                          id={`history-date-${list.id}`}
+                          type="date"
+                          className="input input-bordered input-sm w-auto min-h-11 sm:min-h-8"
+                          value={dateDrafts[list.id] ?? ""}
+                          onChange={(event) =>
+                            setDateDrafts((current) => ({
+                              ...current,
+                              [list.id]: event.target.value,
+                            }))
+                          }
+                        />
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          className="min-h-11 sm:min-h-8"
+                          disabled={editingDateListId !== null}
+                          onClick={async () => {
+                            await handleSavePurchaseDate(list.id);
+                            setExpandedDateEditorId(null);
+                          }}
+                        >
+                          {editingDateListId === list.id ? "Salvando..." : "Salvar data"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-11 sm:min-h-8 border border-base-300"
+                          onClick={() => setExpandedDateEditorId(null)}
+                        >
+                          Cancelar
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                  <div className="actions-row mt-2">
+                  )}
+                  <div className="actions-row mt-3 pt-2 border-t border-base-200 items-center">
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
+                      className="min-h-11 sm:min-h-8"
                       disabled={duplicatingListId !== null}
                       onClick={() => void handleDuplicateList(list.id)}
                     >
@@ -295,7 +323,21 @@ export function HistoryPage() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="danger"
+                      className="border border-base-300 gap-1 min-h-11 sm:min-h-8"
+                      onClick={() =>
+                        setExpandedDateEditorId((current) =>
+                          current === list.id ? null : list.id,
+                        )
+                      }
+                    >
+                      <EditOutlined aria-hidden="true" />
+                      <span>Alterar data</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="border border-error/40 text-error hover:bg-error hover:text-error-content min-h-11 sm:min-h-8 sm:ml-auto"
                       disabled={deletingListId !== null}
                       onClick={() => void handleDeleteHistory(list.id)}
                     >

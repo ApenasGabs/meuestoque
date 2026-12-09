@@ -265,8 +265,12 @@ export const FreezerPage = (): ReactElement => {
                 {summary.totalPortions}
               </span>
             </div>
-            <div className="rounded-lg border border-base-300 bg-base-200/60 px-3 py-2">
-              <span className="text-[11px] uppercase tracking-wide text-base-content/60 block">
+            <button
+              type="button"
+              onClick={() => setActiveChip("descongelando")}
+              className="rounded-lg border border-base-300 bg-base-200/60 hover:bg-base-200 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="text-[11px] uppercase tracking-wide text-base-content/70 block">
                 Descongelando
               </span>
               <span
@@ -275,18 +279,22 @@ export const FreezerPage = (): ReactElement => {
               >
                 {summary.defrostingCount + summary.readyCount}
               </span>
-            </div>
-            <div className="rounded-lg border border-base-300 bg-base-200/60 px-3 py-2">
-              <span className="text-[11px] uppercase tracking-wide text-base-content/60 block">
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveChip("vencendo")}
+              className="rounded-lg border border-base-300 bg-base-200/60 hover:bg-base-200 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="text-[11px] uppercase tracking-wide text-base-content/70 block">
                 Alertas térmicos
               </span>
               <span
-                className={`text-lg font-bold ${summary.alertCount > 0 ? "text-warning" : ""}`}
+                className={`text-lg font-bold tabular-nums ${summary.alertCount > 0 ? "text-error" : "text-base-content"}`}
                 data-testid="freezer-stat-alerts"
               >
                 {summary.alertCount}
               </span>
-            </div>
+            </button>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
