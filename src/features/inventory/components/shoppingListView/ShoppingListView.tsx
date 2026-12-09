@@ -405,6 +405,7 @@ export const ShoppingListView = ({
                             <button
                               type="button"
                               role="menuitem"
+                              data-testid="list-more-tenda-button"
                               className="btn btn-ghost btn-sm justify-start min-h-11 text-sm font-normal"
                               onClick={() => {
                                 setMoreActionsOpen(false);
@@ -418,6 +419,7 @@ export const ShoppingListView = ({
                             <button
                               type="button"
                               role="menuitem"
+                              data-testid="list-more-import-button"
                               className="btn btn-ghost btn-sm justify-start min-h-11 text-sm font-normal"
                               onClick={() => {
                                 setMoreActionsOpen(false);
@@ -431,6 +433,7 @@ export const ShoppingListView = ({
                             <button
                               type="button"
                               role="menuitem"
+                              data-testid="list-more-history-button"
                               className="btn btn-ghost btn-sm justify-start min-h-11 text-sm font-normal"
                               onClick={() => {
                                 setMoreActionsOpen(false);

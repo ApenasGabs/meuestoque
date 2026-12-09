@@ -267,6 +267,7 @@ export const FreezerPage = (): ReactElement => {
             </div>
             <button
               type="button"
+              data-testid="freezer-kpi-defrosting-button"
               onClick={() => setActiveChip("descongelando")}
               className="rounded-lg border border-base-300 bg-base-200/60 hover:bg-base-200 px-3 py-2 text-left transition-colors cursor-pointer"
             >
@@ -282,6 +283,7 @@ export const FreezerPage = (): ReactElement => {
             </button>
             <button
               type="button"
+              data-testid="freezer-kpi-alerts-button"
               onClick={() => setActiveChip("vencendo")}
               className="rounded-lg border border-base-300 bg-base-200/60 hover:bg-base-200 px-3 py-2 text-left transition-colors cursor-pointer"
             >

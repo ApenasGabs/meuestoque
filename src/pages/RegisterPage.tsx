@@ -156,6 +156,7 @@ export function RegisterPage() {
             <span>Já tem conta? </span>
             <button
               type="button"
+              data-testid="register-login-link"
               onClick={() => navigate("/login")}
               className="font-semibold text-base-content underline underline-offset-2 hover:opacity-80 cursor-pointer min-h-11 inline-flex items-center px-1"
             >
