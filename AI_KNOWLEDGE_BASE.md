@@ -43,6 +43,48 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (08/12/2026) Fix/UI: CSS legado em @layer, scroll do Modal, safe-area e títulos (Issue #94 — Fase 2)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["src/index.css (legado v0)"] -->|"@layer base / components"| B["Tailwind utilities + daisyUI (camada utilities)"]
+    B --> C["grid-cols-*, flex, pb-* voltam a valer"]
+    D["Modal.tsx"] -->|"cleanup do efeito + evento close"| E["document.body.style.overflow liberado"]
+    F["ComprasWebShell / FAB / barra Finalizar"] -->|"env(safe-area-inset-bottom) + viewport-fit=cover"| G["Barra inferior acima do gesto do sistema"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/index.css` | Regras legadas movidas para `@layer base`/`@layer components`; removidos `width:100vw`, cores fixas (`white`, `#e5e0d8`, `rgba(42,42,42,.72)`) e classes mortas (`.error`, `.total`, `.hint`, `.two-cols`, `.modal-header`, `.modal-backdrop`, `.modal-card`, `.category-grid`, `.row`). Temas e bloco WCAG intocados (Fase 3). |
+| `src/components/Modal/Modal.tsx` + `Modal.test.tsx` | Bloqueio de scroll com cleanup; `close` nativo (ESC/voltar do Android) libera o body. 3 testes novos. |
+| `src/ComprasWebShell.tsx`, `StockPageNew.tsx`, `ShoppingListView.tsx`, `index.html` | Safe-area inferior; `pb` do shell só quando a barra existe; `viewport-fit=cover`; `lang="pt-BR"`. |
+| `ListPageNew.tsx`, `StockPageNew.tsx`, `FreezerPage.tsx` | Removido `min-h-screen` aninhado no shell. |
+| `NotFoundPage.tsx`, `HistoryPage.tsx`, `StockItemDetailsPage.tsx` | `h1` com `text-2xl font-bold`. |
+| `FreezerPage.tsx`, `FreezerItemCard.tsx`, `FreezerItemModal.tsx` | Removidos os `!` de contorno em `grid-cols-*`. |
+| `e2e/general/auth-and-core-flow.spec.ts` | Corrida pós-login (`/group` → `/list`) e seletores desatualizados (`.card`, select de Unidade, badge `Validade?`, confirmação de remoção). |
+
+#### Lógica de Decisão
+```text
+REGRA: CSS sem @layer vence qualquer utilitário do Tailwind v4 (inclusive daisyUI). Estilo global novo SEMPRE dentro de @layer base/components.
+REGRA: Nunca usar cor literal em CSS global; usar var(--color-*) do tema.
+REGRA: html/body não usam width:100vw nem overflow-x:hidden (quebra a propagação do overflow e o bloqueio de scroll); usar overflow-x:clip no body.
+REGRA: Telas dentro do shell não repetem min-h-screen.
+```
+
+#### Comportamento
+- Grids de 2/3 colunas (Histórico de Consumo, Novo produto) voltam a ter as colunas declaradas.
+- Perfil e Detalhe do item legíveis no tema escuro (contraste do título 1,07:1 → 14,75:1).
+- Desktop sem corte de 15px à direita; páginas curtas não rolam mais.
+- Fechar modal com ESC ou voltar do Android não deixa a página travada; com modal aberto o fundo não rola.
+
+#### Checklist de Aceite
+- [x] `npm run check` (lint + typecheck)
+- [x] `npm test` (47 arquivos / 399 testes)
+- [x] `npm run build`
+- [x] `npm run e2e:ci` (11/11)
+
 ### 🔍 (08/12/2026) Feat: Eficiência de Contexto, Busca, Paginação e `get_context` no MCP — Pacote 2/3 (Issue #87)
 
 #### Arquitetura
