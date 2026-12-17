@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.37.3](https://github.com/ApenasGabs/meuestoque/compare/v1.37.2...v1.37.3) (2026-12-17)
+
+### 🐛 Bug Fixes
+
+* **e2e:** disambiguate Data de validade textbox locator in auth-and-core-flow spec ([1144061](https://github.com/ApenasGabs/meuestoque/commit/1144061aa765ae466cddb2e0c6bddf2595701186))
+
 ## [1.37.2](https://github.com/ApenasGabs/meuestoque/compare/v1.37.1...v1.37.2) (2026-12-17)
 
 ### 🐛 Bug Fixes
