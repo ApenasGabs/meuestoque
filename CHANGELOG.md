@@ -5,6 +5,21 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.37.1](https://github.com/ApenasGabs/meuestoque/compare/v1.37.0...v1.37.1) (2026-12-17)
+
+### 🐛 Bug Fixes
+
+* **mcp:** replace per-request createClient with PostgrestClient to eliminate heap leak ([d4f54fd](https://github.com/ApenasGabs/meuestoque/commit/d4f54fdcd13e7a66d34e76f859ed89831518c24e))
+* **test:** replace function expression with class in PostgrestClient mock ([95f45ee](https://github.com/ApenasGabs/meuestoque/commit/95f45eea9797d8a7a2f0664c65c09a946fb5a37b))
+
+### 🧪 Tests
+
+* **e2e:** 🧪 atualiza seletores legados de login e navbar pós-auditoria UX (Refs [#98](https://github.com/ApenasGabs/meuestoque/issues/98)) ([#99](https://github.com/ApenasGabs/meuestoque/issues/99)) ([77edd4d](https://github.com/ApenasGabs/meuestoque/commit/77edd4dfa87d48c7e843dbd3c7da16f855c5ac5c))
+
+### 🧱 CI/CD
+
+* remover workflow de sync no espelho e repassar envs de E2E no release.yml (Refs [#100](https://github.com/ApenasGabs/meuestoque/issues/100)) ([ecb0d8a](https://github.com/ApenasGabs/meuestoque/commit/ecb0d8a57f32746f7d18f1213814c9c6b87b7cc4))
+
 ## [1.37.0](https://github.com/ApenasGabs/meuestoque/compare/v1.36.0...v1.37.0) (2026-12-09)
 
 ### ✨ Features
