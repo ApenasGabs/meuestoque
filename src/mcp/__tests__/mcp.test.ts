@@ -15,8 +15,10 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 vi.mock("@supabase/postgrest-js", () => ({
-  PostgrestClient: function MockPostgrestClient(...args: unknown[]) {
-    return postgrestClientMock(...args);
+  PostgrestClient: class MockPostgrestClient {
+    constructor(...args: unknown[]) {
+      return postgrestClientMock(...args);
+    }
   },
 }));
 
