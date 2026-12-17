@@ -70,7 +70,7 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
 
     await ensureInListPage(page);
 
-    await page.getByPlaceholder("Nome, quantidade, valor").fill(`${listItemName}, 2, 9.90`);
+    await page.getByTestId("smart-shopping-input").fill(`${listItemName}, 2, 9.90`);
     await page.getByRole("button", { name: "Adicionar" }).click();
 
     const listItemCard = page
