@@ -107,7 +107,7 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowIso = tomorrow.toISOString().slice(0, 10);
 
-    await page.getByLabel("Data de validade").fill(tomorrowIso);
+    await page.getByRole("textbox", { name: "Data de validade" }).fill(tomorrowIso);
     await page.getByRole("button", { name: "Salvar validade" }).click();
     await expect(page.getByRole("heading", { name: "Data de validade" })).toHaveCount(0);
 
