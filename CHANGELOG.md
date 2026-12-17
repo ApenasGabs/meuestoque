@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.37.2](https://github.com/ApenasGabs/meuestoque/compare/v1.37.1...v1.37.2) (2026-12-17)
+
+### 🐛 Bug Fixes
+
+* **e2e:** use smart-shopping-input testid in auth-and-core-flow spec ([dc46664](https://github.com/ApenasGabs/meuestoque/commit/dc46664b437278f4a39d4f6777206bfd0feb3748))
+
 ## [1.37.1](https://github.com/ApenasGabs/meuestoque/compare/v1.37.0...v1.37.1) (2026-12-17)
 
 ### 🐛 Bug Fixes
