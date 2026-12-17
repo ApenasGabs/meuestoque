@@ -1,4 +1,5 @@
 declare const process: { env: Record<string, string | undefined> };
+import { PostgrestClient } from "@supabase/postgrest-js";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL ?? "";
@@ -107,10 +108,12 @@ interface ExchangeRow {
 }
 
 const buildClient = (accessToken: string): SupabaseClient =>
-  createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    global: { headers: { Authorization: `Bearer ${accessToken}` } },
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
+  new PostgrestClient(`${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1`, {
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${accessToken}`,
+    },
+  }) as unknown as SupabaseClient;
 
 let anonClient: SupabaseClient | null = null;
 
@@ -170,16 +173,15 @@ const authenticateApiKey = async (
 const authenticateSession = async (
   token: string,
 ): Promise<{ supabase: SupabaseClient; userId: string; scopes: McpScope[] }> => {
-  const supabase = buildClient(token);
   const {
     data: { user },
     error,
-  } = await supabase.auth.getUser(token);
+  } = await getAnonClient().auth.getUser(token);
 
   if (error || !user) {
     throw new McpAuthError("Unauthorized");
   }
-  return { supabase, userId: user.id, scopes: ["read", "write"] };
+  return { supabase: buildClient(token), userId: user.id, scopes: ["read", "write"] };
 };
 
 /**

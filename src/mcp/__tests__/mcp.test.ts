@@ -8,9 +8,16 @@ const VALID_KEY = `mest_pat_${"a".repeat(43)}`;
 
 const rpcMock = vi.fn();
 const createClientMock = vi.fn();
+const postgrestClientMock = vi.fn();
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (...args: unknown[]) => createClientMock(...args),
+}));
+
+vi.mock("@supabase/postgrest-js", () => ({
+  PostgrestClient: function MockPostgrestClient(...args: unknown[]) {
+    return postgrestClientMock(...args);
+  },
 }));
 
 const buildFakeClient = (
@@ -33,7 +40,9 @@ beforeEach(() => {
   resetAnonClientForTests();
   rpcMock.mockReset();
   createClientMock.mockReset();
+  postgrestClientMock.mockReset();
   createClientMock.mockImplementation(() => buildFakeClient());
+  postgrestClientMock.mockImplementation(() => buildFakeClient());
 });
 
 describe("MCP Auth & Friendly Group Resolution", () => {
@@ -74,14 +83,14 @@ describe("MCP Auth & Friendly Group Resolution", () => {
     expect(ctx.authMethod).toBe("api_key");
     expect(ctx.scopes).toEqual(["read"]);
     expect(ctx.groups).toEqual([{ id: "g1" }]);
-    const lastCallOptions = createClientMock.mock.calls.at(-1)?.[2] as {
-      global: { headers: Record<string, string> };
+    const lastCallOptions = postgrestClientMock.mock.calls.at(-1)?.[1] as {
+      headers: Record<string, string>;
     };
-    expect(lastCallOptions.global.headers.Authorization).toBe("Bearer short.jwt.token");
+    expect(lastCallOptions.headers.Authorization).toBe("Bearer short.jwt.token");
   });
 
   it("loads group names from groups(id, nome) join in authenticateRequest", async () => {
-    createClientMock.mockImplementation(() =>
+    postgrestClientMock.mockImplementation(() =>
       buildFakeClient([
         { group_id: "g1", groups: { id: "g1", nome: "Casa Principal" } },
         { group_id: "g2", groups: [{ id: "g2", nome: "Chácara" }] },
@@ -106,7 +115,7 @@ describe("MCP Auth & Friendly Group Resolution", () => {
     expect(rpcMock).toHaveBeenCalledWith("exchange_mcp_api_key", { p_key: OAUTH_KEY });
   });
 
-  it("reuses a single anon Supabase client across multiple API key exchanges", async () => {
+  it("reuses a single anon Supabase client across multiple API key exchanges without instantiating createClient per request", async () => {
     rpcMock.mockResolvedValue({
       data: [{ access_token: "short.jwt.token", user_id: "u2", scopes: ["read"] }],
       error: null,
@@ -115,8 +124,9 @@ describe("MCP Auth & Friendly Group Resolution", () => {
     await authenticateRequest(`Bearer ${VALID_KEY}`);
     await authenticateRequest(`Bearer ${VALID_KEY}`);
 
-    // 1 anon client (reutilizado) + 2 buildClient com JWT autenticado = 3 chamadas
-    expect(createClientMock).toHaveBeenCalledTimes(3);
+    // 1 anon SupabaseClient (reutilizado); requests autenticadas usam PostgrestClient leve sem leak de GoTrue/Realtime
+    expect(createClientMock).toHaveBeenCalledTimes(1);
+    expect(postgrestClientMock).toHaveBeenCalledTimes(2);
   });
 
   it("logs code and sanitized message when exchange_mcp_api_key fails without leaking keys", async () => {
@@ -144,7 +154,7 @@ describe("MCP Auth & Friendly Group Resolution", () => {
       data: [{ user_id: "user-123", access_token: "jwt-123", scopes: ["read"] }],
       error: null,
     });
-    createClientMock.mockImplementation(() => ({
+    postgrestClientMock.mockImplementation(() => ({
       rpc: rpcMock,
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
