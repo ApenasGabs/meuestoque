@@ -1,0 +1,227 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ApenasGabs/agent-standards/main/schema.json",
+  "preset": "react",
+  "project": "meuestoque",
+  "framework": "Vite + React 19 + TypeScript + Tailwind CSS v4 + daisyUI v5",
+  "rules": {
+    "functions": "arrow-only",
+    "typescript": {
+      "noExplicitAny": true,
+      "preferInterfaces": true,
+      "strictParams": true
+    },
+    "ui": {
+      "preferred": "Tailwind CSS + daisyUI + Design Tokens",
+      "requireDataTestId": true,
+      "noImportant": true,
+      "themes": [
+        "Claro (light)",
+        "Escuro (dark)"
+      ]
+    },
+    "security": {
+      "blockInnerHTML": true,
+      "blockHardcodedSecrets": true,
+      "crypto": "WebCrypto API nativa (crypto.subtle) para ambientes Edge/Web",
+      "runtimeRestrictions": {
+        "web": "Proibido importar módulos nativos Node.js (fs, path, child_process) no frontend edge"
+      }
+    },
+    "cleanCode": {
+      "blockConsoleLog": true,
+      "blockEmptyCatch": true
+    },
+    "pwa": {
+      "serviceWorkerStrategy": "network-first"
+    },
+    "architecture": {
+      "sddRequired": true,
+      "adrFolder": "docs/adr/"
+    }
+  },
+  "docsSync": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".github/copilot-instructions.md",
+    ".cursorrules",
+    ".agents/STANDARDS.md"
+  ],
+  "ux": {
+    "baseUrl": "https://meuestoque.apenasgabs.dev",
+    "routes": [
+      {
+        "path": "/list",
+        "title": "Lista de Compras",
+        "description": "Adicione itens rapidamente com quantidade e preço, organize por categoria, escaneie notas fiscais NFC-e e finalize suas compras enviando tudo para o estoque.",
+        "waitFor": "[data-testid=\"shopping-list-heading\"]"
+      },
+      {
+        "path": "/stock",
+        "title": "Estoque",
+        "description": "Acompanhe quantidades, níveis mínimos e validades dos produtos em casa, registre o consumo diário e filtre rapidamente itens baixos, zerados ou próximos do vencimento.",
+        "waitFor": "[data-testid=\"stock-heading\"]"
+      },
+      {
+        "path": "/freezer",
+        "title": "Congelados",
+        "description": "Gerencie alimentos congelados por gaveta e porções, controle o tempo de descongelamento com alertas térmicos e envie itens de volta para a lista de compras.",
+        "waitFor": "[data-testid=\"freezer-heading\"]"
+      },
+      {
+        "path": "/history",
+        "title": "Histórico de Compras",
+        "description": "Consulte compras finalizadas com totais e preços por item, ajuste a data da compra, adicione itens avulsos de volta ou refaça uma lista inteira em um clique.",
+        "waitFor": "article.history-item"
+      },
+      {
+        "path": "/group",
+        "title": "Grupos e Compartilhamento",
+        "description": "Crie grupos para compartilhar lista e estoque com a família, copie o código de convite, entre em outro grupo ou alterne entre seus espaços.",
+        "waitFor": "[data-testid=\"group-heading\"]"
+      },
+      {
+        "path": "/profile",
+        "title": "Perfil e Preferências",
+        "description": "Personalize o tema visual e o tamanho da fonte, consulte os membros do grupo ativo, gere chaves de integração para assistentes de IA (MCP) e acompanhe as novidades do app.",
+        "waitFor": "main > div.card:nth-of-type(4) .badge"
+      }
+    ],
+    "themes": [
+      {
+        "name": "light",
+        "colorScheme": "light",
+        "localStorage": { "theme": "light" },
+        "attributes": { "data-theme": "light" },
+        "addClass": [],
+        "removeClass": ["dark"]
+      },
+      {
+        "name": "dark",
+        "colorScheme": "dark",
+        "localStorage": { "theme": "dark" },
+        "attributes": { "data-theme": "dark" },
+        "addClass": ["dark"],
+        "removeClass": ["light"]
+      }
+    ],
+    "login": {
+      "path": "/login",
+      "fields": {
+        "[data-testid=\"login-email\"]": "E2E_EMAIL",
+        "[data-testid=\"login-password\"]": "E2E_PASSWORD"
+      },
+      "submit": "[data-testid=\"login-submit\"]",
+      "waitFor": "[data-testid=\"shopping-list-heading\"]"
+    },
+    "guide": {
+      "outDir": "docs/guide",
+      "title": "Meu Estoque",
+      "splitAfter": 6,
+      "routeTitles": {
+        "/list": "Lista de Compras",
+        "/stock": "Estoque",
+        "/freezer": "Congelados",
+        "/history": "Histórico de Compras",
+        "/group": "Grupos e Compartilhamento",
+        "/profile": "Perfil e Preferências"
+      },
+      "flows": [
+        {
+          "name": "Configurar um Alarme de Preço",
+          "description": "Abre a Central de Alarmes a partir da barra superior e preenche um novo monitoramento de preço desejado para um produto.",
+          "route": "/list",
+          "steps": [
+            {
+              "action": "click",
+              "selector": "[data-testid=\"navbar-price-alarms-button\"]",
+              "label": "Abrir a Central de Alarmes de Preço",
+              "waitFor": "[data-testid=\"price-alarm-name-input\"]"
+            },
+            {
+              "action": "fill",
+              "selector": "[data-testid=\"price-alarm-name-input\"]",
+              "value": "Azeite Extra Virgem 500ml",
+              "label": "Informar o nome do produto monitorado"
+            },
+            {
+              "action": "fill",
+              "selector": "[data-testid=\"price-alarm-target-input\"]",
+              "value": "34,90",
+              "label": "Definir o preço limite desejado"
+            }
+          ]
+        },
+        {
+          "name": "Filtrar itens críticos no Estoque",
+          "description": "Alterna entre os filtros rápidos do estoque para identificar produtos em falta, com estoque baixo ou próximos do vencimento.",
+          "route": "/stock",
+          "steps": [
+            {
+              "action": "click",
+              "selector": "[data-testid=\"filter-low\"]",
+              "label": "Filtrar produtos com estoque baixo"
+            },
+            {
+              "action": "click",
+              "selector": "[data-testid=\"filter-expiring\"]",
+              "label": "Verificar produtos próximos do vencimento"
+            },
+            {
+              "action": "click",
+              "selector": "[data-testid=\"filter-all\"]",
+              "label": "Voltar à visualização completa do estoque"
+            }
+          ]
+        },
+        {
+          "name": "Explorar e filtrar itens no Freezer",
+          "description": "Usa os indicadores térmicos e os filtros por gaveta para localizar rapidamente alimentos em descongelamento ou organizados por compartimento.",
+          "route": "/freezer",
+          "steps": [
+            {
+              "action": "click",
+              "selector": "[data-testid=\"freezer-kpi-defrosting-button\"]",
+              "label": "Filtrar alimentos em descongelamento pelo indicador"
+            },
+            {
+              "action": "click",
+              "selector": "[data-testid=\"freezer-filter-por_gaveta\"]",
+              "label": "Filtrar alimentos por gaveta do freezer",
+              "waitFor": "[data-testid=\"freezer-compartment-select\"]"
+            },
+            {
+              "action": "click",
+              "selector": "[data-testid=\"freezer-filter-todos\"]",
+              "label": "Voltar à visualização completa do freezer"
+            }
+          ]
+        },
+        {
+          "name": "Personalizar o tema visual no Perfil",
+          "description": "Abre o seletor de temas, filtra pelo nome e alterna a paleta visual do aplicativo.",
+          "route": "/profile",
+          "steps": [
+            {
+              "action": "click",
+              "selector": "[data-testid=\"theme-button\"]",
+              "label": "Abrir o seletor de temas",
+              "waitFor": "[data-testid=\"theme-search-input\"]"
+            },
+            {
+              "action": "fill",
+              "selector": "[data-testid=\"theme-search-input\"]",
+              "value": "purple",
+              "label": "Buscar um tema pelo nome",
+              "waitFor": "[data-testid=\"theme-option-purplewind\"]"
+            },
+            {
+              "action": "click",
+              "selector": "[data-testid=\"theme-option-purplewind\"]",
+              "label": "Selecionar o tema desejado"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
