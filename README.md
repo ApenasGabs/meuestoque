@@ -66,6 +66,7 @@ Guia completo de setup (incluindo banco local via Docker e validações pós-dep
 
 ### Documentação
 
+- [Guia visual de uso (telas e fluxos)](./docs/guide/README.md)
 - [Visão de produto](./docs/FEATURES.md)
 - [Arquitetura e dados](./docs/ai/01_ARCHITECTURE_AND_DATA.md)
 - [Contratos de RPC](./docs/ai/04_RPC_CONTRACTS.md)

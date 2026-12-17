@@ -1,5 +1,6 @@
 # Logs
 *.png
+!docs/guide/assets/*.png
 *.webp
 *.txt
 logs
@@ -36,5 +37,6 @@ dist-ssr
 *.sln
 *.sw?
 .vercel
+.ux-review/
 scratch/
 .env
