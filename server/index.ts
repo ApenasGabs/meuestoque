@@ -9,11 +9,61 @@ import oauthTokenHandler from "../api/oauth/token";
 import tendaHandler from "../api/tenda";
 import oauthAuthServerHandler from "../api/well-known/oauth-authorization-server";
 import oauthProtectedResourceHandler from "../api/well-known/oauth-protected-resource";
+import {
+  logServerError,
+  logServerEvent,
+  registerServerLogSink,
+  type ServerLogEntry,
+} from "../src/lib/serverLogger";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const distDir = path.resolve(__dirname, "../dist");
 const indexHtmlPath = path.join(distDir, "index.html");
+const logsDir = path.resolve(__dirname, "../logs");
+const errorLogFile = path.join(logsDir, "meuestoque-errors.jsonl");
+const MAX_LOG_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_ROTATED_FILES = 3;
+
+const rotateLogFileIfNeeded = (): void => {
+  if (!fs.existsSync(errorLogFile)) {
+    return;
+  }
+  const stats = fs.statSync(errorLogFile);
+  if (stats.size < MAX_LOG_FILE_BYTES) {
+    return;
+  }
+  for (let i = MAX_ROTATED_FILES; i >= 1; i -= 1) {
+    const src = i === 1 ? errorLogFile : `${errorLogFile}.${i - 1}`;
+    const dst = `${errorLogFile}.${i}`;
+    if (fs.existsSync(src)) {
+      fs.renameSync(src, dst);
+    }
+  }
+};
+
+const writeErrorLogSink = (entry: ServerLogEntry): void => {
+  if (entry.level === "info") {
+    return;
+  }
+  try {
+    fs.mkdirSync(logsDir, { recursive: true });
+    rotateLogFileIfNeeded();
+    fs.appendFileSync(errorLogFile, `${JSON.stringify(entry)}\n`, "utf8");
+  } catch {
+    // Ignore filesystem errors to avoid cascading failures in request handlers
+  }
+};
+
+registerServerLogSink(writeErrorLogSink);
+
+process.on("unhandledRejection", (reason: unknown) => {
+  logServerError("server.unhandledRejection", reason, { pid: process.pid });
+});
+
+process.on("uncaughtException", (err: Error) => {
+  logServerError("server.uncaughtException", err, { pid: process.pid }, "fatal");
+});
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -131,6 +181,12 @@ const server = http.createServer(async (req, res) => {
     if (handler) {
       const webReq = await toWebRequest(req);
       const webRes = await handler(webReq);
+      if (webRes.status >= 500) {
+        logServerEvent("error", "server.api.5xx", `HTTP ${webRes.status} on ${req.method || "GET"} ${pathname}`, {
+          errorCode: String(webRes.status),
+          metadata: { method: req.method || "GET", pathname, status: webRes.status },
+        });
+      }
       await sendWebResponse(res, webRes);
       return;
     }
@@ -174,7 +230,10 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Frontend bundle not found");
   } catch (err) {
-    console.error("[MeuEstoque Server Error]", err);
+    logServerError("server.http", err, {
+      method: req.method || "GET",
+      url: req.url || "/",
+    });
     if (!res.headersSent) {
       res.writeHead(500, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Internal server error" }));
@@ -184,5 +243,7 @@ const server = http.createServer(async (req, res) => {
 
 const port = Number(process.env.PORT) || 3007;
 server.listen(port, "0.0.0.0", () => {
-  console.log(`MeuEstoque server listening on http://0.0.0.0:${port}`);
+  logServerEvent("info", "server.startup", `MeuEstoque server listening on http://0.0.0.0:${port}`, {
+    metadata: { port, errorLogFile },
+  });
 });

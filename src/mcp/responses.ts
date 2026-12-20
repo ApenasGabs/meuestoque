@@ -1,4 +1,5 @@
 import { resolveGroupId, type McpUserGroup } from "./auth";
+import { logServerError } from "../lib/serverLogger";
 
 export type McpErrorCode =
   | "GROUP_ACCESS_DENIED"
@@ -110,7 +111,7 @@ export const mcpDatabaseErrorResult = (
   safeMessage: string,
   error: unknown,
 ): McpToolErrorResult => {
-  console.error(`[MCP] ${logContext}:`, error);
+  logServerError(`mcp.${logContext}`, error, { safeMessage });
   return mcpErrorResult("DATABASE_ERROR", safeMessage);
 };
 

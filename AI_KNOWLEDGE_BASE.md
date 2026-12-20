@@ -43,6 +43,49 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (20/12/2026) Correção de CHECK constraints em `stock_movements`, Logging Estruturado e Heap 512MB (Issue #108)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[MCP Tools / server/index.ts] --> B[src/lib/serverLogger.ts]
+    B --> C[stdout JSON -> VictoriaLogs]
+    B --> D[Sink Node.js -> logs/meuestoque-errors.jsonl]
+    D --> E[Paperclip Routine: Kraken Watchtower]
+    C --> E
+    E --> F[GitHub Issues + Paperclip]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261220_01_fix_stock_movements_check_constraints.sql` | Atualiza `stock_movements_tipo_check` (`+ 'estoque_inicial', 'consumo'`) e `stock_movements_origem_check` (`+ 'initial_stock', 'manual_entry', 'merge'`) |
+| `src/lib/serverLogger.ts` | Logger estruturado Edge-safe com `fingerprint` determinístico e sink plugável |
+| `src/lib/__tests__/serverLogger.test.ts` | Testes unitários do logger estruturado e extração de erros Supabase |
+| `src/mcp/responses.ts` | Substitui `console.error` livre por `logServerError` em `mcpDatabaseErrorResult` |
+| `api/mcp.ts` | Usa `logServerError` nas falhas 500 de autenticação MCP |
+| `server/index.ts` | Registra sink JSONL rotativo (`logs/meuestoque-errors.jsonl`), captura 5xx, `unhandledRejection` e `uncaughtException` |
+| `docker-compose.yml` / `package.json` | Aumenta container para `memory: 768M` e Node heap para `--max-old-space-size=512` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: stock_movements deve aceitar tipo IN ('entrada','saida','ajuste','consumo','consumo_auto','ajuste_validade_bulk','estoque_inicial')
+         e origem IN ('list_finalize','quick_consume','import','adjustment','initial_stock','manual_entry','merge').
+REGRA 2: Todo erro MCP/HTTP 5xx/fatal emite JSON estruturado em stdout + grava em logs/meuestoque-errors.jsonl (rotativo 5MB x 3) com fingerprint de baixa cardinalidade.
+REGRA 3: Container Node 22 roda com memory: 768M e --max-old-space-size=512 para evitar OOM no heap padrão de 256MB.
+```
+
+#### Comportamento
+- `add_stock_item` (estoque inicial e entrada manual) e `merge_stock_items` passam a gravar o histórico em `stock_movements` sem violação de constraint `23514`.
+- Todos os erros de banco MCP e erros 5xx/exceções do servidor são logados em JSON estruturado no stdout e persistidos em `logs/meuestoque-errors.jsonl` para leitura periódica pela rotina do Paperclip (`Kraken Watchtower`).
+- O container `meuestoque` opera com 512 MB de heap V8 e 768 MB de limite cgroup.
+
+#### Checklist de Aceite
+- [x] Lint passando
+- [x] Typecheck passando
+- [x] Testes passando
+- [x] Build frontend e build server sem erros
+
 ### 📝 (09/12/2026) Fix/UX: Polimento visual por tela — Lista, Congelados, Histórico, Login, Grupo e Perfil (Issue #94 — PR #97)
 
 #### Arquitetura
