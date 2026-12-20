@@ -13,6 +13,7 @@ lerna-debug.log*
 v0/
 node_modules
 dist
+dist-server
 dist-ssr
 *.local
 .gitlab

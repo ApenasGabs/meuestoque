@@ -99,7 +99,7 @@ export const mcpErrorResult = (code: McpErrorCode, message: string): McpToolErro
  *
  * @param logContext - Short label identifying the failing operation for server logs.
  * @param safeMessage - Generic client-safe error message without raw Supabase/Postgres details.
- * @param error - Raw error object logged via `console.error` for observability.
+ * @param error - Raw error object logged via `logServerError` for structured observability.
  * @returns Standardized MCP `DATABASE_ERROR` result.
  * @example
  * if (error) {

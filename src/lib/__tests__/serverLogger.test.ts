@@ -5,6 +5,7 @@ import {
   logServerError,
   logServerEvent,
   registerServerLogSink,
+  safeJsonStringify,
   type ServerLogEntry,
 } from "../serverLogger";
 
@@ -62,6 +63,37 @@ describe("serverLogger", () => {
     expect(consoleSpy).toHaveBeenCalledTimes(1);
     const parsed = JSON.parse(String(consoleSpy.mock.calls[0]?.[0])) as ServerLogEntry;
     expect(parsed.fingerprint).toBe("meuestoque:mcp.add_stock_item.movement:23514");
+  });
+
+  it("redacts sensitive metadata keys, Bearer tokens, and JWTs", () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const entry = logServerError(
+      "mcp.auth",
+      new Error("Failed with Bearer super-secret-token and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123456"),
+      {
+        authorization: "Bearer raw-header-secret",
+        api_key: "sk_live_123",
+        safeField: "ok",
+      },
+    );
+
+    expect(entry.message).not.toContain("super-secret-token");
+    expect(entry.message).not.toContain("signature123456");
+    expect(entry.message).toContain("[REDACTED]");
+    expect(entry.metadata?.authorization).toBe("[REDACTED]");
+    expect(entry.metadata?.api_key).toBe("[REDACTED]");
+    expect(entry.metadata?.safeField).toBe("ok");
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("safely serializes circular references and BigInt values", () => {
+    const circular: Record<string, unknown> = { count: BigInt(42) };
+    circular.self = circular;
+
+    const json = safeJsonStringify(circular);
+    const parsed = JSON.parse(json) as { count: string; self: string };
+    expect(parsed.count).toBe("42");
+    expect(parsed.self).toBe("[Circular]");
   });
 
   it("does not throw when the registered sink throws", () => {

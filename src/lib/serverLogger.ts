@@ -26,14 +26,81 @@ export type ServerLogSink = (entry: ServerLogEntry) => void;
 const SERVICE_NAME = "meuestoque" as const;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_STACK_LENGTH = 1500;
+const REDACTED_VALUE = "[REDACTED]";
+const SENSITIVE_KEY_PATTERN = /(authorization|token|password|passwd|secret|api[_-]?key|cookie|credential)/i;
+const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
+const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 
 let activeLogSink: ServerLogSink | null = null;
 
+const redactString = (value: string): string => {
+  return value
+    .replace(BEARER_PATTERN, `Bearer ${REDACTED_VALUE}`)
+    .replace(JWT_PATTERN, REDACTED_VALUE);
+};
+
 const truncateText = (value: string, maxLength: number): string => {
-  if (value.length <= maxLength) {
+  const sanitized = redactString(value);
+  if (sanitized.length <= maxLength) {
+    return sanitized;
+  }
+  return `${sanitized.slice(0, maxLength)}...`;
+};
+
+const sanitizeValue = (value: unknown, seen: WeakSet<object>, depth: number): unknown => {
+  if (value === null || value === undefined) {
     return value;
   }
-  return `${value.slice(0, maxLength)}...`;
+  if (typeof value === "string") {
+    return redactString(value);
+  }
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (typeof value !== "object") {
+    return value;
+  }
+  if (depth > 6) {
+    return "[MaxDepth]";
+  }
+  if (seen.has(value)) {
+    return "[Circular]";
+  }
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeValue(item, seen, depth + 1));
+  }
+
+  const output: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (SENSITIVE_KEY_PATTERN.test(key)) {
+      output[key] = REDACTED_VALUE;
+    } else {
+      output[key] = sanitizeValue(val, seen, depth + 1);
+    }
+  }
+  return output;
+};
+
+/**
+ * Safely serializes arbitrary values to JSON without throwing on circular references
+ * or BigInt values, while redacting sensitive keys and tokens.
+ *
+ * @param value - Value to serialize.
+ * @returns Valid JSON string.
+ */
+export const safeJsonStringify = (value: unknown): string => {
+  try {
+    const sanitized = sanitizeValue(value, new WeakSet<object>(), 0);
+    return JSON.stringify(sanitized);
+  } catch {
+    return JSON.stringify({
+      service: SERVICE_NAME,
+      level: "error",
+      message: "Failed to serialize log payload",
+    });
+  }
 };
 
 const normalizeCodeSegment = (value: string): string => {
@@ -98,7 +165,7 @@ export const extractErrorDetails = (error: unknown): ExtractedErrorDetails => {
     const message =
       typeof record.message === "string" && record.message.trim().length > 0
         ? record.message
-        : JSON.stringify(record);
+        : safeJsonStringify(record);
     const details = typeof record.details === "string" ? record.details : undefined;
     const hint = typeof record.hint === "string" ? record.hint : undefined;
     const name = typeof record.name === "string" ? record.name : undefined;
@@ -162,6 +229,9 @@ export const logServerEvent = (
 ): ServerLogEntry => {
   const extractedError = options?.error !== undefined ? extractErrorDetails(options.error) : undefined;
   const resolvedCode = options?.errorCode ?? extractedError?.code;
+  const sanitizedMetadata = options?.metadata
+    ? (sanitizeValue(options.metadata, new WeakSet<object>(), 0) as Record<string, unknown>)
+    : undefined;
   const entry: ServerLogEntry = {
     timestamp: new Date().toISOString(),
     level,
@@ -175,10 +245,10 @@ export const logServerEvent = (
       extractedError?.message ?? message,
     ),
     ...(extractedError ? { error: extractedError } : {}),
-    ...(options?.metadata ? { metadata: options.metadata } : {}),
+    ...(sanitizedMetadata ? { metadata: sanitizedMetadata } : {}),
   };
 
-  const serialized = JSON.stringify(entry);
+  const serialized = safeJsonStringify(entry);
   if (level === "error" || level === "fatal") {
     console.error(serialized);
   } else if (level === "warn") {

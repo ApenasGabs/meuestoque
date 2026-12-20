@@ -13,6 +13,7 @@ import {
   logServerError,
   logServerEvent,
   registerServerLogSink,
+  safeJsonStringify,
   type ServerLogEntry,
 } from "../src/lib/serverLogger";
 
@@ -49,7 +50,7 @@ const writeErrorLogSink = (entry: ServerLogEntry): void => {
   try {
     fs.mkdirSync(logsDir, { recursive: true });
     rotateLogFileIfNeeded();
-    fs.appendFileSync(errorLogFile, `${JSON.stringify(entry)}\n`, "utf8");
+    fs.appendFileSync(errorLogFile, `${safeJsonStringify(entry)}\n`, "utf8");
   } catch {
     // Ignore filesystem errors to avoid cascading failures in request handlers
   }
@@ -63,6 +64,7 @@ process.on("unhandledRejection", (reason: unknown) => {
 
 process.on("uncaughtException", (err: Error) => {
   logServerError("server.uncaughtException", err, { pid: process.pid }, "fatal");
+  process.exit(1);
 });
 
 const MIME_TYPES: Record<string, string> = {
@@ -230,9 +232,10 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Frontend bundle not found");
   } catch (err) {
+    const safePath = (req.url || "/").split("?")[0] || "/";
     logServerError("server.http", err, {
       method: req.method || "GET",
-      url: req.url || "/",
+      pathname: safePath,
     });
     if (!res.headersSent) {
       res.writeHead(500, { "Content-Type": "application/json" });
