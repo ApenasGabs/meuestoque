@@ -5,6 +5,17 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.37.4](https://github.com/ApenasGabs/meuestoque/compare/v1.37.3...v1.37.4) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* 🐛 corrigir constraints de stock_movements, adicionar logging estruturado e aumentar heap (Refs [#108](https://github.com/ApenasGabs/meuestoque/issues/108)) ([a31acdb](https://github.com/ApenasGabs/meuestoque/commit/a31acdbb19cd128cc7afd3b6b7644da296f689b2))
+* 🐛 endereçar apontamentos de code review no logger e servidor (Refs [#108](https://github.com/ApenasGabs/meuestoque/issues/108)) ([50cb920](https://github.com/ApenasGabs/meuestoque/commit/50cb920228eec100f8ae7a2cb8553d0742ae651c))
+
+### 📚 Documentation
+
+* **guide:** 📚 configura agent.config.json e gera guia visual do produto em docs/guide/ (Refs [#106](https://github.com/ApenasGabs/meuestoque/issues/106)) ([16f5ecd](https://github.com/ApenasGabs/meuestoque/commit/16f5ecd7bdbcbec6be4b99e46c4856b2b71458b3))
+
 ## [1.37.3](https://github.com/ApenasGabs/meuestoque/compare/v1.37.2...v1.37.3) (2026-12-17)
 
 ### 🐛 Bug Fixes
