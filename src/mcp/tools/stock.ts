@@ -1001,7 +1001,7 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Add Stock Item",
       description:
-        "Cria um item no estoque (ex: carga de estoque inicial pré-existente) e registra movimentação auditada",
+        "Cria um item diretamente no estoque e registra movimentação auditada, SEM gerar registro financeiro de compra. Use quando: cadastrar itens antigos já existentes na despensa (carga inicial, origem 'estoque_inicial'), itens sem preço conhecido que não devem entrar nos gastos do mês, presentes ou doações (origem 'cadastro_manual'). Não use quando: o item veio de uma compra nova ou de uma compra recente que faltou lançar — nesses casos, use o fluxo de compra (add_item_to_list -> mark_item_as_bought -> finalize_shopping_list) para registrar histórico financeiro, preço e lote FIFO.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -1026,7 +1026,7 @@ export const registerStockTools = (server: unknown) => {
           .enum(["estoque_inicial", "cadastro_manual"])
           .default("estoque_inicial")
           .describe(
-            "Origem do item: 'estoque_inicial' (itens já existentes na despensa antes do uso do app) ou 'cadastro_manual'",
+            "Origem do item: 'estoque_inicial' (itens antigos já existentes na despensa sem registro de compra) ou 'cadastro_manual' (presente, doação ou ajuste manual sem compra)",
           ),
         data_validade: z
           .string()

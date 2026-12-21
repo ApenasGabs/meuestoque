@@ -458,4 +458,26 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
     expect(itemsSelectMock).not.toHaveBeenCalled();
     expect(rpcMock).not.toHaveBeenCalled();
   });
+
+  it("documents purchase list vs direct stock entry workflow on MCP tools (Issue #110)", () => {
+    const tools = collectAll26Tools();
+
+    const addStockDesc = tools.get("add_stock_item")?.config.description ?? "";
+    expect(addStockDesc).toContain("Use quando:");
+    expect(addStockDesc).toContain("Não use quando:");
+    expect(addStockDesc).toContain("add_item_to_list -> mark_item_as_bought -> finalize_shopping_list");
+
+    const addListDesc = tools.get("add_item_to_list")?.config.description ?? "";
+    expect(addListDesc).toContain("mark_item_as_bought");
+    expect(addListDesc).toContain("finalize_shopping_list");
+    expect(addListDesc).toContain("add_stock_item");
+
+    const markBoughtDesc = tools.get("mark_item_as_bought")?.config.description ?? "";
+    expect(markBoughtDesc).toContain("add_item_to_list -> mark_item_as_bought -> finalize_shopping_list");
+
+    const finalizeDesc = tools.get("finalize_shopping_list")?.config.description ?? "";
+    expect(finalizeDesc).toContain("add_item_to_list");
+    expect(finalizeDesc).toContain("mark_item_as_bought");
+    expect(finalizeDesc).toContain("add_stock_item");
+  });
 });
