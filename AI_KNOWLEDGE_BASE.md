@@ -43,6 +43,39 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (20/12/2026) Diretriz de Fluxo de Entrada nas Tools MCP — Compra via Lista vs. Estoque Direto (Issue #110)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[Agente MCP / Estoquito] -->|Compra nova ou recente esquecida| B[add_item_to_list -> mark_item_as_bought -> finalize_shopping_list]
+    A -->|Item antigo na despensa / sem preço / presente| C[add_stock_item]
+    B --> D[shopping_lists + price_history + stock_lots + stock_items]
+    C --> E[stock_items + stock_movements]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/tools/stock.ts` | Descrição explícita `Use quando / Não use quando` em `add_stock_item` e campo `origem` |
+| `src/mcp/tools/list.ts` | Descrições explícitas do fluxo de compra em `add_item_to_list`, `mark_item_as_bought` e `finalize_shopping_list` |
+| `src/mcp/__tests__/contract-pacote1.test.ts` | Teste de contrato garantindo a presença das diretrizes de fluxo nas descrições MCP |
+
+#### Lógica de Decisão
+```text
+REGRA A: Compra nova ou compra recente que faltou lançar -> add_item_to_list -> mark_item_as_bought -> finalize_shopping_list.
+REGRA B: Item antigo já na despensa, sem preço conhecido, presente ou doação -> add_stock_item (origem: 'estoque_inicial' ou 'cadastro_manual').
+```
+
+#### Comportamento
+- Agentes MCP passam a receber instrução explícita sobre quando usar o fluxo completo de Lista de Compras (preservando gastos, histórico de preços e lotes FIFO) versus cadastro direto em estoque (sem criar compra falsa na data atual).
+
+#### Checklist de Aceite
+- [x] Lint passando
+- [x] Typecheck passando
+- [x] Testes passando
+- [x] Build frontend e build server sem erros
+
 ### 📝 (20/12/2026) Correção de CHECK constraints em `stock_movements`, Logging Estruturado e Heap 512MB (Issue #108)
 
 #### Arquitetura

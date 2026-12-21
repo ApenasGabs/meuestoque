@@ -154,7 +154,8 @@ export const registerListTools = (server: unknown) => {
     "add_item_to_list",
     {
       title: "Add Item to List",
-      description: "Adiciona um item na lista de compras ativa",
+      description:
+        "Adiciona um item na lista de compras ativa. Use quando: planejar uma compra futura OU iniciar o lançamento de uma compra já feita (inclusive itens esquecidos de uma compra recente) antes de chamar mark_item_as_bought e finalize_shopping_list. Não use para itens antigos já na despensa sem preço que não devem virar compra hoje (use add_stock_item).",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -265,7 +266,8 @@ export const registerListTools = (server: unknown) => {
     "mark_item_as_bought",
     {
       title: "Mark Item as Bought",
-      description: "Marca ou desmarca um item como comprado e opcionalmente registra o preco",
+      description:
+        "Marca ou desmarca um item da lista de compras como comprado e opcionalmente registra o preço unitário. Use como segunda etapa do fluxo de entrada por compra (add_item_to_list -> mark_item_as_bought -> finalize_shopping_list), inclusive para compras já realizadas que faltou lançar.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -319,7 +321,8 @@ export const registerListTools = (server: unknown) => {
     "finalize_shopping_list",
     {
       title: "Finalize Shopping List",
-      description: "Finaliza a lista ativa e move itens comprados para o estoque",
+      description:
+        "Finaliza a lista de compras ativa, move os itens marcados como comprados para o estoque e registra histórico de compra, gastos e lotes FIFO. Use como etapa final de qualquer compra nova ou compra recente esquecida (após add_item_to_list e mark_item_as_bought). Não use para carga inicial de itens antigos sem preço já na despensa (use add_stock_item).",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
