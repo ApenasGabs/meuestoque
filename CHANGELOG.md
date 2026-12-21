@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.38.0](https://github.com/ApenasGabs/meuestoque/compare/v1.37.4...v1.38.0) (2026-12-21)
+
+### ✨ Features
+
+* ✨ clarificar fluxo de entrada (Lista vs. Estoque Direto) nas tools MCP (Refs [#110](https://github.com/ApenasGabs/meuestoque/issues/110)) ([6f8289e](https://github.com/ApenasGabs/meuestoque/commit/6f8289ef0f8ab9da23fd588b6443ca9b0de44568))
+
 ## [1.37.4](https://github.com/ApenasGabs/meuestoque/compare/v1.37.3...v1.37.4) (2026-12-21)
 
 ### 🐛 Bug Fixes
