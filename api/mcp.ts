@@ -4,6 +4,7 @@ export const config = {
 
 import { createMcpHandler } from "mcp-handler";
 import { authenticateRequest, McpAuthError, type AuthenticatedContext } from "../src/mcp/auth";
+import { logServerError } from "../src/lib/serverLogger";
 import { registerListTools } from "../src/mcp/tools/list";
 import { registerStockTools } from "../src/mcp/tools/stock";
 import { registerInsightTools } from "../src/mcp/tools/insights";
@@ -91,7 +92,7 @@ const handler = async (req: Request): Promise<Response> => {
     if (err instanceof McpAuthError) {
       return jsonResponse(401, { error: "Unauthorized" }, req);
     }
-    console.error("[MCP] Falha na autenticacao:", err instanceof Error ? err.message : "unknown");
+    logServerError("mcp.auth", err, { path: "/api/mcp" });
     return jsonResponse(500, { error: "Internal error" }, req);
   }
 
