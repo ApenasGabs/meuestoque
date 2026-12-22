@@ -140,3 +140,46 @@ Todas `SECURITY DEFINER` com `SET search_path = ''` (mais restrito que a conven�
 - **Retorno:** `table(access_token text, user_id uuid, scopes text[])` com JWT HS256 de 5 min (`role=authenticated`, `aud=authenticated`, `sub`, `mcp_key_id`, `mcp_scopes`), ou **nenhuma linha** em qualquer falha (formato, inexistente, revogada, expirada, secret ausente).
 - **Efeitos:** atualiza `last_used_at` no máximo a cada 5 min.
 - **Dependência:** segredo `mcp_jwt_secret` no Supabase Vault.
+
+## `rpc_register_stock_loss(...) -> jsonb` (`20261222_01_stock_incidents_and_loss_rpc.sql`)
+
+Registra perdas, descartes e incidentes em massa atomicamente (GH #115).
+
+### Parâmetros
+
+| Nome | Tipo | Default | Descrição |
+|---|---|---|---|
+| `p_group_id` | `uuid` | — | Grupo alvo (validado via `is_group_member`). |
+| `p_items` | `jsonb` | — | Array de objetos `{ stock_item_id, quantidade, tipo ('perda'\|'descarte'), observacao?, add_to_shopping_list? }`. |
+| `p_incident_id` | `uuid` | `null` | Se informado, anexa as perdas ao incidente existente no mesmo grupo. |
+| `p_create_incident` | `boolean` | `true` | Cria novo registro em `stock_incidents` quando `p_incident_id` é `null`. |
+| `p_titulo` | `text` | `null` | Título do incidente (fallback: `'Registro de perda'`). |
+| `p_categoria` | `text` | `'outro'` | `'praga'`, `'vencimento'`, `'energia'`, `'armazenamento'`, `'acidente'` ou `'outro'`. |
+| `p_ocorrido_em` | `timestamptz` | `now()` | Data/hora do ocorrido (aceita data retroativa). |
+| `p_observacoes` | `text` | `null` | Observações gerais do incidente. |
+| `p_add_to_shopping_list` | `boolean` | `false` | Se `true`, envia os itens perdidos para a lista ativa sem duplicar. |
+| `p_origem` | `text` | `'loss_incident'` | `'loss_incident'`, `'incident'` ou `'loss_register'`. |
+| `p_criado_por` | `uuid` | `null` | Fallback de `auth.uid()`. |
+
+### Retorno (`jsonb`)
+
+```json
+{
+  "incident_id": "uuid | null",
+  "total_cost": 42.5,
+  "processed_items": 2,
+  "shopping_list_added": 1
+}
+```
+
+### Efeitos
+
+1. Valida autenticação (`auth.uid()` / `p_criado_por`) e pertencimento ao grupo (`is_group_member`).
+2. Cria novo incidente em `stock_incidents` ou bloqueia (`FOR UPDATE`) o `p_incident_id` existente.
+3. Para cada item em `p_items`:
+   - Abate FIFO nos `stock_lots` ativos (`FOR UPDATE`), calcula custo unitário e acumula em `total_cost`.
+   - Grava `stock_movements` com `tipo IN ('perda', 'descarte')` e `incident_id`.
+   - Aplica fallback atômico em `stock_items` caso não haja lotes suficientes.
+   - Limpa `data_validade` e `data_validade_alerta` em `stock_items` se o saldo zerar.
+   - Opcionalmente adiciona o item na `shopping_lists` ativa sem duplicar (case-insensitive) e marca `stock_items.na_lista = true`.
+4. Atualiza `stock_incidents.custo_total_estimado` com o custo acumulado.

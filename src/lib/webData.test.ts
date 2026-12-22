@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeInviteCode } from "../domain/listRules";
 import { pickActiveGroup } from "../domain/sessionRules";
-import { addListItem, updateListItemName, duplicateShoppingListToActive } from "./webData";
+import {
+  addListItem,
+  updateListItemName,
+  duplicateShoppingListToActive,
+  registerStockLoss,
+  getStockIncidents,
+  createStockIncident,
+  getStockIncidentDetails,
+  getStockConsumptionSummary,
+} from "./webData";
 import { supabase } from "./supabase";
 
 describe("web data helpers", () => {
@@ -134,5 +143,275 @@ describe("web data helpers", () => {
         }),
       ]),
     );
+  });
+
+  it("registerStockLoss chama rpc_register_stock_loss com payload serializado e retorna resumo", async () => {
+    const rpcSpy = vi.spyOn(supabase, "rpc").mockResolvedValueOnce({
+      data: {
+        incident_id: "inc-1",
+        total_cost: 42.5,
+        processed_items: 2,
+        shopping_list_added: 1,
+      },
+      error: null,
+    } as never);
+
+    const result = await registerStockLoss({
+      groupId: "group-1",
+      titulo: "Infestação de traças na despensa",
+      categoria: "praga",
+      ocorridoEm: "2026-12-20T10:00:00.000Z",
+      addToShoppingList: true,
+      items: [
+        { stockItemId: "si-1", quantidade: 2, tipo: "perda", observacao: "Pacote furado" },
+        { stockItemId: "si-2", quantidade: 1, tipo: "descarte", addToShoppingList: false },
+      ],
+    });
+
+    expect(rpcSpy).toHaveBeenCalledWith("rpc_register_stock_loss", {
+      p_group_id: "group-1",
+      p_items: [
+        {
+          stock_item_id: "si-1",
+          quantidade: 2,
+          tipo: "perda",
+          observacao: "Pacote furado",
+          add_to_shopping_list: null,
+        },
+        {
+          stock_item_id: "si-2",
+          quantidade: 1,
+          tipo: "descarte",
+          observacao: null,
+          add_to_shopping_list: false,
+        },
+      ],
+      p_incident_id: null,
+      p_create_incident: true,
+      p_titulo: "Infestação de traças na despensa",
+      p_categoria: "praga",
+      p_ocorrido_em: "2026-12-20T10:00:00.000Z",
+      p_observacoes: null,
+      p_add_to_shopping_list: true,
+      p_origem: "loss_incident",
+      p_criado_por: null,
+    });
+
+    expect(result).toEqual({
+      incident_id: "inc-1",
+      total_cost: 42.5,
+      processed_items: 2,
+      shopping_list_added: 1,
+    });
+  });
+
+  it("registerStockLoss permite vincular a incidentId existente e valida entradas inválidas", async () => {
+    await expect(
+      registerStockLoss({ groupId: "", items: [{ stockItemId: "si-1", quantidade: 1 }] }),
+    ).rejects.toThrow("groupId é obrigatório");
+
+    await expect(registerStockLoss({ groupId: "group-1", items: [] })).rejects.toThrow(
+      "Informe ao menos um item para registrar perda",
+    );
+
+    await expect(
+      registerStockLoss({
+        groupId: "group-1",
+        items: [{ stockItemId: "si-1", quantidade: 0 }],
+      }),
+    ).rejects.toThrow("Quantidade deve ser maior que zero");
+
+    const rpcSpy = vi.spyOn(supabase, "rpc").mockResolvedValueOnce({
+      data: {
+        incident_id: "inc-existing",
+        total_cost: 10,
+        processed_items: 1,
+        shopping_list_added: 0,
+      },
+      error: null,
+    } as never);
+
+    const result = await registerStockLoss({
+      groupId: "group-1",
+      incidentId: "inc-existing",
+      items: [{ stockItemId: "si-3", quantidade: 1 }],
+    });
+
+    expect(rpcSpy).toHaveBeenCalledWith(
+      "rpc_register_stock_loss",
+      expect.objectContaining({
+        p_incident_id: "inc-existing",
+      }),
+    );
+    expect(result.incident_id).toBe("inc-existing");
+  });
+
+  it("getStockIncidents aplica filtros de grupo e período", async () => {
+    const lteMock = vi.fn().mockResolvedValueOnce({
+      data: [
+        {
+          id: "inc-1",
+          group_id: "group-1",
+          titulo: "Queda de energia",
+          categoria: "energia",
+          ocorrido_em: "2026-12-15T12:00:00Z",
+          observacoes: null,
+          custo_total_estimado: 120,
+          criado_por: "user-1",
+          criado_em: "2026-12-15T12:05:00Z",
+        },
+      ],
+      error: null,
+    });
+    const gteMock = vi.fn().mockReturnValueOnce({ lte: lteMock });
+    const limitMock = vi.fn().mockReturnValueOnce({ gte: gteMock });
+    const orderMock = vi.fn().mockReturnValueOnce({ limit: limitMock });
+    const eqMock = vi.fn().mockReturnValueOnce({ order: orderMock });
+    const selectMock = vi.fn().mockReturnValueOnce({ eq: eqMock });
+
+    vi.spyOn(supabase, "from").mockReturnValueOnce({
+      select: selectMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const rows = await getStockIncidents("group-1", {
+      limit: 20,
+      fromDate: "2026-12-01T00:00:00Z",
+      toDate: "2026-12-31T23:59:59Z",
+    });
+
+    expect(eqMock).toHaveBeenCalledWith("group_id", "group-1");
+    expect(limitMock).toHaveBeenCalledWith(20);
+    expect(gteMock).toHaveBeenCalledWith("ocorrido_em", "2026-12-01T00:00:00Z");
+    expect(lteMock).toHaveBeenCalledWith("ocorrido_em", "2026-12-31T23:59:59Z");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].titulo).toBe("Queda de energia");
+  });
+
+  it("createStockIncident valida título e persiste incidente", async () => {
+    await expect(createStockIncident({ groupId: "group-1", titulo: "   " })).rejects.toThrow(
+      "Título do incidente é obrigatório",
+    );
+
+    const singleMock = vi.fn().mockResolvedValueOnce({
+      data: {
+        id: "inc-freezer",
+        group_id: "group-1",
+        titulo: "Freezer desligado",
+        categoria: "energia",
+        ocorrido_em: "2026-12-22T10:00:00.000Z",
+        observacoes: "Disjuntor caiu",
+        custo_total_estimado: 0,
+        criado_por: null,
+        criado_em: "2026-12-22T10:00:00.000Z",
+      },
+      error: null,
+    });
+    const selectMock = vi.fn().mockReturnValueOnce({ single: singleMock });
+    const insertMock = vi.fn().mockReturnValueOnce({ select: selectMock });
+
+    vi.spyOn(supabase, "from").mockReturnValueOnce({
+      insert: insertMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const created = await createStockIncident({
+      groupId: "group-1",
+      titulo: "Freezer desligado",
+      categoria: "energia",
+      observacoes: "Disjuntor caiu",
+    });
+
+    expect(created.id).toBe("inc-freezer");
+    expect(insertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        group_id: "group-1",
+        titulo: "Freezer desligado",
+        categoria: "energia",
+      }),
+    );
+  });
+
+  it("getStockIncidentDetails agrega incidente, movimentações e itens do freezer", async () => {
+    vi.spyOn(supabase, "from").mockImplementation((table: string) => {
+      if (table === "stock_incidents") {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              maybeSingle: vi.fn().mockResolvedValueOnce({
+                data: { id: "inc-1", titulo: "Traça" },
+                error: null,
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === "stock_movements") {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              order: vi.fn().mockResolvedValueOnce({
+                data: [{ id: "mov-1", tipo: "perda", incident_id: "inc-1", quantidade: 2 }],
+                error: null,
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === "freezer_items") {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              order: vi.fn().mockResolvedValueOnce({
+                data: [{ id: "fr-1", nome: "Carne", status: "descartado" }],
+                error: null,
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      return {} as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    const details = await getStockIncidentDetails("inc-1");
+    expect(details.incident?.id).toBe("inc-1");
+    expect(details.movements).toHaveLength(1);
+    expect(details.freezerItems).toHaveLength(1);
+  });
+
+  it("getStockConsumptionSummary ignora movimentos de perda e descarte na query", async () => {
+    const inMock = vi.fn().mockReturnValueOnce({
+      gte: vi.fn().mockResolvedValueOnce({
+        data: [{ quantidade: 3, tipo: "saida", criado_em: new Date().toISOString() }],
+        error: null,
+      }),
+    });
+
+    vi.spyOn(supabase, "from").mockImplementation((table: string) => {
+      if (table === "stock_items") {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              maybeSingle: vi.fn().mockResolvedValueOnce({
+                data: { id: "si-1", quantidade: 6 },
+                error: null,
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === "stock_movements") {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              in: inMock,
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      return {} as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    const summary = await getStockConsumptionSummary("si-1");
+    expect(inMock).toHaveBeenCalledWith("tipo", ["saida", "consumo_auto"]);
+    expect(summary.consumedLast30Days).toBe(3);
   });
 });
