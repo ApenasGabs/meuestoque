@@ -392,7 +392,7 @@ export const LossesIncidentsTab = ({
               className="rounded-lg bg-warning/10 border border-warning/30 p-3"
               data-testid="monthly-summary-avoidable"
             >
-              <p className="text-xs font-semibold text-warning-content/90">
+              <p className="text-xs font-semibold text-amber-800 [[data-theme=dark]_&]:text-warning">
                 Perdas evitáveis
               </p>
               <p className="text-sm font-bold text-base-content tabular-nums mt-0.5">
