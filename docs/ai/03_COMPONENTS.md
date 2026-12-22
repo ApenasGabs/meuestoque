@@ -30,6 +30,8 @@ Além dos componentes base, o projeto possui componentes focados no negócio (lo
 - **`ProductCard`**: Card de exibição do estoque. Agora suporta um modo de seleção ativado via Zustand (`useBulkStore`) que interage nativamente com `Long Press` / `Context Menu` (botão direito) para renderizar checkboxes sem poluir a UI principal.
 - **`StockView`**: Gerencia o grid de produtos e o **Bulk Mode Header / Action Bar** de forma dinâmica quando há itens selecionados, delegando as chamadas em massa (`onBulkUpdateValidity`) para o Page component.
 - **`ShoppingListItem`**: Exibe itens em compras e agora possui integração nativa para a flag de "Não Perecível" (Não se aplica validade) diretamente no input de datas.
+- **`RegisterLossDrawer` & `ConsumptionHistoryDrawer`** (`src/features/inventory/components/`): Registro de perdas/incidentes com cálculo FIFO ao vivo e histórico de consumo com exclusão explícita de `perda`/`descarte` das médias.
+- **`MonthlyLossSummaryCard`, `IncidentCard` & `AddItemsToIncidentDrawer`** (`src/features/history/components/`): Resumo mensal de compras vs. perdas, cards expansíveis de incidentes e seletor para anexar itens a incidentes existentes na `HistoryPage`.
 
 ## Acessibilidade (A11y)
 Quase todos os componentes acima foram projetados pensando em A11y:

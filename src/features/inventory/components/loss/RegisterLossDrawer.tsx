@@ -39,6 +39,7 @@ interface RegisterLossDrawerProps {
   groupId: string;
   items: LossTargetItem[];
   createdBy?: string | null;
+  initialIncidentId?: string | null;
   onSuccess?: (result: RegisterStockLossResult, addedToListCount: number) => void;
 }
 
@@ -59,6 +60,7 @@ export const RegisterLossDrawer = ({
   groupId,
   items,
   createdBy = null,
+  initialIncidentId = null,
   onSuccess,
 }: RegisterLossDrawerProps): ReactElement | null => {
   const registerLoss = useStockStore((state) => state.registerLoss);
@@ -87,12 +89,12 @@ export const RegisterLossDrawer = ({
     if (!open) return;
 
     const initialChip = LOSS_REASON_CHIPS[0];
-    setMode("new");
+    setMode(initialIncidentId ? "existing" : "new");
     setSelectedChipId(initialChip.id);
     setTitle(initialChip.defaultTitle);
     setTitleManuallyEdited(false);
     setOccurrenceDate(getLocalDateInputValue());
-    setSelectedIncidentId("");
+    setSelectedIncidentId(initialIncidentId ?? "");
     setError(null);
     setSubmitting(false);
 
@@ -103,7 +105,7 @@ export const RegisterLossDrawer = ({
         addToShoppingList: true,
       })),
     );
-  }, [open, itemIdsKey, items]);
+  }, [open, itemIdsKey, items, initialIncidentId]);
 
   // Load active FIFO lots and recent incidents when drawer opens
   useEffect(() => {

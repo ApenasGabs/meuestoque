@@ -43,6 +43,47 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (22/12/2026) Aba Perdas e Incidentes na HistoryPage, Resumo Mensal e ConsumptionHistoryDrawer (GH #115 / APE-2338)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[HistoryPage] --> B[Aba Compras]
+    A --> C[Aba Perdas e Incidentes]
+    C --> D[MonthlyLossSummaryCard]
+    C --> E[IncidentCard expansível]
+    E --> F[AddItemsToIncidentDrawer -> RegisterLossDrawer]
+    E --> G[Repor na lista -> addListItem]
+    H[ConsumptionHistoryDrawer] --> I[computeConsumptionStats]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/pages/HistoryPage.tsx` | Abas segmentadas `Compras (N)` e `Perdas e Incidentes (N)`, estados empty/loading/error, card de Resumo Mensal, cards expansíveis de incidentes e ações `+ Adicionar mais itens` / `Repor na lista` |
+| `src/features/history/components/MonthlyLossSummaryCard.tsx` | Card `Resumo Mensal` com barra proporcional (`Comprado` vs `Perdas evitáveis` vs `Incidentes`) e badge `% de perda` |
+| `src/features/history/components/IncidentCard.tsx` | Card expansível de incidente exibindo itens afetados (estoque e freezer), prejuízo por item (`Sem custo` quando nulo) e ações de rodapé |
+| `src/features/history/components/AddItemsToIncidentDrawer.tsx` | Seletor de itens do estoque para anexar a um incidente existente via `RegisterLossDrawer` |
+| `src/features/inventory/components/consumptionHistory/ConsumptionHistoryDrawer.tsx` | Banner `Perdas e descartes não entram na média.`, badge `Perda · Não é consumo` com referência ao incidente e exclusão explícita de `perda`/`descarte` do cálculo de consumo |
+| `src/features/inventory/components/loss/RegisterLossDrawer.tsx` | Suporte à prop opcional `initialIncidentId` para pré-selecionar o modo `Vincular a recente` |
+| `src/domain/lossCalculation.ts` | Funções puras `isAvoidableLossCategory`, `isLossMovementType`, `computeMonthlyLossSummary` e `computeConsumptionStats` |
+| `src/lib/webData.ts` | Enriquecimento de `getStockMovements` com `stock_incidents(titulo)` e `getStockIncidentDetails` com `stock_items(nome, categoria)` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Perdas evitáveis no Resumo Mensal somam incidentes de categoria 'vencimento' ou 'armazenamento'; Incidentes somam 'praga', 'energia', 'acidente' e 'outro'.
+REGRA 2: computeConsumptionStats exclui explicitamente movimentos 'perda' e 'descarte' de totalConsumed e das médias diária/semanal/mensal.
+```
+
+#### Comportamento
+- Permite acompanhar histórico de perdas e incidentes separado das compras, comparar o prejuízo mensal contra o total comprado, anexar novos itens a um incidente aberto e repor itens perdidos na lista ativa.
+- Garante que perdas e descartes sejam destacados no histórico do produto sem distorcer a média de consumo.
+
+#### Checklist de Aceite
+- [x] Aba `Perdas e Incidentes` e `Resumo Mensal` na `HistoryPage` conforme `docs/prototipo/perdas/`.
+- [x] `ConsumptionHistoryDrawer` exibe badge `Perda · Não é consumo` e exclui perdas/descartes das médias.
+- [x] `npm run lint && npm run typecheck && npm test && npm run build` passando.
+
 ### 📝 (22/12/2026) Fluxos de UI para Registro de Perdas, Descartes e Incidentes (GH #115 / APE-2337)
 
 #### Arquitetura

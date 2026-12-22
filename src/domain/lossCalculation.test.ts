@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { StockLotRecord } from "../lib/webData";
 import {
+  computeConsumptionStats,
+  computeMonthlyLossSummary,
   estimateFifoLossCost,
   formatBrl,
   getIncidentCategoryLabel,
@@ -75,5 +77,51 @@ describe("lossCalculation", () => {
     expect(getLocalDateInputValue(new Date(2026, 11, 22))).toBe("2026-12-22");
     expect(getIncidentCategoryLabel("praga")).toBe("Praga / Infestação");
     expect(getIncidentCategoryLabel("acidente")).toBe("Acidente");
+  });
+
+  it("calcula resumo mensal separando perdas evitáveis de incidentes", () => {
+    const refDate = new Date("2026-12-22T12:00:00Z");
+    const summary = computeMonthlyLossSummary(
+      [
+        { total: 1000, closed_purchase_date: "2026-12-05", finalizada_em: "2026-12-05T10:00:00Z" },
+        { total: 240, closed_purchase_date: "2026-12-15", finalizada_em: "2026-12-15T10:00:00Z" },
+        { total: 500, closed_purchase_date: "2026-11-20", finalizada_em: "2026-11-20T10:00:00Z" },
+      ],
+      [
+        { categoria: "vencimento", custo_total_estimado: 30, ocorrido_em: "2026-12-10T10:00:00Z" },
+        { categoria: "armazenamento", custo_total_estimado: 16.5, ocorrido_em: "2026-12-12T10:00:00Z" },
+        { categoria: "praga", custo_total_estimado: 42.8, ocorrido_em: "2026-12-20T10:00:00Z" },
+        { categoria: "energia", custo_total_estimado: 29.2, ocorrido_em: "2026-12-14T10:00:00Z" },
+        { categoria: "praga", custo_total_estimado: 99, ocorrido_em: "2026-11-01T10:00:00Z" },
+      ],
+      refDate,
+    );
+
+    expect(summary.monthLabel).toBe("Dez/2026");
+    expect(summary.purchasedTotal).toBe(1240);
+    expect(summary.avoidableLossTotal).toBe(46.5);
+    expect(summary.incidentLossTotal).toBe(72);
+    expect(summary.totalLoss).toBe(118.5);
+    expect(summary.lossPercentage).toBe(9.6);
+  });
+
+  it("exclui movimentos de perda e descarte do cálculo de consumo e médias", () => {
+    const refDate = new Date("2026-12-22T12:00:00Z");
+    const stats = computeConsumptionStats(
+      [
+        { tipo: "saida", quantidade: 3, criado_em: "2026-12-12T10:00:00Z" },
+        { tipo: "consumo_auto", quantidade: 1, criado_em: "2026-12-15T10:00:00Z" },
+        { tipo: "perda", quantidade: 5, criado_em: "2026-12-20T10:00:00Z" },
+        { tipo: "descarte", quantidade: 2, criado_em: "2026-12-21T10:00:00Z" },
+        { tipo: "entrada", quantidade: 6, criado_em: "2026-12-03T10:00:00Z" },
+      ],
+      refDate,
+    );
+
+    expect(stats.totalConsumed).toBe(4);
+    expect(stats.totalAdded).toBe(6);
+    expect(stats.autoConsumedCount).toBe(1);
+    expect(stats.hasLossMovements).toBe(true);
+    expect(stats.avgMonthly).toBe(4);
   });
 });

@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { Badge } from "../../../../components/Badge/Badge";
 import { Drawer } from "../../../../components/Drawer/Drawer";
+import {
+  computeConsumptionStats,
+  formatBrl,
+  isLossMovementType,
+} from "../../../../domain/lossCalculation";
 import { getStockMovements, type StockMovementRecord } from "../../../../lib/webData";
 
 interface ConsumptionHistoryDrawerProps {
@@ -13,8 +18,11 @@ interface ConsumptionHistoryDrawerProps {
 const TIPO_LABELS: Record<string, { label: string; variant: "success" | "error" | "warning" | "info" }> = {
   entrada: { label: "Entrada", variant: "success" },
   saida: { label: "Saída", variant: "error" },
+  consumo: { label: "Consumo", variant: "error" },
   ajuste: { label: "Ajuste", variant: "warning" },
   consumo_auto: { label: "Auto-consumo", variant: "info" },
+  perda: { label: "Perda · Não é consumo", variant: "warning" },
+  descarte: { label: "Descarte · Não é consumo", variant: "warning" },
 };
 
 const ORIGEM_LABELS: Record<string, string> = {
@@ -22,6 +30,9 @@ const ORIGEM_LABELS: Record<string, string> = {
   quick_consume: "Consumo rápido",
   import: "Importação",
   adjustment: "Ajuste manual",
+  loss_incident: "Registro de perda",
+  incident: "Incidente",
+  loss_register: "Registro de perda",
 };
 
 /**
@@ -66,25 +77,15 @@ export const ConsumptionHistoryDrawer = ({
     }
   }, [open, loadMovements]);
 
-  // Summary stats
-  const last30Days = new Date();
-  last30Days.setDate(last30Days.getDate() - 30);
-
-  const recentMovements = movements.filter(
-    (m) => new Date(m.criado_em) >= last30Days,
-  );
-
-  const totalConsumed = recentMovements
-    .filter((m) => m.tipo === "saida" || m.tipo === "consumo_auto")
-    .reduce((sum, m) => sum + m.quantidade, 0);
-
-  const totalAdded = recentMovements
-    .filter((m) => m.tipo === "entrada")
-    .reduce((sum, m) => sum + m.quantidade, 0);
-
-  const autoConsumedCount = recentMovements.filter(
-    (m) => m.tipo === "consumo_auto",
-  ).length;
+  // Summary stats (losses/discards explicitly excluded from consumption totals & averages)
+  const {
+    totalConsumed,
+    totalAdded,
+    autoConsumedCount,
+    avgDaily,
+    avgWeekly,
+    avgMonthly,
+  } = useMemo(() => computeConsumptionStats(movements), [movements]);
 
   // Group movements by date
   const groupedByDate = movements.reduce<Record<string, StockMovementRecord[]>>(
@@ -110,32 +111,44 @@ export const ConsumptionHistoryDrawer = ({
         {/* Summary Cards */}
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-lg bg-error/10 border border-error/20 p-2.5 text-center">
-            <p className="text-lg font-bold text-error">{totalConsumed}</p>
+            <p className="text-lg font-bold text-error" data-testid="consumption-total-consumed">
+              {totalConsumed}
+            </p>
             <p className="text-[10px] text-base-content/60">Consumido (30d)</p>
           </div>
           <div className="rounded-lg bg-success/10 border border-success/20 p-2.5 text-center">
-            <p className="text-lg font-bold text-success">{totalAdded}</p>
+            <p className="text-lg font-bold text-success" data-testid="consumption-total-added">
+              {totalAdded}
+            </p>
             <p className="text-[10px] text-base-content/60">Adicionado (30d)</p>
           </div>
           <div className="rounded-lg bg-info/10 border border-info/20 p-2.5 text-center">
-            <p className="text-lg font-bold text-info">{autoConsumedCount}</p>
+            <p className="text-lg font-bold text-info" data-testid="consumption-total-auto">
+              {autoConsumedCount}
+            </p>
             <p className="text-[10px] text-base-content/60">Auto-consumos</p>
           </div>
         </div>
 
-        {/* Average consumption */}
-        {totalConsumed > 0 && (
-          <div className="rounded-lg bg-base-200/50 border border-base-300 p-3">
-            <p className="text-xs text-base-content/70">
-              📊 Consumo médio:{" "}
-              <strong>{(totalConsumed / 30).toFixed(1)}/dia</strong>
+        {/* Average consumption + explicit loss exclusion notice */}
+        <div
+          className="rounded-lg bg-info/10 border border-info/30 p-3 space-y-1"
+          data-testid="consumption-loss-excluded-banner"
+        >
+          {totalConsumed > 0 && (
+            <p className="text-xs text-base-content/85">
+              📊 Média:{" "}
+              <strong>{avgDaily.toFixed(1)}/dia</strong>
               {" · "}
-              <strong>{(totalConsumed / 4.3).toFixed(1)}/sem</strong>
+              <strong>{avgWeekly.toFixed(1)}/sem</strong>
               {" · "}
-              <strong>{totalConsumed.toFixed(1)}/mês</strong>
+              <strong>{avgMonthly.toFixed(1)}/mês</strong>
             </p>
-          </div>
-        )}
+          )}
+          <p className="text-xs font-medium text-info">
+            Perdas e descartes não entram na média.
+          </p>
+        </div>
 
         {/* Movement list */}
         {loading ? (
@@ -155,6 +168,7 @@ export const ConsumptionHistoryDrawer = ({
                 </p>
                 <div className="space-y-1.5">
                   {dayMovements.map((movement) => {
+                    const isLoss = isLossMovementType(movement.tipo);
                     const info = TIPO_LABELS[movement.tipo] ?? {
                       label: movement.tipo,
                       variant: "info" as const,
@@ -163,31 +177,78 @@ export const ConsumptionHistoryDrawer = ({
                       hour: "2-digit",
                       minute: "2-digit",
                     });
+                    const incidentTitle = movement.stock_incidents?.titulo?.trim();
+                    const estimatedLoss =
+                      isLoss &&
+                      movement.custo_unitario_ref != null &&
+                      Number(movement.custo_unitario_ref) > 0
+                        ? Number(movement.custo_unitario_ref) * Number(movement.quantidade)
+                        : null;
 
                     return (
                       <div
                         key={movement.id}
-                        className="flex items-center gap-2 p-2 rounded-lg bg-base-200/30 border border-base-300/50"
+                        data-testid={`consumption-movement-${movement.id}`}
+                        className={`flex items-start gap-2 p-2.5 rounded-lg border ${
+                          isLoss
+                            ? "bg-warning/10 border-warning/40"
+                            : "bg-base-200/30 border-base-300/50"
+                        }`}
                       >
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <Badge variant={info.variant} size="sm">
+                          <div className="flex items-center justify-between gap-2">
+                            <Badge
+                              variant={info.variant}
+                              size="sm"
+                              data-testid={
+                                isLoss ? `movement-loss-badge-${movement.id}` : undefined
+                              }
+                            >
                               {info.label}
                             </Badge>
-                            <span className="text-xs font-medium tabular-nums">
+                            <span
+                              className={`text-xs font-semibold tabular-nums ${
+                                isLoss
+                                  ? "text-error"
+                                  : movement.tipo === "entrada"
+                                    ? "text-success"
+                                    : "text-base-content"
+                              }`}
+                            >
                               {movement.tipo === "entrada" ? "+" : "-"}
                               {movement.quantidade}
                               {movement.unidade ? ` ${movement.unidade}` : ""}
                             </span>
                           </div>
-                          {(movement.observacao || movement.origem) && (
-                            <p className="text-[10px] text-base-content/50 mt-0.5 truncate">
-                              {movement.observacao ??
-                                (movement.origem ? ORIGEM_LABELS[movement.origem] ?? movement.origem : "")}
-                            </p>
+                          {isLoss ? (
+                            <div className="mt-1 space-y-0.5">
+                              {incidentTitle ? (
+                                <p className="text-xs font-medium text-base-content truncate">
+                                  Incidente: {incidentTitle}
+                                </p>
+                              ) : movement.observacao ? (
+                                <p className="text-xs font-medium text-base-content truncate">
+                                  {movement.observacao}
+                                </p>
+                              ) : null}
+                              <p className="text-[11px] text-base-content/65">
+                                {estimatedLoss !== null
+                                  ? `Prejuízo est.: ${formatBrl(estimatedLoss)} · Excluído da média`
+                                  : "Excluído da média"}
+                              </p>
+                            </div>
+                          ) : (
+                            (movement.observacao || movement.origem) && (
+                              <p className="text-[10px] text-base-content/50 mt-0.5 truncate">
+                                {movement.observacao ??
+                                  (movement.origem
+                                    ? ORIGEM_LABELS[movement.origem] ?? movement.origem
+                                    : "")}
+                              </p>
+                            )
                           )}
                         </div>
-                        <span className="text-[10px] text-base-content/40 tabular-nums flex-shrink-0">
+                        <span className="text-[10px] text-base-content/40 tabular-nums flex-shrink-0 pt-0.5">
                           {time}
                         </span>
                       </div>
