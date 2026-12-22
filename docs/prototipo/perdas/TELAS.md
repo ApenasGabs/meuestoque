@@ -10,7 +10,7 @@
 - **Antes:** barra inferior fixa em `StockView` com `Não se aplica`, `Definir Validade` e ícone `Excluir`.
 - **Depois:** inclusão do botão **`Registrar perda`** (estilo `error/outline`, `min-h-11`) com layout em 2 linhas no mobile `360px` para manter alvos `>= 44px` sem truncar rótulos (`Registrar perda` + `Definir Validade` na linha superior; `Não se aplica` + `Excluir` na linha inferior).
 
-![Bulk Mode Antes vs Depois](./telas/perdas-01-bulk-antes-depois-360.png)
+![Bulk Mode Antes vs Depois](./telas/perdas-01-bulk-bar-antes-depois-360.png)
 
 ### Modal/Drawer de Registro de Perda / Incidente (`PER-02`, `PER-03`, `PER-12`)
 - **Cabeçalho:** Título `Registrar Perda / Incidente` + subtítulo dinâmico (`3 itens selecionados · Baixa FIFO automática`) + botão fechar (`44×44px`).
@@ -31,7 +31,7 @@
 |---|---|
 | `360×680` Light (`Novo incidente`) | [perdas-02-modal-massa-360-light.png](./telas/perdas-02-modal-massa-360-light.png) |
 | `360×680` Dark (`Vincular a recente`) | [perdas-03-modal-massa-360-dark.png](./telas/perdas-03-modal-massa-360-dark.png) |
-| `375×812` Light (Mobile padrão) | [perdas-12-mobile-375-light.png](./telas/perdas-12-mobile-375-light.png) |
+| `1440×900` Light (Desktop 2 colunas) | [perdas-04-modal-massa-desktop-1440.png](./telas/perdas-04-modal-massa-desktop-1440.png) |
 
 ---
 
@@ -42,7 +42,7 @@
 - Bloco `Consumo médio (sem perdas)` com badge informativo **`Perdas excluídas da média`**.
 - Lista `Movimentações recentes` destacando registros `Perda · Incidente` com nome do incidente, data e prejuízo estimado.
 
-![Detalhes do Item](./telas/perdas-04-item-detalhes-360-light.png)
+![Detalhes do Item](./telas/perdas-05-item-detalhes-antes-depois-360.png)
 
 ### `FreezerPage` / `FreezerItemCard` — Antes ➔ Depois do Botão `Descartar` (`PER-05`)
 - **Antes:** `Descartar` alterava apenas `status = 'descartado'`, sem vínculo a incidente.
@@ -52,7 +52,7 @@
   3. `Criar novo incidente`
 - Campo `Observações (opcional)` + checkbox `Enviar para Lista de Compras após descartar` + rodapé fixo (`Cancelar` / `Confirmar Descarte`).
 
-![Freezer Descarte Antes vs Depois](./telas/perdas-05-freezer-descarte-360-light.png)
+![Freezer Descarte Antes vs Depois](./telas/perdas-06-freezer-descarte-antes-depois-360.png)
 
 ---
 
@@ -70,16 +70,15 @@
 
 | Viewport / Tema | Preview |
 |---|---|
-| `360×680` Light | [perdas-06-history-aba-perdas-360-light.png](./telas/perdas-06-history-aba-perdas-360-light.png) |
-| `360×680` Dark | [perdas-07-history-aba-perdas-360-dark.png](./telas/perdas-07-history-aba-perdas-360-dark.png) |
-| `768×1024` Tablet Light (2 colunas) | [perdas-11-tablet-768-light.png](./telas/perdas-11-tablet-768-light.png) |
-| `1440×900` Desktop Light | [perdas-09-desktop-1440-light.png](./telas/perdas-09-desktop-1440-light.png) |
+| `360×680` Light | [perdas-07-history-abas-antes-depois-360.png](./telas/perdas-07-history-abas-antes-depois-360.png) |
+| `360×680` Dark | [perdas-08-history-perdas-360-dark.png](./telas/perdas-08-history-perdas-360-dark.png) |
+| `768×1024` Tablet Light (2 colunas) | [perdas-09-history-perdas-tablet-768.png](./telas/perdas-09-history-perdas-tablet-768.png) |
 
 ### `ConsumptionHistoryDrawer` (`PER-08`)
 - Banner informativo: `Perdas e descartes não entram na média.`
 - Badge próprio **`Perda · Não é consumo`** com referência ao incidente (`Incidente: Infestação de traças`), prejuízo estimado em `R$` e indicação explícita `Excluído da média`.
 
-![ConsumptionHistoryDrawer](./telas/perdas-08-consumption-drawer-360-light.png)
+![ConsumptionHistoryDrawer](./telas/perdas-10-consumption-drawer-antes-depois-360.png)
 
 ---
 
@@ -89,4 +88,4 @@
 - **Loading State:** skeletons proporcionais ao Resumo Mensal e cards de incidentes.
 - **Error & Success Feedback:** alerta `Falha ao carregar incidentes` com botão `Tentar novamente` + toast de sucesso `Perda registrada · R$ 42,80 · 2 itens enviados para a Lista de Compras`.
 
-![Estados Empty, Loading, Error e Success](./telas/perdas-10-estados-empty-loading-error.png)
+![Estados Empty, Loading, Error e Success](./telas/perdas-11-states-empty-loading-error-360.png)

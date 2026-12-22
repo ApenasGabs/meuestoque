@@ -56,4 +56,4 @@ Alinhado ao **Tailwind CSS v4 + DaisyUI v5** do MeuEstoque:
 - [`TELAS.md`](./TELAS.md) — Especificação detalhada Antes ➔ Depois por fluxo, tela, modal e estado.
 - [`COBERTURA.md`](./COBERTURA.md) — Matriz de cobertura 100% (`PER-01..12` + `ANT-01..24`).
 - [`antes/`](./antes/) — 24 prints originais do app atual (`StockView`, `FreezerPage`, `HistoryPage` e fluxos guiados).
-- [`telas/`](./telas/) — 12 exports PNG dos boards do Penpot.
+- [`telas/`](./telas/) — 11 exports PNG dos boards do Penpot.
