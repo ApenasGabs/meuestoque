@@ -1,14 +1,15 @@
 -- ====================================================================
 -- Migration: 20261222_01_stock_incidents_and_loss_rpc.sql
 -- ====================================================================
--- Implementa a camada de banco para registro de perdas, descartes e
--- incidentes em massa (GH #115 / APE-2335):
--- 1. Tabela public.stock_incidents com RLS baseada em is_group_member(group_id)
--- 2. Atualizacao das CHECK constraints de public.stock_movements
---    (+ 'perda', 'descarte' em tipo; + 'loss_incident' em origem)
--- 3. Coluna incident_id (FK nullable) em public.stock_movements e public.freezer_items
--- 4. Atualizacao de rpc_get_stock_as_of para subtrair 'perda' e 'descarte'
--- 5. RPC atomica public.rpc_register_stock_loss
+-- Implementa suporte a registro de perdas, descartes e incidentes em massa (GH #115):
+-- 1. Tabela public.stock_incidents com RLS multi-tenant (is_group_member).
+-- 2. Atualizacao das CHECK constraints de public.stock_movements (tipo e origem)
+--    e adicao de incident_id em stock_movements e freezer_items.
+-- 3. Atualizacao do trigger de imutabilidade (incident_id) e rpc_get_stock_as_of
+--    (abatimento de 'perda' e 'descarte').
+-- 4. RPC atomica public.rpc_register_stock_loss (cria/anexa incidente,
+--    abate FIFO em stock_lots, calcula custo estimado, grava stock_movements,
+--    limpa data_validade/data_validade_alerta ao zerar e adiciona na lista ativa).
 
 begin;
 
@@ -18,11 +19,20 @@ begin;
 create table if not exists public.stock_incidents (
   id uuid primary key default gen_random_uuid(),
   group_id uuid not null references public.groups(id) on delete cascade,
-  titulo text not null,
-  categoria text not null default 'outros',
+  titulo text not null check (char_length(btrim(titulo)) > 0),
+  categoria text not null default 'outro' check (
+    categoria in (
+      'praga',
+      'vencimento',
+      'energia',
+      'armazenamento',
+      'acidente',
+      'outro'
+    )
+  ),
   ocorrido_em timestamptz not null default now(),
   observacoes text,
-  custo_total_estimado numeric(12,2) not null default 0 check (custo_total_estimado >= 0),
+  custo_total_estimado numeric not null default 0 check (custo_total_estimado >= 0),
   criado_por uuid,
   criado_em timestamptz not null default now()
 );
@@ -34,15 +44,21 @@ alter table public.stock_incidents enable row level security;
 
 drop policy if exists "stock_incidents_group_member_all" on public.stock_incidents;
 create policy "stock_incidents_group_member_all"
-  on public.stock_incidents
-  for all
+  on public.stock_incidents for all
   to authenticated
   using (public.is_group_member(group_id))
   with check (public.is_group_member(group_id));
 
 -- =====================================================
--- 2) Constraints em public.stock_movements
+-- 2) Evolucao de public.stock_movements e public.freezer_items
 -- =====================================================
+alter table public.stock_movements
+  add column if not exists incident_id uuid references public.stock_incidents(id) on delete set null;
+
+create index if not exists ix_stock_movements_incident_id
+  on public.stock_movements (incident_id)
+  where incident_id is not null;
+
 alter table public.stock_movements
   drop constraint if exists stock_movements_tipo_check;
 
@@ -79,20 +95,12 @@ alter table public.stock_movements
         'initial_stock'::text,
         'manual_entry'::text,
         'merge'::text,
-        'loss_incident'::text
+        'loss_incident'::text,
+        'incident'::text,
+        'loss_register'::text
       ]
     )
   );
-
--- =====================================================
--- 3) Coluna incident_id em stock_movements e freezer_items
--- =====================================================
-alter table public.stock_movements
-  add column if not exists incident_id uuid references public.stock_incidents(id) on delete set null;
-
-create index if not exists ix_stock_movements_incident_id
-  on public.stock_movements (incident_id)
-  where incident_id is not null;
 
 alter table public.freezer_items
   add column if not exists incident_id uuid references public.stock_incidents(id) on delete set null;
@@ -102,8 +110,57 @@ create index if not exists ix_freezer_items_incident_id
   where incident_id is not null;
 
 -- =====================================================
--- 4) Atualizar rpc_get_stock_as_of para subtrair perda/descarte
+-- 3) Atualizacao do Ledger Guard e rpc_get_stock_as_of
 -- =====================================================
+create or replace function public.enforce_stock_movements_immutability()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_item_still_exists boolean;
+begin
+  if tg_op = 'DELETE' then
+    if old.stock_item_id is not null then
+      select exists (
+        select 1 from public.stock_items si where si.id = old.stock_item_id
+      ) into v_item_still_exists;
+
+      if not v_item_still_exists then
+        return old;
+      end if;
+    end if;
+
+    raise exception 'Violacao de imutabilidade do ledger: registros em stock_movements sao append-only e nao podem ser removidos manualmente (id=%).', old.id
+      using errcode = '55000';
+  end if;
+
+  if tg_op = 'UPDATE' then
+    if new.id is distinct from old.id
+       or new.lot_id is distinct from old.lot_id
+       or new.tipo is distinct from old.tipo
+       or new.quantidade is distinct from old.quantidade
+       or new.unidade is distinct from old.unidade
+       or new.custo_unitario_ref is distinct from old.custo_unitario_ref
+       or new.origem is distinct from old.origem
+       or new.source_list_id is distinct from old.source_list_id
+       or new.source_list_item_id is distinct from old.source_list_item_id
+       or new.incident_id is distinct from old.incident_id
+       or new.criado_por is distinct from old.criado_por
+       or new.criado_em is distinct from old.criado_em
+       or new.observacao is distinct from old.observacao
+    then
+      raise exception 'Violacao de imutabilidade do ledger: fatos contabeis em stock_movements nao podem ser alterados apos gravacao (id=%).', old.id
+        using errcode = '55000';
+    end if;
+
+    return new;
+  end if;
+
+  return new;
+end;
+$$;
+
 create or replace function public.rpc_get_stock_as_of(
   p_group_id uuid,
   p_as_of timestamptz default now(),
@@ -225,31 +282,23 @@ begin
 end;
 $$;
 
-revoke all on function public.rpc_get_stock_as_of(uuid, timestamptz, text) from public;
-grant execute on function public.rpc_get_stock_as_of(uuid, timestamptz, text) to authenticated;
-
 -- =====================================================
--- 5) RPC atomica public.rpc_register_stock_loss
+-- 4) RPC Atomica: public.rpc_register_stock_loss
 -- =====================================================
 create or replace function public.rpc_register_stock_loss(
   p_group_id uuid,
   p_items jsonb,
   p_incident_id uuid default null,
+  p_create_incident boolean default true,
   p_titulo text default null,
-  p_categoria text default 'outros',
+  p_categoria text default 'outro',
   p_ocorrido_em timestamptz default now(),
   p_observacoes text default null,
-  p_tipo text default 'perda',
   p_add_to_shopping_list boolean default false,
+  p_origem text default 'loss_incident',
   p_criado_por uuid default null
 )
-returns table (
-  incident_id uuid,
-  items_processed integer,
-  total_quantity_lost numeric,
-  custo_total_estimado numeric,
-  added_to_shopping_list_count integer
-)
+returns jsonb
 language plpgsql
 security definer
 set search_path = public
@@ -258,23 +307,26 @@ declare
   v_user_id uuid;
   v_incident_id uuid;
   v_incident_group_id uuid;
-  v_elem jsonb;
-  v_stock_item_id uuid;
-  v_qty numeric;
+  v_categoria text;
+  v_origem text;
+  v_total_cost numeric := 0;
+  v_processed_count integer := 0;
+  v_added_list_count integer := 0;
+  v_active_list_id uuid;
+  v_el jsonb;
+  v_item_id uuid;
+  v_item_qty numeric;
   v_item_tipo text;
   v_item_obs text;
-  v_item_add_list boolean;
-  v_item record;
+  v_should_add boolean;
+  v_si_group_id uuid;
+  v_si_nome text;
+  v_si_categoria text;
+  v_si_unidade text;
   v_remaining numeric;
   v_take numeric;
-  v_slice_cost numeric;
-  v_incident_cost_delta numeric := 0;
-  v_total_qty_lost numeric := 0;
-  v_items_count integer := 0;
-  v_added_list_count integer := 0;
-  v_final_qty numeric;
-  v_active_list_id uuid;
-  v_new_total_cost numeric;
+  v_new_qty numeric;
+  v_list_item_exists boolean;
   r record;
 begin
   v_user_id := coalesce(p_criado_por, auth.uid());
@@ -290,29 +342,38 @@ begin
     raise exception 'Sem permissão para registrar perdas neste grupo';
   end if;
 
-  if p_tipo is null or p_tipo not in ('perda', 'descarte') then
-    raise exception 'Tipo de perda inválido: %. Use perda ou descarte', p_tipo;
-  end if;
-
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
-    raise exception 'Lista de itens inválida ou vazia';
+    raise exception 'Lista de itens para registro de perda não pode ser vazia';
   end if;
 
+  v_categoria := coalesce(nullif(btrim(p_categoria), ''), 'outro');
+  if v_categoria not in ('praga', 'vencimento', 'energia', 'armazenamento', 'acidente', 'outro') then
+    raise exception 'Categoria de incidente inválida: %', v_categoria;
+  end if;
+
+  v_origem := coalesce(nullif(btrim(p_origem), ''), 'loss_incident');
+  if v_origem not in ('loss_incident', 'incident', 'loss_register') then
+    raise exception 'Origem de perda inválida: %', v_origem;
+  end if;
+
+  -- Resolver ou criar incidente
   if p_incident_id is not null then
-    select si.id, si.group_id
-      into v_incident_id, v_incident_group_id
+    select si.group_id
+      into v_incident_group_id
     from public.stock_incidents si
     where si.id = p_incident_id
     for update;
 
-    if v_incident_id is null then
+    if v_incident_group_id is null then
       raise exception 'Incidente não encontrado: %', p_incident_id;
     end if;
 
     if v_incident_group_id <> p_group_id then
       raise exception 'Incidente não pertence ao grupo informado';
     end if;
-  else
+
+    v_incident_id := p_incident_id;
+  elsif coalesce(p_create_incident, true) then
     insert into public.stock_incidents (
       group_id,
       titulo,
@@ -324,57 +385,60 @@ begin
     )
     values (
       p_group_id,
-      coalesce(nullif(btrim(p_titulo), ''), 'Registro de perda/descarte'),
-      coalesce(nullif(btrim(p_categoria), ''), 'outros'),
+      coalesce(nullif(btrim(p_titulo), ''), 'Registro de perda'),
+      v_categoria,
       coalesce(p_ocorrido_em, now()),
       nullif(btrim(p_observacoes), ''),
       0,
       v_user_id
     )
     returning id into v_incident_id;
+  else
+    v_incident_id := null;
   end if;
 
-  for v_elem in select * from jsonb_array_elements(p_items)
+  -- Processar cada item
+  for v_el in select * from jsonb_array_elements(p_items)
   loop
-    v_stock_item_id := (v_elem->>'stock_item_id')::uuid;
-    v_qty := (v_elem->>'quantidade')::numeric;
-    v_item_tipo := coalesce(nullif(btrim(v_elem->>'tipo'), ''), p_tipo);
-    v_item_obs := coalesce(nullif(btrim(v_elem->>'observacao'), ''), nullif(btrim(p_observacoes), ''));
-    v_item_add_list := coalesce((v_elem->>'add_to_shopping_list')::boolean, p_add_to_shopping_list, false);
+    v_item_id := (v_el->>'stock_item_id')::uuid;
+    v_item_qty := (v_el->>'quantidade')::numeric;
+    v_item_tipo := coalesce(nullif(btrim(v_el->>'tipo'), ''), 'perda');
+    v_item_obs := coalesce(nullif(btrim(v_el->>'observacao'), ''), nullif(btrim(p_observacoes), ''));
+    v_should_add := coalesce((v_el->>'add_to_shopping_list')::boolean, p_add_to_shopping_list, false);
 
-    if v_stock_item_id is null then
-      raise exception 'stock_item_id é obrigatório para cada item';
+    if v_item_id is null then
+      raise exception 'stock_item_id obrigatório em cada item';
     end if;
 
-    if v_qty is null or v_qty <= 0 then
-      raise exception 'Quantidade deve ser maior que zero para o item %', v_stock_item_id;
+    if v_item_qty is null or v_item_qty <= 0 then
+      raise exception 'Quantidade deve ser maior que zero para o item %', v_item_id;
     end if;
 
     if v_item_tipo not in ('perda', 'descarte') then
-      raise exception 'Tipo de perda inválido: %. Use perda ou descarte', v_item_tipo;
+      raise exception 'Tipo inválido para perda/descarte: %', v_item_tipo;
     end if;
 
-    select si.id, si.group_id, si.nome, si.categoria, si.unidade, si.quantidade, si.product_id
-      into v_item
+    select si.group_id, si.nome, si.categoria, si.unidade
+      into v_si_group_id, v_si_nome, v_si_categoria, v_si_unidade
     from public.stock_items si
-    where si.id = v_stock_item_id
+    where si.id = v_item_id
     for update;
 
-    if v_item.id is null then
-      raise exception 'Item de estoque não encontrado: %', v_stock_item_id;
+    if v_si_group_id is null then
+      raise exception 'Item de estoque não encontrado: %', v_item_id;
     end if;
 
-    if v_item.group_id <> p_group_id then
-      raise exception 'Item de estoque % não pertence ao grupo informado', v_stock_item_id;
+    if v_si_group_id <> p_group_id then
+      raise exception 'Item de estoque não pertence ao grupo: %', v_item_id;
     end if;
 
-    v_remaining := v_qty;
+    v_remaining := v_item_qty;
 
-    -- Abate FIFO nos lotes ativos (ordenado por validade e compra)
+    -- Abate FIFO nos lotes ativos
     for r in
       select sl.id, sl.quantidade_restante, sl.custo_unitario
       from public.stock_lots sl
-      where sl.stock_item_id = v_stock_item_id
+      where sl.stock_item_id = v_item_id
         and coalesce(sl.quantidade_restante, 0) > 0
       order by
         sl.data_validade asc nulls last,
@@ -390,59 +454,92 @@ begin
       set quantidade_restante = quantidade_restante - v_take
       where id = r.id;
 
-      v_slice_cost := round(v_take * coalesce(r.custo_unitario, 0), 2);
-      v_incident_cost_delta := v_incident_cost_delta + v_slice_cost;
-
       insert into public.stock_movements (
-        item_id, stock_item_id, lot_id, incident_id, tipo, quantidade, unidade,
-        custo_unitario_ref, observacao, origem, criado_por
+        item_id,
+        stock_item_id,
+        lot_id,
+        incident_id,
+        tipo,
+        quantidade,
+        unidade,
+        custo_unitario_ref,
+        observacao,
+        origem,
+        criado_por
       )
       values (
-        v_stock_item_id, v_stock_item_id, r.id, v_incident_id, v_item_tipo, v_take, v_item.unidade,
-        r.custo_unitario, v_item_obs, 'loss_incident', v_user_id
+        v_item_id,
+        v_item_id,
+        r.id,
+        v_incident_id,
+        v_item_tipo,
+        v_take,
+        v_si_unidade,
+        r.custo_unitario,
+        v_item_obs,
+        v_origem,
+        v_user_id
       );
 
+      v_total_cost := v_total_cost + (coalesce(r.custo_unitario, 0) * v_take);
       v_remaining := v_remaining - v_take;
     end loop;
 
-    -- Fallback atômico para itens legado sem lotes ou saldo excedente
+    -- Fallback atomico se nao houver lotes suficientes
     if v_remaining > 0 then
       insert into public.stock_movements (
-        item_id, stock_item_id, lot_id, incident_id, tipo, quantidade, unidade,
-        custo_unitario_ref, observacao, origem, criado_por
+        item_id,
+        stock_item_id,
+        lot_id,
+        incident_id,
+        tipo,
+        quantidade,
+        unidade,
+        custo_unitario_ref,
+        observacao,
+        origem,
+        criado_por
       )
       values (
-        v_stock_item_id, v_stock_item_id, null, v_incident_id, v_item_tipo, v_remaining, v_item.unidade,
-        null, trim(coalesce(v_item_obs, '') || ' (perda sem lote)'), 'loss_incident', v_user_id
+        v_item_id,
+        v_item_id,
+        null,
+        v_incident_id,
+        v_item_tipo,
+        v_remaining,
+        v_si_unidade,
+        null,
+        trim(coalesce(v_item_obs, '') || ' (perda sem lote)'),
+        v_origem,
+        v_user_id
       );
 
       update public.stock_items
       set quantidade = greatest(0, quantidade - v_remaining)
-      where id = v_stock_item_id;
+      where id = v_item_id;
     end if;
 
     -- Limpa data_validade e data_validade_alerta se quantidade zerou
-    select si.quantidade
-      into v_final_qty
-    from public.stock_items si
-    where si.id = v_stock_item_id;
+    select quantidade
+      into v_new_qty
+    from public.stock_items
+    where id = v_item_id;
 
-    if coalesce(v_final_qty, 0) <= 0 then
+    if coalesce(v_new_qty, 0) <= 0 then
       update public.stock_items
       set data_validade = null,
           data_validade_alerta = null
-      where id = v_stock_item_id;
+      where id = v_item_id;
     end if;
 
-    -- Adiciona opcionalmente à lista de compras ativa sem duplicar
-    if v_item_add_list then
+    -- Reposicao opcional na lista de compras ativa sem duplicar
+    if v_should_add then
       if v_active_list_id is null then
-        select slist.id
+        select sl.id
           into v_active_list_id
-        from public.shopping_lists slist
-        where slist.group_id = p_group_id
-          and (slist.status = 'active' or slist.ativa = true)
-        order by slist.criada_em desc nulls last
+        from public.shopping_lists sl
+        where sl.group_id = p_group_id
+          and (sl.ativa = true or sl.status = 'active')
         limit 1;
 
         if v_active_list_id is null then
@@ -452,52 +549,63 @@ begin
         end if;
       end if;
 
-      if not exists (
+      select exists (
         select 1
-        from public.items i
-        where i.list_id = v_active_list_id
-          and lower(btrim(i.nome)) = lower(btrim(v_item.nome))
-      ) then
+        from public.items it
+        where it.list_id = v_active_list_id
+          and lower(btrim(it.nome)) = lower(btrim(v_si_nome))
+      ) into v_list_item_exists;
+
+      if not v_list_item_exists then
         insert into public.items (
-          list_id, nome, quantidade, categoria, comprado, product_id, criado_por
+          list_id,
+          nome,
+          quantidade,
+          categoria,
+          comprado,
+          criado_por
         )
         values (
           v_active_list_id,
-          btrim(v_item.nome),
-          '1 ' || coalesce(nullif(btrim(v_item.unidade), ''), 'un'),
-          coalesce(nullif(btrim(v_item.categoria), ''), 'Outros'),
+          v_si_nome,
+          '1 un',
+          coalesce(nullif(btrim(v_si_categoria), ''), 'Outros'),
           false,
-          v_item.product_id,
           v_user_id
         );
+
         v_added_list_count := v_added_list_count + 1;
       end if;
 
       update public.stock_items
       set na_lista = true
-      where id = v_stock_item_id;
+      where id = v_item_id;
     end if;
 
-    v_items_count := v_items_count + 1;
-    v_total_qty_lost := v_total_qty_lost + v_qty;
+    v_processed_count := v_processed_count + 1;
   end loop;
 
-  update public.stock_incidents si
-  set custo_total_estimado = round(coalesce(si.custo_total_estimado, 0) + v_incident_cost_delta, 2)
-  where si.id = v_incident_id
-  returning si.custo_total_estimado into v_new_total_cost;
+  if v_incident_id is not null and v_total_cost > 0 then
+    update public.stock_incidents
+    set custo_total_estimado = coalesce(custo_total_estimado, 0) + round(v_total_cost, 2)
+    where id = v_incident_id;
+  end if;
 
-  return query
-  select
-    v_incident_id,
-    v_items_count,
-    v_total_qty_lost,
-    v_new_total_cost,
-    v_added_list_count;
+  return jsonb_build_object(
+    'incident_id', v_incident_id,
+    'total_cost', round(v_total_cost, 2),
+    'processed_items', v_processed_count,
+    'shopping_list_added', v_added_list_count
+  );
 end;
 $$;
 
-revoke all on function public.rpc_register_stock_loss(uuid, jsonb, uuid, text, text, timestamptz, text, text, boolean, uuid) from public;
-grant execute on function public.rpc_register_stock_loss(uuid, jsonb, uuid, text, text, timestamptz, text, text, boolean, uuid) to authenticated;
+revoke all on function public.rpc_register_stock_loss(
+  uuid, jsonb, uuid, boolean, text, text, timestamptz, text, boolean, text, uuid
+) from public;
+
+grant execute on function public.rpc_register_stock_loss(
+  uuid, jsonb, uuid, boolean, text, text, timestamptz, text, boolean, text, uuid
+) to authenticated;
 
 commit;
