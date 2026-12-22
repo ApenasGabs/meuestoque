@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.43.0](https://github.com/ApenasGabs/meuestoque/compare/v1.42.0...v1.43.0) (2026-12-22)
+
+### ✨ Features
+
+* ✨ aba Perdas e Incidentes na HistoryPage, Resumo Mensal e exclusão de perdas no ConsumptionHistoryDrawer (Closes [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([f54f65e](https://github.com/ApenasGabs/meuestoque/commit/f54f65e20b622b4bf6fb536a28e3fefd2184a74e))
+
+### 🐛 Bug Fixes
+
+* **ux:** 🎨 corrigir contraste do rótulo Perdas evitáveis no tema Dark (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([3e63da7](https://github.com/ApenasGabs/meuestoque/commit/3e63da7b0bcee9d3529f0b260f5592f48acd62c0))
+
 ## [1.42.0](https://github.com/ApenasGabs/meuestoque/compare/v1.41.0...v1.42.0) (2026-12-22)
 
 ### ✨ Features
