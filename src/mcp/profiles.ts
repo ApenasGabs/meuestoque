@@ -24,6 +24,12 @@ export const CORE_PROFILE_TOOLS: readonly string[] = [
   "start_freezer_thaw",
   "update_freezer_item_status",
   "get_freezer_alerts",
+  "list_beverage_items",
+  "add_beverage_item",
+  "update_beverage_item",
+  "open_beverage_item",
+  "consume_beverage_item",
+  "get_beverage_alerts",
 ];
 
 export const ANALYTICS_PROFILE_TOOLS: readonly string[] = [

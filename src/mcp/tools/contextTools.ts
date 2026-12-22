@@ -9,6 +9,7 @@ import {
   FREEZER_UNIT_OPTIONS,
 } from "../../domain/freezerRules";
 import { UNITS } from "../../types/inventory.types";
+import { BEVERAGE_ENUMS_CONTEXT } from "./beverages";
 import { type AuthenticatedContext } from "../auth";
 import { extractContext } from "../context";
 import { GROUP_ID_DESCRIPTION } from "../pagination";
@@ -53,7 +54,7 @@ export const registerContextTools = (server: unknown): void => {
     {
       title: "Get Context",
       description:
-        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas e enums válidos de estoque e freezer.",
+        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas e enums válidos de estoque, freezer e bebidas (Adega).",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
@@ -144,6 +145,7 @@ export const registerContextTools = (server: unknown): void => {
             label,
           })),
         },
+        bebidas: BEVERAGE_ENUMS_CONTEXT,
       });
     },
   );
