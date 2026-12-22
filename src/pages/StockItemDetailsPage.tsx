@@ -255,10 +255,18 @@ export const StockItemDetailsPage = () => {
           ) : (
             <div className="space-y-2">
               {movements.slice(0, 15).map((movement) => {
-                const isLoss = movement.tipo === "perda" || movement.tipo === "descarte";
+                const rawTipo = movement.tipo as string;
+                const isLoss =
+                  rawTipo === "perda" || rawTipo === "descarte" || rawTipo === "loss";
+                const unitCostRef =
+                  movement.custo_unitario_ref != null
+                    ? Number(movement.custo_unitario_ref)
+                    : movement.lot_id
+                      ? (lots.find((l) => l.id === movement.lot_id)?.custo_unitario ?? null)
+                      : null;
                 const estimatedLoss =
-                  isLoss && movement.custo_unitario_ref != null
-                    ? Number(movement.custo_unitario_ref) * Number(movement.quantidade)
+                  isLoss && unitCostRef != null && unitCostRef > 0
+                    ? unitCostRef * Number(movement.quantidade)
                     : null;
 
                 return (
@@ -273,7 +281,7 @@ export const StockItemDetailsPage = () => {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
                           isLoss
                             ? "bg-error/10 text-error border-error/25"
                             : movement.tipo === "entrada"
@@ -303,8 +311,10 @@ export const StockItemDetailsPage = () => {
                     <p className="muted mt-1">
                       Origem: {movement.origem ?? "manual"} ·{" "}
                       {new Date(movement.criado_em).toLocaleString("pt-BR")}
-                      {estimatedLoss != null && estimatedLoss > 0
-                        ? ` · Prejuízo est.: ${formatCurrencyBRL(estimatedLoss)}`
+                      {isLoss
+                        ? estimatedLoss != null && estimatedLoss > 0
+                          ? ` · Prejuízo est.: ${formatCurrencyBRL(estimatedLoss)}`
+                          : " · Sem custo cadastrado"
                         : ""}
                     </p>
                     {movement.observacao ? <p className="muted">Obs: {movement.observacao}</p> : null}

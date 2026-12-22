@@ -299,7 +299,7 @@ export const StockLossModal = ({
           <button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-sm btn-square min-h-11 min-w-11 shrink-0"
+            className="btn btn-ghost btn-square h-11 w-11 min-h-11 min-w-11 shrink-0"
             aria-label="Fechar modal"
             data-testid="loss-modal-close-btn"
           >
@@ -315,7 +315,7 @@ export const StockLossModal = ({
             type="button"
             onClick={() => setMode("new")}
             data-testid="loss-mode-new-btn"
-            className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+            className={`min-h-11 rounded-lg text-xs font-semibold transition-colors ${
               mode === "new"
                 ? "bg-primary text-primary-content shadow-sm"
                 : "text-base-content/70 hover:text-base-content"
@@ -327,7 +327,7 @@ export const StockLossModal = ({
             type="button"
             onClick={() => setMode("existing")}
             data-testid="loss-mode-existing-btn"
-            className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+            className={`min-h-11 rounded-lg text-xs font-semibold transition-colors ${
               mode === "existing"
                 ? "bg-primary text-primary-content shadow-sm"
                 : "text-base-content/70 hover:text-base-content"
@@ -352,7 +352,7 @@ export const StockLossModal = ({
                       type="button"
                       onClick={() => setCategoria(option.value)}
                       data-testid={`loss-category-chip-${option.value}`}
-                      className={`px-3 py-1.5 min-h-9 rounded-full text-xs font-medium border transition-colors ${
+                      className={`px-3.5 py-2 min-h-11 rounded-full text-xs font-medium border transition-colors ${
                         active
                           ? "border-error text-error bg-error/10 font-semibold"
                           : "border-base-300 bg-base-100 text-base-content/80 hover:border-base-content/30"
@@ -365,8 +365,8 @@ export const StockLossModal = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div className="sm:col-span-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_132px] gap-2">
+              <div className="min-w-0">
                 <input
                   type="text"
                   value={titulo}
@@ -374,17 +374,17 @@ export const StockLossModal = ({
                   placeholder="Ex: Infestação de traças na despensa"
                   data-testid="loss-incident-title-input"
                   aria-label="Título do incidente"
-                  className="input input-bordered input-sm w-full min-h-11 text-sm"
+                  className="input input-bordered w-full min-h-11 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <input
                   type="date"
                   value={ocorridoEm}
                   onChange={(e) => setOcorridoEm(e.target.value)}
                   data-testid="loss-incident-date-input"
                   aria-label="Data do ocorrido"
-                  className="input input-bordered input-sm w-full min-h-11 text-sm"
+                  className="input input-bordered w-full min-h-11 px-2 text-xs sm:text-sm"
                 />
               </div>
             </div>
@@ -399,7 +399,7 @@ export const StockLossModal = ({
                 <button
                   type="button"
                   onClick={() => setMode("new")}
-                  className="btn btn-xs btn-primary"
+                  className="btn btn-primary min-h-11 px-3 text-xs"
                 >
                   Criar novo
                 </button>
@@ -484,7 +484,7 @@ export const StockLossModal = ({
                         disabled={draft.quantity <= minQty}
                         data-testid={`loss-item-qty-dec-${item.id}`}
                         aria-label={`Diminuir quantidade de ${item.name}`}
-                        className="btn btn-ghost btn-xs min-h-10 min-w-10 text-base disabled:opacity-30"
+                        className="btn btn-ghost h-11 w-11 min-h-11 min-w-11 text-base disabled:opacity-30"
                       >
                         -
                       </button>
@@ -500,7 +500,7 @@ export const StockLossModal = ({
                         disabled={draft.quantity >= maxQty}
                         data-testid={`loss-item-qty-inc-${item.id}`}
                         aria-label={`Aumentar quantidade de ${item.name}`}
-                        className="btn btn-ghost btn-xs min-h-10 min-w-10 text-base disabled:opacity-30"
+                        className="btn btn-ghost h-11 w-11 min-h-11 min-w-11 text-base disabled:opacity-30"
                       >
                         +
                       </button>
@@ -524,7 +524,7 @@ export const StockLossModal = ({
                       type="button"
                       onClick={() => toggleItemInList(item.id)}
                       data-testid={`loss-item-list-toggle-${item.id}`}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 min-h-8 rounded-full text-xs font-medium border transition-colors ${
+                      className={`inline-flex items-center gap-1 px-3 py-2 min-h-11 rounded-full text-xs font-medium border transition-colors ${
                         draft.addToShoppingList
                           ? "bg-success/15 text-success border-success/30"
                           : "bg-base-200 text-base-content/70 border-base-300"
@@ -559,7 +559,7 @@ export const StockLossModal = ({
             </span>
           </div>
 
-          <label className="flex items-center gap-2.5 cursor-pointer select-none min-h-9">
+          <label className="flex items-center gap-2.5 cursor-pointer select-none min-h-11">
             <input
               type="checkbox"
               checked={allSelectedForList}
