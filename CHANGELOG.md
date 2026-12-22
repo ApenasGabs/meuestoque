@@ -5,6 +5,18 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.40.1](https://github.com/ApenasGabs/meuestoque/compare/v1.40.0...v1.40.1) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **docs:** reconciliar PR [#119](https://github.com/ApenasGabs/meuestoque/issues/119) com origin/main preservando código e ajustando links dos PNGs (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([d99cb0b](https://github.com/ApenasGabs/meuestoque/commit/d99cb0baf939f8b425c3be755e7cfa68cc5f46b4))
+
+### 📚 Documentation
+
+* 📚 protótipo Penpot Antes -> Depois de Perdas, Descartes e Incidentes em Massa (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([c0f7fc1](https://github.com/ApenasGabs/meuestoque/commit/c0f7fc13a9c769591ae03921c39438ce300770a3))
+* **prototipo:** incluir prints Antes e exports Penpot de Perdas e Incidentes (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([f31308f](https://github.com/ApenasGabs/meuestoque/commit/f31308ff82e73c58f56ed46233ed206a441cd5de))
+* **prototipo:** protótipo Penpot Antes -> Depois de Perdas e Incidentes em Massa (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([9b8ac26](https://github.com/ApenasGabs/meuestoque/commit/9b8ac2681669d55d09891db170af8c402fac1e32))
+
 ## [1.40.0](https://github.com/ApenasGabs/meuestoque/compare/v1.39.0...v1.40.0) (2026-12-22)
 
 ### ✨ Features
