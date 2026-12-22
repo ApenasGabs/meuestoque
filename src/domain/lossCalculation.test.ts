@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { StockLotRecord } from "../lib/webData";
+import type {
+  ShoppingListRecord,
+  StockIncidentRecord,
+  StockLotRecord,
+} from "../lib/webData";
 import {
+  computeMonthlyLossSummary,
   estimateFifoLossCost,
   formatBrl,
   getIncidentCategoryLabel,
@@ -75,5 +80,70 @@ describe("lossCalculation", () => {
     expect(getLocalDateInputValue(new Date(2026, 11, 22))).toBe("2026-12-22");
     expect(getIncidentCategoryLabel("praga")).toBe("Praga / Infestação");
     expect(getIncidentCategoryLabel("acidente")).toBe("Acidente");
+  });
+
+  it("calcula resumo mensal separando perdas evitáveis de incidentes", () => {
+    const refDate = new Date(2026, 11, 22); // Dec 2026
+    const purchases: ShoppingListRecord[] = [
+      {
+        id: "list-1",
+        group_id: "g1",
+        ativa: false,
+        total: 1000,
+        finalizada_em: "2026-12-10T12:00:00Z",
+        closed_purchase_date: "2026-12-10",
+      },
+      {
+        id: "list-2",
+        group_id: "g1",
+        ativa: false,
+        total: 500,
+        finalizada_em: "2026-11-10T12:00:00Z",
+        closed_purchase_date: "2026-11-10",
+      },
+    ];
+
+    const incidents: StockIncidentRecord[] = [
+      {
+        id: "inc-1",
+        group_id: "g1",
+        titulo: "Vencido",
+        categoria: "vencimento",
+        ocorrido_em: "2026-12-12T10:00:00Z",
+        observacoes: null,
+        custo_total_estimado: 40,
+        criado_por: null,
+        criado_em: "2026-12-12T10:00:00Z",
+      },
+      {
+        id: "inc-2",
+        group_id: "g1",
+        titulo: "Armazenamento",
+        categoria: "armazenamento",
+        ocorrido_em: "2026-12-15T10:00:00Z",
+        observacoes: null,
+        custo_total_estimado: 10,
+        criado_por: null,
+        criado_em: "2026-12-15T10:00:00Z",
+      },
+      {
+        id: "inc-3",
+        group_id: "g1",
+        titulo: "Traça",
+        categoria: "praga",
+        ocorrido_em: "2026-12-20T10:00:00Z",
+        observacoes: null,
+        custo_total_estimado: 50,
+        criado_por: null,
+        criado_em: "2026-12-20T10:00:00Z",
+      },
+    ];
+
+    const summary = computeMonthlyLossSummary(purchases, incidents, refDate);
+    expect(summary.purchasedTotal).toBe(1000);
+    expect(summary.avoidableLossTotal).toBe(50);
+    expect(summary.incidentLossTotal).toBe(50);
+    expect(summary.totalLoss).toBe(100);
+    expect(summary.lossPercentage).toBe(10);
   });
 });

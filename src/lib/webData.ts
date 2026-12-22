@@ -1169,6 +1169,8 @@ export interface StockIncidentRecord {
   custo_total_estimado: number;
   criado_por: string | null;
   criado_em: string;
+  stock_incidents?: { titulo: string; categoria: StockIncidentCategory } | null;
+  stock_items?: { nome: string } | null;
 }
 
 export interface StockMovementRecord {
@@ -1196,6 +1198,8 @@ export interface StockMovementRecord {
   source_list_item_id: string | null;
   criado_por: string | null;
   criado_em: string;
+  stock_incidents?: { titulo: string; categoria: StockIncidentCategory } | null;
+  stock_items?: { nome: string } | null;
 }
 
 export interface StockLotRecord {
@@ -1473,14 +1477,14 @@ export const getStockMovements = async (
   const { data, error } = await supabase
     .from("stock_movements")
     .select(
-      "id, item_id, stock_item_id, lot_id, incident_id, tipo, quantidade, unidade, custo_unitario_ref, observacao, origem, source_list_id, source_list_item_id, criado_por, criado_em",
+      "id, item_id, stock_item_id, lot_id, incident_id, tipo, quantidade, unidade, custo_unitario_ref, observacao, origem, source_list_id, source_list_item_id, criado_por, criado_em, stock_incidents(titulo, categoria)",
     )
     .or(`item_id.eq.${itemId},stock_item_id.eq.${itemId}`)
     .order("criado_em", { ascending: false })
     .limit(limit);
 
   if (error) throw new Error(error.message);
-  return (data ?? []) as StockMovementRecord[];
+  return (data ?? []) as unknown as StockMovementRecord[];
 };
 
 export const getStockLotsByStockItem = async (stockItemId: string): Promise<StockLotRecord[]> => {
@@ -1920,7 +1924,7 @@ export async function getStockIncidentDetails(incidentId: string): Promise<{
     supabase
       .from("stock_movements")
       .select(
-        "id, item_id, stock_item_id, lot_id, incident_id, tipo, quantidade, unidade, custo_unitario_ref, observacao, origem, source_list_id, source_list_item_id, criado_por, criado_em",
+        "id, item_id, stock_item_id, lot_id, incident_id, tipo, quantidade, unidade, custo_unitario_ref, observacao, origem, source_list_id, source_list_item_id, criado_por, criado_em, stock_items(nome)",
       )
       .eq("incident_id", incidentId)
       .order("criado_em", { ascending: false }),
@@ -1937,7 +1941,7 @@ export async function getStockIncidentDetails(incidentId: string): Promise<{
 
   return {
     incident: (incidentRes.data as StockIncidentRecord | null) ?? null,
-    movements: (movementsRes.data ?? []) as StockMovementRecord[],
+    movements: (movementsRes.data ?? []) as unknown as StockMovementRecord[],
     freezerItems: (freezerRes.data ?? []) as Array<{
       id: string;
       nome: string;

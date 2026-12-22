@@ -39,6 +39,8 @@ interface RegisterLossDrawerProps {
   groupId: string;
   items: LossTargetItem[];
   createdBy?: string | null;
+  initialMode?: "new" | "existing";
+  initialIncidentId?: string;
   onSuccess?: (result: RegisterStockLossResult, addedToListCount: number) => void;
 }
 
@@ -59,6 +61,8 @@ export const RegisterLossDrawer = ({
   groupId,
   items,
   createdBy = null,
+  initialMode = "new",
+  initialIncidentId = "",
   onSuccess,
 }: RegisterLossDrawerProps): ReactElement | null => {
   const registerLoss = useStockStore((state) => state.registerLoss);
@@ -87,12 +91,12 @@ export const RegisterLossDrawer = ({
     if (!open) return;
 
     const initialChip = LOSS_REASON_CHIPS[0];
-    setMode("new");
+    setMode(initialMode);
     setSelectedChipId(initialChip.id);
     setTitle(initialChip.defaultTitle);
     setTitleManuallyEdited(false);
     setOccurrenceDate(getLocalDateInputValue());
-    setSelectedIncidentId("");
+    setSelectedIncidentId(initialIncidentId);
     setError(null);
     setSubmitting(false);
 
@@ -103,7 +107,7 @@ export const RegisterLossDrawer = ({
         addToShoppingList: true,
       })),
     );
-  }, [open, itemIdsKey, items]);
+  }, [open, itemIdsKey, items, initialMode, initialIncidentId]);
 
   // Load active FIFO lots and recent incidents when drawer opens
   useEffect(() => {
@@ -135,7 +139,7 @@ export const RegisterLossDrawer = ({
         if (cancelled) return;
         setRecentIncidents(incidents);
         if (incidents.length > 0) {
-          setSelectedIncidentId((prev) => prev || incidents[0].id);
+          setSelectedIncidentId((prev) => prev || initialIncidentId || incidents[0].id);
         }
       })
       .catch(() => {
@@ -148,7 +152,7 @@ export const RegisterLossDrawer = ({
     return () => {
       cancelled = true;
     };
-  }, [open, groupId, itemIdsKey, items]);
+  }, [open, groupId, itemIdsKey, items, initialIncidentId]);
 
   const selectedChip = useMemo(() => {
     return LOSS_REASON_CHIPS.find((chip) => chip.id === selectedChipId) ?? LOSS_REASON_CHIPS[0];

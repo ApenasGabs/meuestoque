@@ -43,6 +43,45 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (22/12/2026) Aba Perdas e Incidentes na HistoryPage, Resumo Mensal e ConsumptionHistoryDrawer (GH #115 / APE-2338)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[HistoryPage] --> B[Aba Compras]
+    A --> C[LossesIncidentsTab]
+    C --> D[computeMonthlyLossSummary]
+    C --> E[getStockIncidents / getStockIncidentDetails]
+    C --> F[RegisterLossDrawer - modo vincular]
+    G[ConsumptionHistoryDrawer] --> H[Exclusão explícita de perda/descarte da média]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/pages/HistoryPage.tsx` | Abas `Compras (N)` e `Perdas e Incidentes (N)` com suporte a `?tab=losses` |
+| `src/features/inventory/components/loss/LossesIncidentsTab.tsx` | Card `Resumo Mensal (Compras vs. Perdas)`, cards expansíveis de incidentes, ações `+ Adicionar mais itens` e `Repor na lista`, além dos estados Loading, Error e Empty |
+| `src/features/inventory/components/loss/RegisterLossDrawer.tsx` | Props opcionais `initialMode` e `initialIncidentId` para reuso ao vincular novos itens a um incidente existente |
+| `src/features/inventory/components/consumptionHistory/ConsumptionHistoryDrawer.tsx` | Exclusão de `perda`/`descarte` do consumo total e médias (diária/semanal/mensal), nota informativa e badge `Perda · Não é consumo` com referência ao incidente e prejuízo |
+| `src/domain/lossCalculation.ts` | Helper `computeMonthlyLossSummary` separando perdas evitáveis (`vencimento`/`armazenamento`) de incidentes (`praga`/`energia`/`acidente`/`outro`) |
+| `src/lib/webData.ts` | Joins `stock_incidents(titulo, categoria)` em `getStockMovements` e `stock_items(nome)` em `getStockIncidentDetails` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: ConsumptionHistoryDrawer considera apenas saida/consumo_auto/consumo nas médias; perda e descarte são explicitamente excluídos e destacados com badge próprio.
+REGRA 2: Resumo Mensal separa perdas evitáveis (vencimento, armazenamento) de incidentes (praga, energia, acidente, outro) e exibe proporção em barra segmentada sobre o total comprado no mês.
+REGRA 3: Cards de incidentes carregam detalhes sob demanda (getStockIncidentDetails) e permitem anexar novos itens via RegisterLossDrawer ou repor os itens perdidos na Lista de Compras ativa.
+```
+
+#### Comportamento
+- Usuário alterna entre `Compras` e `Perdas e Incidentes` na `HistoryPage`, visualizando o resumo mensal e expandindo cada incidente para ver itens afetados e repor na lista.
+- `ConsumptionHistoryDrawer` exibe banner `Perdas e descartes não entram na média.` e destaca movimentos de perda/descarte com vínculo ao incidente.
+
+#### Checklist de Aceite
+- [x] Lint, typecheck, testes unitários e build de produção passando
+- [x] `data-testid` em todos os elementos interativos
+- [x] Documentação atualizada em `AI_KNOWLEDGE_BASE.md` e `docs/ai/`
+
 ### 📝 (22/12/2026) Fluxos de UI para Registro de Perdas, Descartes e Incidentes (GH #115 / APE-2337)
 
 #### Arquitetura

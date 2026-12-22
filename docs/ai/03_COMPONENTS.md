@@ -39,3 +39,8 @@ Quase todos os componentes acima foram projetados pensando em A11y:
 ## Tipagem (TypeScript Strict)
 Ao adicionar novos componentes, crie sempre uma interface clara (evite espalhar tipos mistos no `FC`).
 Use a tipagem nativa estendida quando estiver montando "Wrappers" (ex: `interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>`).
+
+## 4. Componentes de Perdas e Incidentes (`src/features/inventory/components/loss/` & `src/features/freezer/components/`)
+- **`RegisterLossDrawer`**: Drawer reutilizável para registro de perdas em lote (Bulk Mode), avulso (`StockItemDetailsPage`) ou vínculo a incidente existente (`initialMode="existing"` + `initialIncidentId`).
+- **`LossesIncidentsTab`**: Aba `Perdas e Incidentes` da `HistoryPage` com card `Resumo Mensal`, cards expansíveis de incidentes, picker de itens para anexar ao incidente e reposição na Lista de Compras.
+- **`FreezerDiscardDrawer`**: Sheet de descarte no Freezer com vínculo opcional a incidente existente ou criação de novo incidente.
