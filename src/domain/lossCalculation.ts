@@ -1,5 +1,7 @@
 import type {
+  ShoppingListRecord,
   StockIncidentCategory,
+  StockIncidentRecord,
   StockLotRecord,
   StockLossType,
 } from "../lib/webData";
@@ -144,4 +146,93 @@ export const getIncidentCategoryLabel = (category: StockIncidentCategory): strin
   if (match) return match.label;
   if (category === "acidente") return "Acidente";
   return "Outro";
+};
+
+export interface MonthlyLossSummary {
+  monthLabel: string;
+  purchasedTotal: number;
+  avoidableLossTotal: number;
+  incidentLossTotal: number;
+  totalLoss: number;
+  lossPercentage: number;
+  purchasedSharePct: number;
+  avoidableSharePct: number;
+  incidentSharePct: number;
+}
+
+const AVOIDABLE_CATEGORIES: ReadonlySet<StockIncidentCategory> = new Set([
+  "vencimento",
+  "armazenamento",
+]);
+
+const isSameYearMonth = (isoOrDate: string | null | undefined, year: number, month: number): boolean => {
+  if (!isoOrDate) return false;
+  const parsed = new Date(isoOrDate.length === 10 ? `${isoOrDate}T12:00:00` : isoOrDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return parsed.getFullYear() === year && parsed.getMonth() === month;
+};
+
+/**
+ * Computes the monthly purchases vs. avoidable losses vs. incidents summary.
+ */
+export const computeMonthlyLossSummary = (
+  purchases: ShoppingListRecord[],
+  incidents: StockIncidentRecord[],
+  referenceDate: Date = new Date(),
+): MonthlyLossSummary => {
+  const year = referenceDate.getFullYear();
+  const month = referenceDate.getMonth();
+
+  const rawMonth = referenceDate.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "");
+  const capitalizedMonth = rawMonth.charAt(0).toUpperCase() + rawMonth.slice(1);
+  const monthLabel = `${capitalizedMonth}/${year}`;
+
+  const purchasedTotal = purchases.reduce((sum, list) => {
+    const dateRef = list.closed_purchase_date ?? list.finalizada_em;
+    if (!isSameYearMonth(dateRef, year, month)) return sum;
+    return sum + Math.max(0, Number(list.total ?? 0));
+  }, 0);
+
+  let avoidableLossTotal = 0;
+  let incidentLossTotal = 0;
+
+  for (const incident of incidents) {
+    if (!isSameYearMonth(incident.ocorrido_em, year, month)) continue;
+    const cost = Math.max(0, Number(incident.custo_total_estimado ?? 0));
+    if (AVOIDABLE_CATEGORIES.has(incident.categoria)) {
+      avoidableLossTotal += cost;
+    } else {
+      incidentLossTotal += cost;
+    }
+  }
+
+  const round2 = (n: number): number => Math.round(n * 100) / 100;
+  const roundedPurchased = round2(purchasedTotal);
+  const roundedAvoidable = round2(avoidableLossTotal);
+  const roundedIncident = round2(incidentLossTotal);
+  const totalLoss = round2(roundedAvoidable + roundedIncident);
+
+  const lossPercentage =
+    roundedPurchased > 0
+      ? Math.round((totalLoss / roundedPurchased) * 1000) / 10
+      : totalLoss > 0
+        ? 100
+        : 0;
+
+  const totalBar = roundedPurchased + totalLoss;
+  const purchasedSharePct = totalBar > 0 ? (roundedPurchased / totalBar) * 100 : 0;
+  const avoidableSharePct = totalBar > 0 ? (roundedAvoidable / totalBar) * 100 : 0;
+  const incidentSharePct = totalBar > 0 ? (roundedIncident / totalBar) * 100 : 0;
+
+  return {
+    monthLabel,
+    purchasedTotal: roundedPurchased,
+    avoidableLossTotal: roundedAvoidable,
+    incidentLossTotal: roundedIncident,
+    totalLoss,
+    lossPercentage,
+    purchasedSharePct,
+    avoidableSharePct,
+    incidentSharePct,
+  };
 };

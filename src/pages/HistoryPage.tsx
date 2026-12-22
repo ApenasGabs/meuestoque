@@ -1,34 +1,47 @@
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Alert } from "../components/Alert/Alert";
 import { Toast } from "../components/Toast/Toast";
 import { Badge } from "../components/Badge/Badge";
 import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
+import { LossesIncidentsTab } from "../features/inventory/components/loss/LossesIncidentsTab";
 import {
   addListItem,
   deleteShoppingHistory,
   duplicateShoppingListToActive,
   ensureActiveListForGroup,
+  getStockIncidents,
   loadShoppingHistory,
   updateShoppingHistoryPurchaseDate,
   type ItemRecord,
   type ShoppingListRecord,
+  type StockIncidentRecord,
 } from "../lib/webData";
 import { ArrowLeftOutlined, EditOutlined, ShoppingCartOutlined } from "@ant-design/icons";
 import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
 import { formatBrl, formatDateTimePtBr, formatIsoDatePtBr } from "../utils/formatters";
 
-export function HistoryPage() {
+type HistoryTab = "purchases" | "losses";
+
+export const HistoryPage = (): ReactElement => {
   const groupId = useGroupStore((state) => state.groupId);
   const groupName = useGroupStore((state) => state.groupName);
   const setListId = useGroupStore((state) => state.setListId);
   const userId = useAuthStore((state) => state.userId);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab: HistoryTab =
+    searchParams.get("tab") === "losses" ? "losses" : "purchases";
+  const [activeTab, setActiveTab] = useState<HistoryTab>(initialTab);
+
   const [history, setHistory] = useState<ShoppingListRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [incidents, setIncidents] = useState<StockIncidentRecord[]>([]);
+  const [incidentsLoading, setIncidentsLoading] = useState(true);
+  const [incidentsError, setIncidentsError] = useState<string | null>(null);
   const [expandedDateEditorId, setExpandedDateEditorId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deletingListId, setDeletingListId] = useState<string | null>(null);
@@ -64,9 +77,33 @@ export function HistoryPage() {
     }
   }, [groupId]);
 
+  const loadIncidents = useCallback(async (): Promise<void> => {
+    if (!groupId) return;
+
+    setIncidentsLoading(true);
+    setIncidentsError(null);
+
+    try {
+      const data = await getStockIncidents(groupId, { limit: 100 });
+      setIncidents(data);
+    } catch (incError) {
+      setIncidentsError(
+        incError instanceof Error ? incError.message : "Falha ao carregar incidentes",
+      );
+    } finally {
+      setIncidentsLoading(false);
+    }
+  }, [groupId]);
+
   useEffect(() => {
     void loadHistory();
-  }, [loadHistory]);
+    void loadIncidents();
+  }, [loadHistory, loadIncidents]);
+
+  const handleTabChange = (tab: HistoryTab): void => {
+    setActiveTab(tab);
+    setSearchParams(tab === "losses" ? { tab: "losses" } : {}, { replace: true });
+  };
 
   const handleDuplicateList = async (sourceListId: string): Promise<void> => {
     if (!groupId || duplicatingListId) return;
@@ -170,7 +207,7 @@ export function HistoryPage() {
       <header className="page-header mb-4">
         <div>
           <h1 className="text-2xl font-bold">Histórico</h1>
-          <p>{groupName ?? "Grupo ativo"}</p>
+          <p>{groupName ? `${groupName} · Compras, perdas e incidentes` : "Compras, perdas e incidentes"}</p>
         </div>
         <Button
           type="button"
@@ -178,15 +215,66 @@ export function HistoryPage() {
           size="sm"
           className="gap-1.5 min-h-11 sm:min-h-9"
           onClick={() => navigate("/list")}
+          data-testid="history-back-button"
         >
           <ArrowLeftOutlined aria-hidden="true" />
           <span>Voltar</span>
         </Button>
       </header>
 
-      {error && <Alert type="error">{error}</Alert>}
+      <div
+        role="tablist"
+        aria-label="Seções do histórico"
+        className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-base-200 border border-base-300/80 mb-4"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "purchases"}
+          className={`btn btn-sm min-h-11 border-0 ${
+            activeTab === "purchases"
+              ? "btn-primary shadow-sm"
+              : "btn-ghost text-base-content/75"
+          }`}
+          onClick={() => handleTabChange("purchases")}
+          data-testid="history-tab-purchases"
+        >
+          Compras ({history.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "losses"}
+          className={`btn btn-sm min-h-11 border-0 ${
+            activeTab === "losses"
+              ? "btn-primary shadow-sm"
+              : "btn-ghost text-base-content/75"
+          }`}
+          onClick={() => handleTabChange("losses")}
+          data-testid="history-tab-losses"
+        >
+          Perdas e Incidentes ({incidents.length})
+        </button>
+      </div>
 
-      <Card className="card">
+      {activeTab === "losses" ? (
+        <LossesIncidentsTab
+          groupId={groupId ?? ""}
+          userId={userId}
+          purchases={history}
+          incidents={incidents}
+          loading={incidentsLoading}
+          error={incidentsError}
+          onRetry={() => void loadIncidents()}
+          onIncidentUpdated={() => void loadIncidents()}
+          onNotice={(msg) => setNotice(msg)}
+          onListSelected={(id) => setListId(id)}
+        />
+      ) : (
+        <>
+          {error && <Alert type="error">{error}</Alert>}
+
+          <Card className="card">
         <CardBody className="py-5">
           {loading ? (
             <p className="empty-state">Carregando histórico...</p>
@@ -362,6 +450,8 @@ export function HistoryPage() {
           )}
         </CardBody>
       </Card>
+        </>
+      )}
     </main>
   );
-}
+};

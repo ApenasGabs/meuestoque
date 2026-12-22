@@ -54,3 +54,7 @@ O aplicativo resolve o clássico problema "Comprei por Peso, uso por Unidade".
 - Quando a compra é finalizada, **apenas itens marcados** vão para o estoque.
 - Itens desmarcados "sobram" na lista de compras ativa, facilitando idas múltiplas ao mercado para resolver faltas na prateleira.
 - Existe um alerta "Preço > 30 dias" para informar inflação ou preço defasado nos itens da lista que estão reaproveitando dados históricos.
+
+## 5. Perdas, Descartes e Incidentes (GH #115)
+- Movimentos com `tipo` igual a `perda` (`praga`, `energia`, `armazenamento`, `acidente`, `outro`) ou `descarte` (`vencimento`, `estragou`) **nunca** entram no cálculo de consumo total nem nas médias diária, semanal ou mensal (`ConsumptionHistoryDrawer` e `StockItemDetailsPage`).
+- O **Resumo Mensal (Compras vs. Perdas)** na `HistoryPage` separa **Perdas evitáveis** (`vencimento`, `armazenamento`) de **Incidentes** (`praga`, `energia`, `acidente`, `outro`) para apoiar decisões de armazenamento e controle de validade.
