@@ -1,8 +1,12 @@
-import { useEffect, useState } from "react";
+import { WarningOutlined } from "@ant-design/icons";
+import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../components/Alert/Alert";
 import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
+import { Toast } from "../components/Toast/Toast";
+import { formatBrl } from "../domain/lossCalculation";
+import { RegisterLossDrawer } from "../features/inventory/components/loss/RegisterLossDrawer";
 import {
   getStockLotsByStockItem,
   getStockMovements,
@@ -13,6 +17,7 @@ import {
   type StockConsumptionSummary,
   type StockItemRecord,
 } from "../lib/webData";
+import { useAuthStore } from "../stores/authStore";
 
 const formatNumber = (value: number): string => {
   return value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
@@ -29,46 +34,48 @@ const formatNumber = (value: number): string => {
  * - Recent movement history (Inventory ins/outs)
  * - Real-time data fetching from Supabase
  */
-export const StockItemDetailsPage = () => {
+export const StockItemDetailsPage = (): ReactElement => {
   const { itemId } = useParams<{ itemId: string }>();
   const navigate = useNavigate();
+  const userId = useAuthStore((state) => state.userId);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [item, setItem] = useState<StockItemRecord | null>(null);
   const [summary, setSummary] = useState<StockConsumptionSummary | null>(null);
   const [lots, setLots] = useState<StockLotRecord[]>([]);
   const [movements, setMovements] = useState<StockMovementRecord[]>([]);
+  const [lossDrawerOpen, setLossDrawerOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const loadDetails = useCallback(async (): Promise<void> => {
+    if (!itemId) return;
+    setLoading(true);
+    setError(null);
+
+    try {
+      const [loadedItem, loadedSummary, loadedLots, loadedMovements] = await Promise.all([
+        getStockItemById(itemId),
+        getStockConsumptionSummary(itemId),
+        getStockLotsByStockItem(itemId),
+        getStockMovements(itemId),
+      ]);
+
+      setItem(loadedItem);
+      setSummary(loadedSummary);
+      setLots(loadedLots);
+      setMovements(loadedMovements);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : "Falha ao carregar detalhes do item",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [itemId]);
 
   useEffect(() => {
-    if (!itemId) return;
-
-    const load = async (): Promise<void> => {
-      setLoading(true);
-      setError(null);
-
-      try {
-        const [loadedItem, loadedSummary, loadedLots, loadedMovements] = await Promise.all([
-          getStockItemById(itemId),
-          getStockConsumptionSummary(itemId),
-          getStockLotsByStockItem(itemId),
-          getStockMovements(itemId),
-        ]);
-
-        setItem(loadedItem);
-        setSummary(loadedSummary);
-        setLots(loadedLots);
-        setMovements(loadedMovements);
-      } catch (loadError) {
-        setError(
-          loadError instanceof Error ? loadError.message : "Falha ao carregar detalhes do item",
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    void load();
-  }, [itemId]);
+    void loadDetails();
+  }, [loadDetails]);
 
   if (loading) {
     return (
@@ -96,10 +103,24 @@ export const StockItemDetailsPage = () => {
           <h1 className="text-2xl font-bold">Detalhes e consumo</h1>
           <p>{item.nome}</p>
         </div>
-        <Button type="button" variant="ghost" onClick={() => navigate("/stock")}>
+        <Button type="button" variant="ghost" onClick={() => navigate("/stock")} data-testid="item-details-back-btn">
           Voltar
         </Button>
       </header>
+
+      <div className="mb-4">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => setLossDrawerOpen(true)}
+          disabled={item.quantidade <= 0}
+          className="w-full sm:w-auto min-h-11 border border-error/40 bg-error/10 text-error hover:bg-error hover:text-error-content font-semibold gap-2"
+          data-testid="item-details-register-loss-btn"
+        >
+          <WarningOutlined />
+          <span>Registrar perda / descarte</span>
+        </Button>
+      </div>
 
       {error && <Alert type="error">{error}</Alert>}
 
@@ -130,7 +151,7 @@ export const StockItemDetailsPage = () => {
 
         <Card className="card form">
           <CardBody>
-            <h2>Consumo medio</h2>
+            <h2>Consumo médio (sem perdas)</h2>
             <p>
               Diario: <strong>{formatNumber(summary.averageDaily)}</strong> {item.unidade}
             </p>
@@ -144,6 +165,14 @@ export const StockItemDetailsPage = () => {
               Ultimos 30 dias: <strong>{formatNumber(summary.consumedLast30Days)}</strong>{" "}
               {item.unidade}
             </p>
+            <div className="pt-1">
+              <span
+                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-info/40 bg-info/10 text-info"
+                data-testid="item-details-loss-excluded-badge"
+              >
+                Perdas excluídas da média
+              </span>
+            </div>
           </CardBody>
         </Card>
       </div>
@@ -207,28 +236,96 @@ export const StockItemDetailsPage = () => {
 
       <Card className="card form">
         <CardBody>
-          <h2>Movimentacoes recentes</h2>
+          <h2>Movimentações recentes</h2>
           {movements.length === 0 ? (
             <p className="muted">Sem movimentacoes registradas.</p>
           ) : (
             <div className="space-y-2">
-              {movements.slice(0, 15).map((movement) => (
-                <div key={movement.id} className="rounded-md border border-base-300 p-3">
-                  <p>
-                    <strong>{movement.tipo}</strong>: {formatNumber(movement.quantidade)}{" "}
-                    {movement.unidade ?? item.unidade}
-                  </p>
-                  <p className="muted">
-                    Origem: {movement.origem ?? "manual"} |{" "}
-                    {new Date(movement.criado_em).toLocaleString("pt-BR")}
-                  </p>
-                  {movement.observacao ? <p className="muted">Obs: {movement.observacao}</p> : null}
-                </div>
-              ))}
+              {movements.slice(0, 15).map((movement) => {
+                const isLoss = movement.tipo === "perda" || movement.tipo === "descarte";
+                const estimatedLoss =
+                  isLoss &&
+                  movement.custo_unitario_ref !== null &&
+                  movement.custo_unitario_ref !== undefined &&
+                  Number(movement.custo_unitario_ref) > 0
+                    ? Number(movement.custo_unitario_ref) * Number(movement.quantidade)
+                    : null;
+
+                return (
+                  <div
+                    key={movement.id}
+                    className={`rounded-md border p-3 ${
+                      isLoss
+                        ? "border-error/40 bg-error/5"
+                        : "border-base-300"
+                    }`}
+                    data-testid={`item-movement-${movement.id}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      {isLoss ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border border-error/40 bg-error/10 text-error">
+                          {movement.tipo === "descarte" ? "Descarte" : "Perda"}
+                          {movement.incident_id ? " · Incidente" : ""}
+                        </span>
+                      ) : (
+                        <strong>{movement.tipo}</strong>
+                      )}
+                      <span
+                        className={`text-sm font-semibold tabular-nums ${
+                          isLoss ? "text-error" : ""
+                        }`}
+                      >
+                        {isLoss ? "-" : ""}
+                        {formatNumber(movement.quantidade)} {movement.unidade ?? item.unidade}
+                      </span>
+                    </div>
+                    <p className="muted mt-1">
+                      Origem: {movement.origem ?? "manual"} |{" "}
+                      {new Date(movement.criado_em).toLocaleString("pt-BR")}
+                      {estimatedLoss !== null ? ` · Prejuízo est.: ${formatBrl(estimatedLoss)}` : ""}
+                    </p>
+                    {movement.observacao ? <p className="muted">Obs: {movement.observacao}</p> : null}
+                  </div>
+                );
+              })}
             </div>
           )}
         </CardBody>
       </Card>
+
+      <RegisterLossDrawer
+        open={lossDrawerOpen}
+        onClose={() => setLossDrawerOpen(false)}
+        groupId={item.group_id}
+        createdBy={userId}
+        items={[
+          {
+            id: item.id,
+            name: item.nome,
+            quantity: item.quantidade,
+            unit: item.unidade,
+            portionSize: item.tamanho_porcao,
+          },
+        ]}
+        onSuccess={(result, addedToListCount) => {
+          const listSuffix =
+            addedToListCount > 0
+              ? ` · ${addedToListCount} item enviado para a Lista de Compras`
+              : "";
+          setToastMessage(`Perda registrada · ${formatBrl(result.total_cost)}${listSuffix}`);
+          void loadDetails();
+        }}
+      />
+
+      {toastMessage && (
+        <Toast
+          visible={Boolean(toastMessage)}
+          type="success"
+          onDismiss={() => setToastMessage(null)}
+        >
+          {toastMessage}
+        </Toast>
+      )}
     </main>
   );
 };

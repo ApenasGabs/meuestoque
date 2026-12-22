@@ -33,6 +33,7 @@ interface FreezerItemRow {
   limite_consumo_descongelado: string | null;
   metodo_descongelamento: DefrostMethod;
   observacoes: string | null;
+  incident_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -71,6 +72,7 @@ const mapRowToFreezerItem = (row: FreezerItemRow): FreezerItem => ({
   limite_consumo_descongelado: row.limite_consumo_descongelado,
   metodo_descongelamento: row.metodo_descongelamento,
   observacoes: row.observacoes,
+  incident_id: row.incident_id ?? null,
   created_at: row.created_at,
   updated_at: row.updated_at,
 });
@@ -139,6 +141,7 @@ export const upsertFreezerItemInSupabase = async (item: FreezerItem): Promise<bo
       limite_consumo_descongelado: item.limite_consumo_descongelado,
       metodo_descongelamento: item.metodo_descongelamento,
       observacoes: item.observacoes,
+      incident_id: item.incident_id ?? null,
     });
 
     if (error) {

@@ -18,6 +18,10 @@ import {
   type FreezerItem,
   type FreezerItemInput,
 } from "../domain/freezerRules";
+import {
+  FreezerDiscardDrawer,
+  type FreezerDiscardSubmitPayload,
+} from "../features/freezer/components/FreezerDiscardDrawer";
 import { FreezerItemCard } from "../features/freezer/components/FreezerItemCard";
 import { FreezerItemModal } from "../features/freezer/components/FreezerItemModal";
 import { sendFreezerItemToShoppingList } from "../services/freezerService";
@@ -62,6 +66,7 @@ export const FreezerPage = (): ReactElement => {
     useState<FreezerCompartment>("gaveta_superior_rapido");
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<FreezerItem | null>(null);
+  const [discardingItem, setDiscardingItem] = useState<FreezerItem | null>(null);
   const [toast, setToast] = useState<{
     message: string;
     type: "success" | "error" | "info" | "warning";
@@ -184,16 +189,34 @@ export const FreezerPage = (): ReactElement => {
     setModalOpen(true);
   }, []);
 
-  const handleDiscard = useCallback(
-    (item: FreezerItem): void => {
-      void discardItem(item.id).then(() => {
-        setToast({
-          message: `${item.nome} marcado como descartado.`,
-          type: "warning",
-        });
+  const handleDiscard = useCallback((item: FreezerItem): void => {
+    setDiscardingItem(item);
+  }, []);
+
+  const handleConfirmDiscard = useCallback(
+    async (payload: FreezerDiscardSubmitPayload): Promise<void> => {
+      await discardItem(payload.item.id, {
+        incidentId: payload.incidentId,
+        observacoes: payload.observacoes,
+      });
+
+      let addedToList = false;
+      if (payload.sendToShoppingList && groupId) {
+        try {
+          addedToList = await sendFreezerItemToShoppingList(groupId, payload.item.nome);
+        } catch {
+          addedToList = false;
+        }
+      }
+
+      const incidentSuffix = payload.incidentId ? " e vinculado ao incidente" : "";
+      const listSuffix = addedToList ? " · enviado para a Lista de Compras" : "";
+      setToast({
+        message: `${payload.item.nome} marcado como descartado${incidentSuffix}${listSuffix}.`,
+        type: "warning",
       });
     },
-    [discardItem],
+    [discardItem, groupId],
   );
 
   const handleDelete = useCallback(
@@ -412,6 +435,15 @@ export const FreezerPage = (): ReactElement => {
           onSave={handleSaveItem}
         />
       )}
+
+      <FreezerDiscardDrawer
+        open={Boolean(discardingItem)}
+        item={discardingItem}
+        groupId={groupId}
+        createdBy={userId}
+        onClose={() => setDiscardingItem(null)}
+        onConfirm={handleConfirmDiscard}
+      />
 
       {toast && (
         <Toast
