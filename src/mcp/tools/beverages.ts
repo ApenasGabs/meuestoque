@@ -30,6 +30,7 @@ import {
   type BeverageType,
 } from "../../domain/beverageRules";
 import { type AuthenticatedContext } from "../auth";
+import { logServerEvent } from "../../lib/serverLogger";
 import { extractContext, extractWriteContext } from "../context";
 import {
   GROUP_ID_DESCRIPTION,
@@ -54,6 +55,40 @@ const READ_ONLY_ANNOTATIONS = {
   destructiveHint: false,
   idempotentHint: true,
 } as const;
+
+const MISSING_BEVERAGE_TABLE_NOTICE =
+  "Tabela public.beverage_items ainda não disponível no banco (migration 20261220_02_create_beverage_items.sql pendente).";
+
+const isMissingBeverageTableError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean => {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    error.code === "PGRST205" ||
+    error.code === "42P01" ||
+    (msg.includes("beverage_items") &&
+      (msg.includes("schema cache") ||
+        msg.includes("does not exist") ||
+        msg.includes("could not find")))
+  );
+};
+
+const handleBeverageDatabaseError = (
+  logContext: string,
+  safeMessage: string,
+  error: unknown,
+): McpToolResult => {
+  const errObj =
+    typeof error === "object" && error !== null
+      ? (error as { code?: string; message?: string })
+      : null;
+  if (isMissingBeverageTableError(errObj)) {
+    logServerEvent("warn", `mcp.${logContext}`, MISSING_BEVERAGE_TABLE_NOTICE, { error });
+    return mcpErrorResult("DATABASE_ERROR", MISSING_BEVERAGE_TABLE_NOTICE);
+  }
+  return mcpDatabaseErrorResult(logContext, safeMessage, error);
+};
 
 interface BeverageItemRow {
   id: string;
@@ -387,6 +422,33 @@ export const registerBeverageTools = (server: unknown): void => {
 
       const { data, error } = await query;
       if (error) {
+        if (isMissingBeverageTableError(error)) {
+          logServerEvent("warn", "mcp.list_beverage_items.select", MISSING_BEVERAGE_TABLE_NOTICE, {
+            error,
+          });
+          const pagedEmpty = paginateItems([], typed.limit, typed.offset);
+          return mcpJsonResult({
+            group_id: groupRes.groupId,
+            resumo: {
+              total_bebidas: 0,
+              total_unidades: 0,
+              volume_total_ml: 0,
+              volume_total_formatado: formatVolumeMl(0),
+              alcoolicas: 0,
+              nao_alcoolicas: 0,
+              geladas: 0,
+              abertas: 0,
+              alertas: 0,
+            },
+            total: 0,
+            limit: pagedEmpty.limit,
+            offset: pagedEmpty.offset,
+            has_more: false,
+            items: [],
+            migration_pending: true,
+            aviso: MISSING_BEVERAGE_TABLE_NOTICE,
+          });
+        }
         return mcpDatabaseErrorResult(
           "list_beverage_items.select",
           "Falha ao listar bebidas da Adega.",
@@ -619,7 +681,7 @@ export const registerBeverageTools = (server: unknown): void => {
         .single();
 
       if (error) {
-        return mcpDatabaseErrorResult(
+        return handleBeverageDatabaseError(
           "add_beverage_item.insert",
           "Falha ao cadastrar bebida na Adega.",
           error,
@@ -705,7 +767,7 @@ export const registerBeverageTools = (server: unknown): void => {
         .maybeSingle();
 
       if (fetchError) {
-        return mcpDatabaseErrorResult(
+        return handleBeverageDatabaseError(
           "update_beverage_item.fetch",
           "Falha ao buscar bebida na Adega.",
           fetchError,
@@ -874,7 +936,7 @@ export const registerBeverageTools = (server: unknown): void => {
         .single();
 
       if (updateError) {
-        return mcpDatabaseErrorResult(
+        return handleBeverageDatabaseError(
           "update_beverage_item.update",
           "Falha ao atualizar bebida na Adega.",
           updateError,
@@ -932,7 +994,7 @@ export const registerBeverageTools = (server: unknown): void => {
         .maybeSingle();
 
       if (fetchError) {
-        return mcpDatabaseErrorResult(
+        return handleBeverageDatabaseError(
           "open_beverage_item.fetch",
           "Falha ao buscar bebida na Adega.",
           fetchError,
@@ -982,7 +1044,7 @@ export const registerBeverageTools = (server: unknown): void => {
         .single();
 
       if (updateError) {
-        return mcpDatabaseErrorResult(
+        return handleBeverageDatabaseError(
           "open_beverage_item.update",
           "Falha ao abrir bebida na Adega.",
           updateError,
@@ -1068,7 +1130,7 @@ export const registerBeverageTools = (server: unknown): void => {
         .maybeSingle();
 
       if (fetchError) {
-        return mcpDatabaseErrorResult(
+        return handleBeverageDatabaseError(
           "consume_beverage_item.fetch",
           "Falha ao buscar bebida na Adega.",
           fetchError,
@@ -1118,7 +1180,7 @@ export const registerBeverageTools = (server: unknown): void => {
         .single();
 
       if (updateError) {
-        return mcpDatabaseErrorResult(
+        return handleBeverageDatabaseError(
           "consume_beverage_item.update",
           "Falha ao registrar consumo da bebida.",
           updateError,
@@ -1167,6 +1229,20 @@ export const registerBeverageTools = (server: unknown): void => {
         .in("status", ["fechada", "aberta"]);
 
       if (error) {
+        if (isMissingBeverageTableError(error)) {
+          logServerEvent("warn", "mcp.get_beverage_alerts.select", MISSING_BEVERAGE_TABLE_NOTICE, {
+            error,
+          });
+          return mcpJsonResult({
+            group_id: groupRes.groupId,
+            total_alertas: 0,
+            criticos: 0,
+            avisos: 0,
+            items: [],
+            migration_pending: true,
+            aviso: MISSING_BEVERAGE_TABLE_NOTICE,
+          });
+        }
         return mcpDatabaseErrorResult(
           "get_beverage_alerts.select",
           "Falha ao consultar alertas de bebidas.",

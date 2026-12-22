@@ -380,4 +380,99 @@ describe("MCP Beverage Tools (Adega)", () => {
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain("[INVALID_INPUT]");
   });
+
+  it("returns graceful empty alerts when public.beverage_items is missing (PGRST205) in get_beverage_alerts", async () => {
+    const tools = collectTools();
+    const pgrst205Error = {
+      code: "PGRST205",
+      message: "Could not find the table 'public.beverage_items' in the schema cache",
+    };
+
+    const chain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockResolvedValue({ data: null, error: pgrst205Error }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: { from: vi.fn(() => chain) },
+      },
+    };
+
+    const res = await tools.get("get_beverage_alerts")!({}, extra);
+    expect(res.isError).toBeUndefined();
+    const payload = parseResult(res);
+    expect(payload.total_alertas).toBe(0);
+    expect(payload.criticos).toBe(0);
+    expect(payload.avisos).toBe(0);
+    expect(payload.items).toEqual([]);
+    expect(payload.migration_pending).toBe(true);
+    expect(payload.aviso).toContain("20261220_02_create_beverage_items.sql");
+  });
+
+  it("returns graceful empty list when public.beverage_items is missing (PGRST205) in list_beverage_items", async () => {
+    const tools = collectTools();
+    const pgrst205Error = {
+      code: "PGRST205",
+      message: "Could not find the table 'public.beverage_items' in the schema cache",
+    };
+
+    const chain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      in: vi.fn().mockResolvedValue({ data: null, error: pgrst205Error }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: { from: vi.fn(() => chain) },
+      },
+    };
+
+    const res = await tools.get("list_beverage_items")!({}, extra);
+    expect(res.isError).toBeUndefined();
+    const payload = parseResult(res);
+    expect(payload.total).toBe(0);
+    expect(payload.items).toEqual([]);
+    expect(payload.migration_pending).toBe(true);
+  });
+
+  it("returns actionable DATABASE_ERROR when public.beverage_items is missing (PGRST205) in add_beverage_item", async () => {
+    const tools = collectTools();
+    const pgrst205Error = {
+      code: "PGRST205",
+      message: "Could not find the table 'public.beverage_items' in the schema cache",
+    };
+
+    const chain = {
+      insert: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: pgrst205Error }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: { from: vi.fn(() => chain) },
+      },
+    };
+
+    const res = await tools.get("add_beverage_item")!(
+      { nome: "José Cuervo", tipo_bebida: "tequila" },
+      extra,
+    );
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("[DATABASE_ERROR]");
+    expect(res.content[0].text).toContain("20261220_02_create_beverage_items.sql");
+  });
 });
