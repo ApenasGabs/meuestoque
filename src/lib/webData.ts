@@ -1500,6 +1500,32 @@ export const getStockLotsByStockItem = async (stockItemId: string): Promise<Stoc
     return [];
   }
 };
+
+/**
+ * Fetches active stock lots (`quantidade_restante > 0`) for multiple items in FIFO order.
+ */
+export const getActiveStockLotsByStockItems = async (
+  stockItemIds: string[],
+): Promise<StockLotRecord[]> => {
+  if (stockItemIds.length === 0) return [];
+  try {
+    const { data, error } = await supabase
+      .from("stock_lots")
+      .select(
+        "id, stock_item_id, source_list_item_id, quantidade_inicial, quantidade_restante, unidade, custo_total, custo_unitario, fator_consumo, data_compra, data_validade, created_by, created_at",
+      )
+      .in("stock_item_id", stockItemIds)
+      .gt("quantidade_restante", 0)
+      .order("data_validade", { ascending: true, nullsFirst: false })
+      .order("data_compra", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: true });
+
+    if (error) throw new Error(error.message);
+    return (data ?? []) as StockLotRecord[];
+  } catch {
+    return [];
+  }
+};
 /**
  * Fetches all available stock lots for a specific item, sorted by purchase date.
  *

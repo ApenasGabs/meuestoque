@@ -148,6 +148,15 @@ export const FreezerItemCard = memo(({
               {alert.label}
             </Badge>
           )}
+          {item.status === "descartado" && item.incident_id && (
+            <Badge
+              variant="error"
+              size="sm"
+              data-testid={`freezer-incident-badge-${item.id}`}
+            >
+              Vinculado a incidente
+            </Badge>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2 rounded-lg bg-base-200/70 p-2.5 text-xs">

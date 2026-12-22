@@ -43,6 +43,47 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (22/12/2026) Fluxos de UI para Registro de Perdas, Descartes e Incidentes (GH #115 / APE-2337)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[StockView Bulk Mode] --> B[RegisterLossDrawer]
+    C[StockItemDetailsPage] --> B
+    B --> D[useStockStore.registerLoss]
+    D --> E[RPC rpc_register_stock_loss]
+    F[FreezerPage / FreezerItemCard] --> G[FreezerDiscardDrawer]
+    G --> H[createStockIncident / incident_id]
+    G --> I[useFreezerStore.discardItem]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/lossCalculation.ts` | Chips de motivo/categoria, cálculo estimado FIFO ao vivo em `R$` e helpers de formatação |
+| `src/features/inventory/components/loss/RegisterLossDrawer.tsx` | Drawer reutilizável com modo `Novo incidente` / `Vincular a recente`, steppers de perda total/parcial, cálculo FIFO ao vivo e toggle individual de lista de compras |
+| `src/features/inventory/components/stockView/StockView.tsx` | Barra Bulk Mode em 2 linhas no mobile com botão `Registrar perda` e integração com `RegisterLossDrawer` |
+| `src/pages/StockPageNew.tsx` | Toast de confirmação com prejuízo estimado e contagem de itens enviados à Lista de Compras |
+| `src/pages/StockItemDetailsPage.tsx` | Botão secundário `Registrar perda / descarte`, badge `Perdas excluídas da média` e destaque visual de movimentos `perda`/`descarte` |
+| `src/features/freezer/components/FreezerDiscardDrawer.tsx` | Sheet de descarte no Freezer com opções avulso, incidente existente ou novo incidente + envio opcional à Lista |
+| `src/pages/FreezerPage.tsx`, `src/features/freezer/components/FreezerItemCard.tsx`, `src/stores/freezerStore.ts`, `src/services/freezerService.ts`, `src/domain/freezerRules.ts` | Suporte a `incident_id` e `observacoes` no descarte de itens do Freezer |
+| `src/stores/stockStore.ts`, `src/lib/webData.ts` | Action `registerLoss` e consulta em lote `getActiveStockLotsByStockItems` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Bulk Mode e Detalhes do Item reutilizam RegisterLossDrawer, iniciando com perda total (zerar saldo) e permitindo ajuste parcial com prévia FIFO ao vivo.
+REGRA 2: Categoria 'Vencido' ou 'Estragou' registra movimentos com tipo 'descarte'; demais categorias registram 'perda'.
+REGRA 3: Descartar no Freezer abre FreezerDiscardDrawer permitindo descarte avulso, vínculo a incidente existente ou criação de novo incidente antes de atualizar freezer_items.incident_id.
+```
+
+#### Comportamento
+- Permite registrar perdas em massa ou individuais no estoque com cálculo FIFO ao vivo, data retroativa, vínculo a incidente recente e reposição seletiva na Lista de Compras.
+- Permite descartar itens do freezer vinculando opcionalmente a um incidente e enviando para a Lista de Compras.
+
+#### Checklist de Aceite
+- [x] Lint, typecheck, testes unitários e build de produção passando
+- [x] `data-testid` em todos os elementos interativos
+
 ### 📝 (22/12/2026) Tools MCP `register_stock_incident`, `list_stock_incidents` e `incident_id` (GH #115 / APE-2336)
 
 #### Arquitetura

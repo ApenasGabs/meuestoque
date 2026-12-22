@@ -73,6 +73,7 @@ export interface FreezerItem {
   limite_consumo_descongelado: string | null;
   metodo_descongelamento: DefrostMethod;
   observacoes: string | null;
+  incident_id?: string | null;
   created_at: string;
   updated_at: string;
 }

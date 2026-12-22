@@ -9,6 +9,7 @@ import { useGroupStore } from "../stores/groupStore";
 import { usePriceAlarmStore } from "../stores/priceAlarmStore";
 import { useStockStore } from "../stores/stockStore";
 import { Toast } from "../components/Toast/Toast";
+import { formatBrl } from "../domain/lossCalculation";
 import { bulkUpdateStockValidity } from "../lib/webData";
 import { resolveProductByEan } from "../lib/barcodeService";
 import { BarcodeScannerModal } from "../components/Scanner/BarcodeScannerModal";
@@ -212,6 +213,21 @@ export const StockPageNew = (): ReactElement => {
                 type: "error",
               });
             }
+          }}
+          groupId={groupId}
+          onLossRegistered={(result, addedToListCount) => {
+            const listSuffix =
+              addedToListCount > 0
+                ? ` · ${addedToListCount} ${
+                    addedToListCount === 1
+                      ? "item enviado para a Lista de Compras"
+                      : "itens enviados para a Lista de Compras"
+                  }`
+                : "";
+            setToast({
+              message: `Perda registrada · ${formatBrl(result.total_cost)}${listSuffix}`,
+              type: "success",
+            });
           }}
           scannedProductId={scannedProductId}
           onClearScannedProduct={() => setScannedProductId(null)}
