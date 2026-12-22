@@ -43,6 +43,41 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (22/12/2026) Tools MCP `register_stock_incident`, `list_stock_incidents` e `incident_id` (GH #115 / APE-2336)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[Estoquitos / MCP] --> B[register_stock_incident / consume_stock_item + incident_id]
+    B --> C[RPC rpc_register_stock_loss]
+    A --> D[list_stock_incidents]
+    D --> E[stock_incidents + stock_movements]
+    A --> F[update_freezer_item_status + incident_id]
+    F --> G[freezer_items.incident_id]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/tools/stock.ts` | Novas tools `register_stock_incident` e `list_stock_incidents`; suporte a `incident_id` e mapeamento `vencido -> descarte` em `consume_stock_item` |
+| `src/mcp/tools/freezer.ts` | Suporte a `incident_id` opcional em `update_freezer_item_status` com validação de grupo em `stock_incidents` |
+| `src/mcp/profiles.ts` | Registro de `register_stock_incident` (`core`) e `list_stock_incidents` (`analytics`) |
+| `src/mcp/__tests__/*.test.ts` e `src/mcp/tools/freezer.test.ts` | Testes de contrato (29 tools) e testes unitários de incidentes e constraints |
+
+#### Lógica de Decisão
+```text
+REGRA 1: register_stock_incident consolida itens, resolve consumir_tudo contra o saldo atual e delega atomicamente para rpc_register_stock_loss.
+REGRA 2: consume_stock_item mapeia 'vencido' -> 'descarte' (aderente ao CHECK de stock_movements) e, quando recebe incident_id, delega para rpc_register_stock_loss.
+REGRA 3: update_freezer_item_status valida pertencimento do incident_id ao grupo antes de atualizar freezer_items.
+```
+
+#### Comportamento
+- Permite registrar perdas em massa e descartes via MCP com suporte a `consumir_tudo` e reposição opcional na lista de compras.
+- Permite listar incidentes por período/categoria e inspecionar movimentos vinculados.
+
+#### Checklist de Aceite
+- [x] Lint, typecheck, testes unitários/contrato e builds (`build` e `build:server`) passando
+
 ### 📝 (22/12/2026) Tabela `stock_incidents`, Constraints, RPC `rpc_register_stock_loss` e Domínio (GH #115 / APE-2335)
 
 #### Arquitetura

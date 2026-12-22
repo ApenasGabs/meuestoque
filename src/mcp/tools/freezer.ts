@@ -735,6 +735,13 @@ export const registerFreezerTools = (server: unknown): void => {
           .nullable()
           .optional()
           .describe("Observacoes opcionais a atualizar no item"),
+        incident_id: z
+          .string()
+          .uuid()
+          .optional()
+          .describe(
+            "UUID opcional de um incidente (stock_incidents) para vincular ao descartar/atualizar o item",
+          ),
       }),
     },
     async (
@@ -749,6 +756,7 @@ export const registerFreezerTools = (server: unknown): void => {
         status?: FreezerStatus;
         porcoes_consumidas?: number;
         observacoes?: string | null;
+        incident_id?: string;
       };
 
       const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
@@ -886,6 +894,30 @@ export const registerFreezerTools = (server: unknown): void => {
         data_inicio_descongelamento: defrostStart,
         limite_consumo_descongelado: defrostDeadline,
       };
+
+      if (typedArgs.incident_id !== undefined) {
+        const { data: incidentRow, error: incidentError } = await supabase
+          .from("stock_incidents")
+          .select("id, group_id")
+          .eq("id", typedArgs.incident_id)
+          .eq("group_id", groupId)
+          .maybeSingle();
+
+        if (incidentError) {
+          return mcpDatabaseErrorResult(
+            "update_freezer_item_status.fetchIncident",
+            "Falha ao validar incidente vinculado.",
+            incidentError,
+          );
+        }
+        if (!incidentRow) {
+          return mcpErrorResult(
+            "NOT_FOUND",
+            `Incidente nao encontrado no grupo especificado (ID: ${typedArgs.incident_id}).`,
+          );
+        }
+        updatePayload.incident_id = typedArgs.incident_id;
+      }
 
       if (typedArgs.observacoes !== undefined) {
         updatePayload.observacoes = typedArgs.observacoes?.trim()
