@@ -10,6 +10,7 @@ import { usePriceAlarmStore } from "../stores/priceAlarmStore";
 import { useStockStore } from "../stores/stockStore";
 import { Toast } from "../components/Toast/Toast";
 import { bulkUpdateStockValidity } from "../lib/webData";
+import { formatCurrencyBRL } from "../domain/stockLoss";
 import { resolveProductByEan } from "../lib/barcodeService";
 import { BarcodeScannerModal } from "../components/Scanner/BarcodeScannerModal";
 import { CameraOutlined } from "@ant-design/icons";
@@ -189,6 +190,18 @@ export const StockPageNew = (): ReactElement => {
               itemName: product.name,
             })
           }
+          onBulkLossSuccess={(result) => {
+            const parts = ["Perda registrada"];
+            if (result.total_cost > 0) {
+              parts.push(formatCurrencyBRL(result.total_cost));
+            }
+            if (result.shopping_list_added > 0) {
+              parts.push(
+                `${result.shopping_list_added} ${result.shopping_list_added === 1 ? "item enviado" : "itens enviados"} para a Lista de Compras`,
+              );
+            }
+            setToast({ message: parts.join(" · "), type: "success" });
+          }}
           onBulkRemove={async (itemIds: string[]) => {
             try {
               await removeProductsBulk(itemIds);

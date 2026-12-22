@@ -5,8 +5,11 @@ import {
   deleteStockItemsBulk,
   getStockItems,
   recordStockMovement,
+  registerStockLoss,
   setStockItemInShoppingList,
   upsertStockItem,
+  type RegisterStockLossInput,
+  type RegisterStockLossResult,
   type StockItemRecord,
   type UpsertStockItemInput,
 } from "../lib/webData";
@@ -41,6 +44,7 @@ interface StockState {
   toggleInShoppingList: (itemId: string, include: boolean) => Promise<StockItemRecord>;
   removeItem: (itemId: string) => Promise<void>;
   removeItemsBulk: (itemIds: string[]) => Promise<void>;
+  registerLoss: (input: RegisterStockLossInput) => Promise<RegisterStockLossResult>;
   clearStock: () => void;
 }
 
@@ -204,6 +208,12 @@ export const useStockStore = create<StockState>()(
         await deleteStockItemsBulk(itemIds);
         const idSet = new Set(itemIds);
         set((state) => ({ items: state.items.filter((item) => !idSet.has(item.id)) }));
+      },
+      registerLoss: async (input) => {
+        const result = await registerStockLoss(input);
+        const refreshed = await getStockItems(input.groupId);
+        set({ items: sortByName(applyPendingMovements(refreshed)) });
+        return result;
       },
       clearStock: () => {
         clearPendingStockWrites();

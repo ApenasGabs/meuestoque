@@ -20,6 +20,7 @@ import {
 } from "../domain/freezerRules";
 import { FreezerItemCard } from "../features/freezer/components/FreezerItemCard";
 import { FreezerItemModal } from "../features/freezer/components/FreezerItemModal";
+import { FreezerDiscardModal } from "../features/freezer/components/FreezerDiscardModal";
 import { sendFreezerItemToShoppingList } from "../services/freezerService";
 import { useAuthStore } from "../stores/authStore";
 import { useFreezerStore } from "../stores/freezerStore";
@@ -52,7 +53,6 @@ export const FreezerPage = (): ReactElement => {
   const startDefrost = useFreezerStore((state) => state.startDefrost);
   const markReady = useFreezerStore((state) => state.markReady);
   const consumePortion = useFreezerStore((state) => state.consumePortion);
-  const discardItem = useFreezerStore((state) => state.discardItem);
   const deleteItem = useFreezerStore((state) => state.deleteItem);
 
   const [search, setSearch] = useState<string>("");
@@ -62,6 +62,7 @@ export const FreezerPage = (): ReactElement => {
     useState<FreezerCompartment>("gaveta_superior_rapido");
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<FreezerItem | null>(null);
+  const [discardingItem, setDiscardingItem] = useState<FreezerItem | null>(null);
   const [toast, setToast] = useState<{
     message: string;
     type: "success" | "error" | "info" | "warning";
@@ -184,17 +185,9 @@ export const FreezerPage = (): ReactElement => {
     setModalOpen(true);
   }, []);
 
-  const handleDiscard = useCallback(
-    (item: FreezerItem): void => {
-      void discardItem(item.id).then(() => {
-        setToast({
-          message: `${item.nome} marcado como descartado.`,
-          type: "warning",
-        });
-      });
-    },
-    [discardItem],
-  );
+  const handleDiscard = useCallback((item: FreezerItem): void => {
+    setDiscardingItem(item);
+  }, []);
 
   const handleDelete = useCallback(
     (item: FreezerItem): void => {
@@ -410,6 +403,24 @@ export const FreezerPage = (): ReactElement => {
             setEditingItem(null);
           }}
           onSave={handleSaveItem}
+        />
+      )}
+
+      {discardingItem && groupId && (
+        <FreezerDiscardModal
+          open={Boolean(discardingItem)}
+          onClose={() => setDiscardingItem(null)}
+          item={discardingItem}
+          groupId={groupId}
+          onSuccess={({ itemName, incidentTitle, addedToShoppingList }) => {
+            const parts = [`${itemName} marcado como descartado`];
+            if (incidentTitle) parts.push(`Incidente: ${incidentTitle}`);
+            if (addedToShoppingList) parts.push("Enviado para a Lista de Compras");
+            setToast({
+              message: `${parts.join(" · ")}.`,
+              type: "warning",
+            });
+          }}
         />
       )}
 

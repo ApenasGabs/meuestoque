@@ -28,7 +28,10 @@ interface FreezerState {
   startDefrost: (itemId: string) => Promise<FreezerItem | null>;
   markReady: (itemId: string) => Promise<FreezerItem | null>;
   consumePortion: (itemId: string, portionsToConsume?: number) => Promise<FreezerItem | null>;
-  discardItem: (itemId: string) => Promise<FreezerItem | null>;
+  discardItem: (
+    itemId: string,
+    options?: { incidentId?: string | null; observacoes?: string | null },
+  ) => Promise<FreezerItem | null>;
   deleteItem: (itemId: string) => Promise<void>;
   clearFreezer: () => void;
 }
@@ -313,13 +316,18 @@ export const useFreezerStore = create<FreezerState>()(
         return updated;
       },
 
-      discardItem: async (itemId) => {
+      discardItem: async (itemId, options) => {
         const target = get().items.find((item) => item.id === itemId);
         if (!target) return null;
+
+        const nextObservacoes =
+          options?.observacoes !== undefined ? options.observacoes : target.observacoes;
 
         const updated: FreezerItem = {
           ...target,
           status: "descartado",
+          observacoes: nextObservacoes,
+          ...(options?.incidentId !== undefined ? { incident_id: options.incidentId } : {}),
           updated_at: new Date().toISOString(),
         };
 

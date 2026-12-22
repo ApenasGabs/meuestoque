@@ -1,13 +1,18 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { WarningOutlined } from "@ant-design/icons";
 import { Alert } from "../components/Alert/Alert";
 import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
+import { Toast } from "../components/Toast/Toast";
+import { formatCurrencyBRL } from "../domain/stockLoss";
+import { StockLossModal } from "../features/inventory/components/stockLoss/StockLossModal";
 import {
   getStockLotsByStockItem,
   getStockMovements,
   getStockConsumptionSummary,
   getStockItemById,
+  type RegisterStockLossResult,
   type StockLotRecord,
   type StockMovementRecord,
   type StockConsumptionSummary,
@@ -38,37 +43,38 @@ export const StockItemDetailsPage = () => {
   const [summary, setSummary] = useState<StockConsumptionSummary | null>(null);
   const [lots, setLots] = useState<StockLotRecord[]>([]);
   const [movements, setMovements] = useState<StockMovementRecord[]>([]);
+  const [lossModalOpen, setLossModalOpen] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "warning" } | null>(null);
+
+  const loadItemDetails = useCallback(async (id: string): Promise<void> => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const [loadedItem, loadedSummary, loadedLots, loadedMovements] = await Promise.all([
+        getStockItemById(id),
+        getStockConsumptionSummary(id),
+        getStockLotsByStockItem(id),
+        getStockMovements(id),
+      ]);
+
+      setItem(loadedItem);
+      setSummary(loadedSummary);
+      setLots(loadedLots);
+      setMovements(loadedMovements);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : "Falha ao carregar detalhes do item",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!itemId) return;
-
-    const load = async (): Promise<void> => {
-      setLoading(true);
-      setError(null);
-
-      try {
-        const [loadedItem, loadedSummary, loadedLots, loadedMovements] = await Promise.all([
-          getStockItemById(itemId),
-          getStockConsumptionSummary(itemId),
-          getStockLotsByStockItem(itemId),
-          getStockMovements(itemId),
-        ]);
-
-        setItem(loadedItem);
-        setSummary(loadedSummary);
-        setLots(loadedLots);
-        setMovements(loadedMovements);
-      } catch (loadError) {
-        setError(
-          loadError instanceof Error ? loadError.message : "Falha ao carregar detalhes do item",
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    void load();
-  }, [itemId]);
+    void loadItemDetails(itemId);
+  }, [itemId, loadItemDetails]);
 
   if (loading) {
     return (
@@ -89,9 +95,23 @@ export const StockItemDetailsPage = () => {
     );
   }
 
+  const handleLossSuccess = (result: RegisterStockLossResult): void => {
+    const parts = ["Perda registrada"];
+    if (result.total_cost > 0) {
+      parts.push(formatCurrencyBRL(result.total_cost));
+    }
+    if (result.shopping_list_added > 0) {
+      parts.push("Item enviado para a Lista de Compras");
+    }
+    setToast({ message: parts.join(" · "), type: "success" });
+    if (itemId) {
+      void loadItemDetails(itemId);
+    }
+  };
+
   return (
-    <main className="page pb-36 sm:pb-28">
-      <header className="page-header mb-4">
+    <main className="page pb-36 sm:pb-28 space-y-3">
+      <header className="page-header mb-2">
         <div>
           <h1 className="text-2xl font-bold">Detalhes e consumo</h1>
           <p>{item.nome}</p>
@@ -100,6 +120,20 @@ export const StockItemDetailsPage = () => {
           Voltar
         </Button>
       </header>
+
+      <div>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => setLossModalOpen(true)}
+          disabled={item.quantidade <= 0}
+          data-testid="item-details-register-loss-btn"
+          className="w-full sm:w-auto min-h-11 border border-error/40 bg-error/5 text-error hover:bg-error/15 hover:border-error gap-2"
+        >
+          <WarningOutlined />
+          <span>Registrar perda / descarte</span>
+        </Button>
+      </div>
 
       {error && <Alert type="error">{error}</Alert>}
 
@@ -130,7 +164,7 @@ export const StockItemDetailsPage = () => {
 
         <Card className="card form">
           <CardBody>
-            <h2>Consumo medio</h2>
+            <h2>Consumo médio (sem perdas)</h2>
             <p>
               Diario: <strong>{formatNumber(summary.averageDaily)}</strong> {item.unidade}
             </p>
@@ -144,6 +178,14 @@ export const StockItemDetailsPage = () => {
               Ultimos 30 dias: <strong>{formatNumber(summary.consumedLast30Days)}</strong>{" "}
               {item.unidade}
             </p>
+            <div className="pt-1">
+              <span
+                data-testid="item-details-losses-excluded-badge"
+                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-info/10 text-info border border-info/30"
+              >
+                Perdas excluídas da média
+              </span>
+            </div>
           </CardBody>
         </Card>
       </div>
@@ -212,23 +254,93 @@ export const StockItemDetailsPage = () => {
             <p className="muted">Sem movimentacoes registradas.</p>
           ) : (
             <div className="space-y-2">
-              {movements.slice(0, 15).map((movement) => (
-                <div key={movement.id} className="rounded-md border border-base-300 p-3">
-                  <p>
-                    <strong>{movement.tipo}</strong>: {formatNumber(movement.quantidade)}{" "}
-                    {movement.unidade ?? item.unidade}
-                  </p>
-                  <p className="muted">
-                    Origem: {movement.origem ?? "manual"} |{" "}
-                    {new Date(movement.criado_em).toLocaleString("pt-BR")}
-                  </p>
-                  {movement.observacao ? <p className="muted">Obs: {movement.observacao}</p> : null}
-                </div>
-              ))}
+              {movements.slice(0, 15).map((movement) => {
+                const isLoss = movement.tipo === "perda" || movement.tipo === "descarte";
+                const estimatedLoss =
+                  isLoss && movement.custo_unitario_ref != null
+                    ? Number(movement.custo_unitario_ref) * Number(movement.quantidade)
+                    : null;
+
+                return (
+                  <div
+                    key={movement.id}
+                    data-testid={`item-movement-${movement.id}`}
+                    className={`rounded-xl border p-3 ${
+                      isLoss
+                        ? "border-error/30 bg-error/5"
+                        : "border-base-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
+                          isLoss
+                            ? "bg-error/10 text-error border-error/25"
+                            : movement.tipo === "entrada"
+                              ? "bg-success/10 text-success border-success/25"
+                              : "bg-base-200 text-base-content/80 border-base-300"
+                        }`}
+                      >
+                        {isLoss
+                          ? movement.incident_id
+                            ? "Perda · Incidente"
+                            : "Perda · Descarte"
+                          : movement.tipo}
+                      </span>
+                      <span
+                        className={`text-sm font-bold tabular-nums ${
+                          isLoss
+                            ? "text-error"
+                            : movement.tipo === "entrada"
+                              ? "text-success"
+                              : ""
+                        }`}
+                      >
+                        {isLoss ? "-" : movement.tipo === "entrada" ? "+" : ""}
+                        {formatNumber(movement.quantidade)} {movement.unidade ?? item.unidade}
+                      </span>
+                    </div>
+                    <p className="muted mt-1">
+                      Origem: {movement.origem ?? "manual"} ·{" "}
+                      {new Date(movement.criado_em).toLocaleString("pt-BR")}
+                      {estimatedLoss != null && estimatedLoss > 0
+                        ? ` · Prejuízo est.: ${formatCurrencyBRL(estimatedLoss)}`
+                        : ""}
+                    </p>
+                    {movement.observacao ? <p className="muted">Obs: {movement.observacao}</p> : null}
+                  </div>
+                );
+              })}
             </div>
           )}
         </CardBody>
       </Card>
+
+      <StockLossModal
+        open={lossModalOpen}
+        onClose={() => setLossModalOpen(false)}
+        groupId={item.group_id}
+        items={[
+          {
+            id: item.id,
+            name: item.nome,
+            quantity: item.quantidade,
+            unit: item.unidade,
+          },
+        ]}
+        onSuccess={handleLossSuccess}
+      />
+
+      {toast && (
+        <Toast
+          visible={Boolean(toast)}
+          type={toast.type}
+          onDismiss={() => setToast(null)}
+          testId="item-details-toast"
+        >
+          {toast.message}
+        </Toast>
+      )}
     </main>
   );
 };
