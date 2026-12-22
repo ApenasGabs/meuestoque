@@ -43,6 +43,45 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (20/12/2026) Fundação de Bebidas (`beverage_items`), Domínio e Tools MCP da Adega (Issues #112 / #113)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Cliente MCP -> /api/mcp (profile core/full)"] --> B["src/mcp/tools/beverages.ts (6 tools)"]
+    A --> C["src/mcp/tools/contextTools.ts (get_context + bebidas enums)"]
+    B --> D["src/domain/beverageRules.ts (24 tipos, doses 50ml, alertas)"]
+    B --> E["Supabase: public.beverage_items (RLS group_id)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261220_02_create_beverage_items.sql` | Tabela `public.beverage_items` com RLS por `group_id`, 24 tipos, `teor_alcoolico` (`0..100`), `volume_ml`, `volume_restante_ml`, `dose_padrao_ml` (50 ml), validade (`data_validade` + `validade_nao_aplica`), estado térmico e abertura |
+| `src/domain/beverageRules.ts` + `src/domain/beverageRules.test.ts` | Presets dos 24 tipos (alcoólicos e não alcoólicos), cálculo de consumo em doses (`50 ml`), abertura automática, troca de garrafa e alertas |
+| `src/mcp/tools/beverages.ts` + `src/mcp/tools/beverages.test.ts` | 6 tools MCP: `list_beverage_items`, `add_beverage_item`, `update_beverage_item`, `open_beverage_item`, `consume_beverage_item`, `get_beverage_alerts` |
+| `api/mcp.ts`, `src/mcp/profiles.ts`, `src/mcp/tools/contextTools.ts`, `src/mcp/tools/stock.ts` | Registro das 6 tools (total 33, `core` 21), exposição de `bebidas` em `get_context` e nota de roteamento em `consume_stock_item` |
+| `src/mcp/__tests__/contract-pacote1.test.ts`, `profiles-structured-pacote3.test.ts` | Atualização dos testes de contrato e perfis para 33 tools |
+| `docs/adr/0003-modulo-adega-bebidas.md`, `docs/adr/README.md`, `docs/ai/feature-adega.md` | ADR 0003 e especificação técnica completa do módulo Adega / entidade `beverage` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Na UI a seção chama-se "Adega" (/adega), enquanto no banco, domínio e MCP a entidade é "beverage" (public.beverage_items).
+REGRA 2: Consumo padrão ocorre em doses de 50 ml (dose_padrao_ml), suportando também volume_ml customizado ou unidades inteiras; consumir de uma garrafa fechada abre automaticamente e zerar o frasco avança para a próxima unidade ou marca como consumida.
+REGRA 3: list_beverage_items busca case/accent-insensitive em nome, marca, tipo_bebida (slug + label PT-BR) e tags, garantindo encontrar garrafas por tipo (ex: "tequila" encontra "José Cuervo Ouro").
+```
+
+#### Comportamento
+- Assistentes MCP (Muse, Claude, Kraken) podem listar, cadastrar, abrir, consumir por doses/ml/unidades e consultar alertas de bebidas alcoólicas (com `% ABV`) e não alcoólicas.
+- `nao_alcoolica` rejeita `teor_alcoolico > 0.5%` tanto na validação MCP quanto na constraint do PostgreSQL.
+- `data_validade` funciona em conjunto com `validade_nao_aplica` (para destilados puros) e prazo pós-abertura opcional.
+
+#### Checklist de Aceite
+- [x] `npm run lint` (0 erros)
+- [x] `npm run typecheck` (0 erros)
+- [x] `npm test` (54 arquivos / 442 testes passando)
+- [x] `npm run build` sem erros
+
 ### 📝 (20/12/2026) Diretriz de Fluxo de Entrada nas Tools MCP — Compra via Lista vs. Estoque Direto (Issue #110)
 
 #### Arquitetura

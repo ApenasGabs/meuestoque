@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { registerBeverageTools } from "../tools/beverages";
 import { registerContextTools } from "../tools/contextTools";
 import { registerFreezerTools } from "../tools/freezer";
 import { registerInsightTools } from "../tools/insights";
@@ -41,13 +42,14 @@ const collectAll26Tools = (): Map<string, RegisteredTool> => {
   registerStockTools(mockServer);
   registerInsightTools(mockServer);
   registerFreezerTools(mockServer);
+  registerBeverageTools(mockServer);
   return map;
 };
 
 describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
-  it("registers all 27 tools with coherent annotations and clean JSON Schemas", () => {
+  it("registers all 33 tools with coherent annotations and clean JSON Schemas", () => {
     const tools = collectAll26Tools();
-    expect(tools.size).toBe(27);
+    expect(tools.size).toBe(33);
 
     const readOnlyTools = new Set([
       "get_context",
@@ -63,6 +65,8 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
       "get_stock_as_of",
       "list_freezer_items",
       "get_freezer_alerts",
+      "list_beverage_items",
+      "get_beverage_alerts",
     ]);
 
     const destructiveTools = new Set([
@@ -72,6 +76,7 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
       "delete_stock_item",
       "merge_stock_items",
       "update_freezer_item_status",
+      "consume_beverage_item",
     ]);
 
     for (const [name, tool] of tools.entries()) {
@@ -148,6 +153,7 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
       "get_stock_items",
       "get_consumption_history",
       "list_freezer_items",
+      "list_beverage_items",
     ]) {
       const denied = await tools.get(toolName)!.handler({ group_id: "other" }, deniedExtra);
       expect(denied.isError, `${toolName} denied should set isError=true`).toBe(true);

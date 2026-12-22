@@ -9,6 +9,7 @@ import { registerListTools } from "../src/mcp/tools/list";
 import { registerStockTools } from "../src/mcp/tools/stock";
 import { registerInsightTools } from "../src/mcp/tools/insights";
 import { registerFreezerTools } from "../src/mcp/tools/freezer";
+import { registerBeverageTools } from "../src/mcp/tools/beverages";
 import { registerContextTools } from "../src/mcp/tools/contextTools";
 import { getRequestOrigin } from "../src/mcp/origin";
 import {
@@ -41,6 +42,7 @@ const getMcpHandlerForProfiles = (
       registerStockTools(scopedServer);
       registerInsightTools(scopedServer);
       registerFreezerTools(scopedServer);
+      registerBeverageTools(scopedServer);
     },
     {
       serverInfo: {

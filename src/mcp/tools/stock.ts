@@ -381,7 +381,7 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Consume Stock Item",
       description:
-        "Registra saída ou baixa no estoque (consumo, descarte ou perda) via FIFO, com suporte a baixa total ('consumir_tudo') e lote. Use quando: consumir, usar, descartar ou perder itens. Não use quando: corrigir inventário/contagem física (use set_stock_quantity) ou editar nome/categoria/mínimo (use update_stock_item).",
+        "Registra saída ou baixa no estoque geral (consumo, descarte ou perda) via FIFO, com suporte a baixa total ('consumir_tudo') e lote. Use quando: consumir, usar, descartar ou perder itens do estoque geral. Não use quando: consumir bebidas da Adega ou em doses (use list_beverage_items + consume_beverage_item), corrigir inventário/contagem física (use set_stock_quantity) ou editar nome/categoria/mínimo (use update_stock_item).",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
