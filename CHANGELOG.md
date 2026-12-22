@@ -5,6 +5,21 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.42.0](https://github.com/ApenasGabs/meuestoque/compare/v1.41.0...v1.42.0) (2026-12-22)
+
+### ✨ Features
+
+* ✨ adicionar migration beverage_items, domínio e tools MCP de bebidas (Closes [#113](https://github.com/ApenasGabs/meuestoque/issues/113), Refs [#112](https://github.com/ApenasGabs/meuestoque/issues/112)) ([a393274](https://github.com/ApenasGabs/meuestoque/commit/a39327420d85c4501a8963b9347afc88fd374c19))
+
+### 🐛 Bug Fixes
+
+* 🐛 reforçar invariantes de bebidas e validações MCP do code review (Refs [#113](https://github.com/ApenasGabs/meuestoque/issues/113)) ([09b4f8d](https://github.com/ApenasGabs/meuestoque/commit/09b4f8d2dae24b20d535f39f2f4f823255e5a112))
+
+### 📚 Documentation
+
+* 📚 protótipo Penpot Antes -> Depois Flag Urgente (/list) e Modal de Novidades (Refs [#121](https://github.com/ApenasGabs/meuestoque/issues/121), [#122](https://github.com/ApenasGabs/meuestoque/issues/122)) ([2b45050](https://github.com/ApenasGabs/meuestoque/commit/2b45050b42b60f00318f4858885d072f8b96024c))
+* 📸 incluir prints Antes e exports Penpot Flag Urgente e Novidades (Refs [#121](https://github.com/ApenasGabs/meuestoque/issues/121), [#122](https://github.com/ApenasGabs/meuestoque/issues/122)) ([625dc5e](https://github.com/ApenasGabs/meuestoque/commit/625dc5ea43528fe7ca15325138f228bbe8253e81))
+
 ## [1.41.0](https://github.com/ApenasGabs/meuestoque/compare/v1.40.1...v1.41.0) (2026-12-22)
 
 ### ✨ Features
