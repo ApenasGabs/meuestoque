@@ -18,6 +18,7 @@ export const CORE_PROFILE_TOOLS: readonly string[] = [
   "consume_stock_item",
   "add_stock_item",
   "update_stock_item_validity",
+  "register_stock_incident",
   "list_freezer_items",
   "add_freezer_item",
   "start_freezer_thaw",
@@ -39,6 +40,7 @@ export const ANALYTICS_PROFILE_TOOLS: readonly string[] = [
   "get_stock_as_of",
   "get_expiring_items",
   "get_low_stock_items",
+  "list_stock_incidents",
 ];
 
 export const ADMIN_PROFILE_TOOLS: readonly string[] = [

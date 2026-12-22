@@ -8,9 +8,13 @@ import { countStockAlerts, isStockExpiring, isStockLow, isStockOut } from "../..
 import type { PriceAlarm } from "../../../../services/priceAlarmService";
 import { CategorySection } from "../categorySection/CategorySection";
 import { ConsumptionHistoryDrawer } from "../consumptionHistory/ConsumptionHistoryDrawer";
+import { RegisterLossDrawer, type LossTargetItem } from "../loss/RegisterLossDrawer";
 import { ProductFormModal } from "../productFormModal/ProductFormModal";
+import type { RegisterStockLossResult } from "../../../../lib/webData";
+import { useAuthStore } from "../../../../stores/authStore";
 import { useBulkStore } from "../../../../stores/bulkStore";
-import { XOutlined, DeleteOutlined } from "@ant-design/icons";
+import { useGroupStore } from "../../../../stores/groupStore";
+import { XOutlined, DeleteOutlined, WarningOutlined } from "@ant-design/icons";
 
 interface StockViewProps {
   products: InventoryProduct[];
@@ -32,6 +36,8 @@ interface StockViewProps {
     naoAplica: boolean,
   ) => Promise<void>;
   onBulkRemove?: (itemIds: string[]) => Promise<void>;
+  onLossRegistered?: (result: RegisterStockLossResult, addedToListCount: number) => void;
+  groupId?: string | null;
   scannedProductId?: string | null;
   onClearScannedProduct?: () => void;
   priceAlarms?: PriceAlarm[];
@@ -81,6 +87,8 @@ export const StockView = ({
   onAddCategory,
   onBulkUpdateValidity,
   onBulkRemove,
+  onLossRegistered,
+  groupId: groupIdProp,
   scannedProductId,
   onClearScannedProduct,
   priceAlarms = [],
@@ -100,6 +108,11 @@ export const StockView = ({
   const [bulkDateDrawerOpen, setBulkDateDrawerOpen] = useState(false);
   const [bulkWarningOpen, setBulkWarningOpen] = useState(false);
   const [bulkValidityDate, setBulkValidityDate] = useState("");
+  const [bulkLossDrawerOpen, setBulkLossDrawerOpen] = useState(false);
+
+  const storeGroupId = useGroupStore((state) => state.groupId);
+  const userId = useAuthStore((state) => state.userId);
+  const activeGroupId = groupIdProp ?? storeGroupId;
   const [overwriteConflictMode, setOverwriteConflictMode] = useState<
     "only_missing" | "overwrite_all"
   >("only_missing");
@@ -204,6 +217,16 @@ export const StockView = ({
   const selectedProductsDetails = useMemo(() => {
     return products.filter((p) => selectedItems.includes(p.id));
   }, [products, selectedItems]);
+
+  const lossTargetItems = useMemo<LossTargetItem[]>(() => {
+    return selectedProductsDetails.map((p) => ({
+      id: p.id,
+      name: p.name,
+      quantity: p.quantity,
+      unit: p.unit ?? "un",
+      portionSize: p.portionSize,
+    }));
+  }, [selectedProductsDetails]);
 
   // Resolve category name from categoryId (UUID) via categories lookup.
   // Necessary because product.categoryId is a UUID, not a human-readable name.
@@ -598,47 +621,84 @@ export const StockView = ({
         />
       )}
       {inventoryBulk && (
-        <div className="fixed bottom-0 left-0 right-0 p-4 bg-base-100 border-t border-base-300 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)] z-50 animate-slide-up">
-          <div className="flex items-center justify-between gap-2 max-w-md mx-auto">
-            <div className="flex-1 relative group">
+        <div
+          className="fixed bottom-0 left-0 right-0 px-4 py-3 bg-base-100 border-t border-base-300 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)] z-50 animate-slide-up"
+          data-testid="bulk-action-bar"
+        >
+          <div className="max-w-md mx-auto space-y-2">
+            <p className="text-xs font-medium text-base-content/70">
+              {selectedItems.length} {selectedItems.length === 1 ? "item selecionado" : "itens selecionados"}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
               <Button
-                variant="secondary"
-                className="w-full relative"
-                onClick={handleBulkNaoAplica}
-                disabled={selectedItems.length === 0 || isIncompatibleCategories}
+                variant="ghost"
+                className="w-full min-h-11 border border-error/40 bg-error/10 text-error hover:bg-error hover:text-error-content font-medium gap-1.5"
+                onClick={() => setBulkLossDrawerOpen(true)}
+                disabled={selectedItems.length === 0 || !activeGroupId}
+                data-testid="bulk-register-loss-btn"
               >
-                Não se aplica
-                {isCleaningSuggested && !isIncompatibleCategories && (
-                  <span className="absolute -top-2 -right-2 bg-info text-info-content text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-sm animate-pulse">
-                    Recomendado
-                  </span>
-                )}
+                <WarningOutlined />
+                <span>Registrar perda</span>
               </Button>
-              {isIncompatibleCategories && (
-                <div className="absolute bottom-full mb-2 hidden group-hover:block w-48 p-2 bg-base-300 text-xs rounded shadow-lg text-center left-1/2 -translate-x-1/2">
-                  Selecione apenas itens do mesmo tipo (ex: só limpeza ou só alimentos).
-                </div>
-              )}
+              <Button
+                variant="primary"
+                className="w-full min-h-11"
+                onClick={handleBulkSetDateClick}
+                disabled={selectedItems.length === 0}
+                data-testid="bulk-set-validity-btn"
+              >
+                Definir Validade
+              </Button>
             </div>
-            <Button
-              variant="primary"
-              className="flex-1"
-              onClick={handleBulkSetDateClick}
-              disabled={selectedItems.length === 0}
-            >
-              Definir Validade
-            </Button>
-            <Button
-              variant="ghost"
-              className="px-3 text-error hover:bg-error/10"
-              onClick={handleBulkRemove}
-              disabled={selectedItems.length === 0}
-              aria-label="Remover selecionados"
-            >
-              <DeleteOutlined />
-            </Button>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 relative group">
+                <Button
+                  variant="secondary"
+                  className="w-full min-h-11 relative"
+                  onClick={handleBulkNaoAplica}
+                  disabled={selectedItems.length === 0 || isIncompatibleCategories}
+                  data-testid="bulk-nao-aplica-btn"
+                >
+                  Não se aplica
+                  {isCleaningSuggested && !isIncompatibleCategories && (
+                    <span className="absolute -top-2 -right-2 bg-info text-info-content text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-sm animate-pulse">
+                      Recomendado
+                    </span>
+                  )}
+                </Button>
+                {isIncompatibleCategories && (
+                  <div className="absolute bottom-full mb-2 hidden group-hover:block w-48 p-2 bg-base-300 text-xs rounded shadow-lg text-center left-1/2 -translate-x-1/2">
+                    Selecione apenas itens do mesmo tipo (ex: só limpeza ou só alimentos).
+                  </div>
+                )}
+              </div>
+              <Button
+                variant="ghost"
+                className="min-h-11 px-4 border border-error/30 bg-error/5 text-error hover:bg-error hover:text-error-content gap-1.5"
+                onClick={handleBulkRemove}
+                disabled={selectedItems.length === 0}
+                aria-label="Remover selecionados"
+                data-testid="bulk-remove-btn"
+              >
+                <DeleteOutlined />
+                <span>Excluir</span>
+              </Button>
+            </div>
           </div>
         </div>
+      )}
+      {activeGroupId && (
+        <RegisterLossDrawer
+          open={bulkLossDrawerOpen}
+          onClose={() => setBulkLossDrawerOpen(false)}
+          groupId={activeGroupId}
+          items={lossTargetItems}
+          createdBy={userId}
+          onSuccess={(result, addedToListCount) => {
+            exitBulkMode();
+            onLossRegistered?.(result, addedToListCount);
+          }}
+        />
       )}
       {bulkDateDrawerOpen && (
         <Drawer

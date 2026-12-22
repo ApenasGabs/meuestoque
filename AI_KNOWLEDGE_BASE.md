@@ -43,6 +43,119 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (22/12/2026) Fluxos de UI para Registro de Perdas, Descartes e Incidentes (GH #115 / APE-2337)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[StockView Bulk Mode] --> B[RegisterLossDrawer]
+    C[StockItemDetailsPage] --> B
+    B --> D[useStockStore.registerLoss]
+    D --> E[RPC rpc_register_stock_loss]
+    F[FreezerPage / FreezerItemCard] --> G[FreezerDiscardDrawer]
+    G --> H[createStockIncident / incident_id]
+    G --> I[useFreezerStore.discardItem]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/lossCalculation.ts` | Chips de motivo/categoria, cálculo estimado FIFO ao vivo em `R$` e helpers de formatação |
+| `src/features/inventory/components/loss/RegisterLossDrawer.tsx` | Drawer reutilizável com modo `Novo incidente` / `Vincular a recente`, steppers de perda total/parcial, cálculo FIFO ao vivo e toggle individual de lista de compras |
+| `src/features/inventory/components/stockView/StockView.tsx` | Barra Bulk Mode em 2 linhas no mobile com botão `Registrar perda` e integração com `RegisterLossDrawer` |
+| `src/pages/StockPageNew.tsx` | Toast de confirmação com prejuízo estimado e contagem de itens enviados à Lista de Compras |
+| `src/pages/StockItemDetailsPage.tsx` | Botão secundário `Registrar perda / descarte`, badge `Perdas excluídas da média` e destaque visual de movimentos `perda`/`descarte` |
+| `src/features/freezer/components/FreezerDiscardDrawer.tsx` | Sheet de descarte no Freezer com opções avulso, incidente existente ou novo incidente + envio opcional à Lista |
+| `src/pages/FreezerPage.tsx`, `src/features/freezer/components/FreezerItemCard.tsx`, `src/stores/freezerStore.ts`, `src/services/freezerService.ts`, `src/domain/freezerRules.ts` | Suporte a `incident_id` e `observacoes` no descarte de itens do Freezer |
+| `src/stores/stockStore.ts`, `src/lib/webData.ts` | Action `registerLoss` e consulta em lote `getActiveStockLotsByStockItems` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Bulk Mode e Detalhes do Item reutilizam RegisterLossDrawer, iniciando com perda total (zerar saldo) e permitindo ajuste parcial com prévia FIFO ao vivo.
+REGRA 2: Categoria 'Vencido' ou 'Estragou' registra movimentos com tipo 'descarte'; demais categorias registram 'perda'.
+REGRA 3: Descartar no Freezer abre FreezerDiscardDrawer permitindo descarte avulso, vínculo a incidente existente ou criação de novo incidente antes de atualizar freezer_items.incident_id.
+```
+
+#### Comportamento
+- Permite registrar perdas em massa ou individuais no estoque com cálculo FIFO ao vivo, data retroativa, vínculo a incidente recente e reposição seletiva na Lista de Compras.
+- Permite descartar itens do freezer vinculando opcionalmente a um incidente e enviando para a Lista de Compras.
+
+#### Checklist de Aceite
+- [x] Lint, typecheck, testes unitários e build de produção passando
+- [x] `data-testid` em todos os elementos interativos
+
+### 📝 (22/12/2026) Tools MCP `register_stock_incident`, `list_stock_incidents` e `incident_id` (GH #115 / APE-2336)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[Estoquitos / MCP] --> B[register_stock_incident / consume_stock_item + incident_id]
+    B --> C[RPC rpc_register_stock_loss]
+    A --> D[list_stock_incidents]
+    D --> E[stock_incidents + stock_movements]
+    A --> F[update_freezer_item_status + incident_id]
+    F --> G[freezer_items.incident_id]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/tools/stock.ts` | Novas tools `register_stock_incident` e `list_stock_incidents`; suporte a `incident_id` e mapeamento `vencido -> descarte` em `consume_stock_item` |
+| `src/mcp/tools/freezer.ts` | Suporte a `incident_id` opcional em `update_freezer_item_status` com validação de grupo em `stock_incidents` |
+| `src/mcp/profiles.ts` | Registro de `register_stock_incident` (`core`) e `list_stock_incidents` (`analytics`) |
+| `src/mcp/__tests__/*.test.ts` e `src/mcp/tools/freezer.test.ts` | Testes de contrato (29 tools) e testes unitários de incidentes e constraints |
+
+#### Lógica de Decisão
+```text
+REGRA 1: register_stock_incident consolida itens, resolve consumir_tudo contra o saldo atual e delega atomicamente para rpc_register_stock_loss.
+REGRA 2: consume_stock_item mapeia 'vencido' -> 'descarte' (aderente ao CHECK de stock_movements) e, quando recebe incident_id, delega para rpc_register_stock_loss.
+REGRA 3: update_freezer_item_status valida pertencimento do incident_id ao grupo antes de atualizar freezer_items.
+```
+
+#### Comportamento
+- Permite registrar perdas em massa e descartes via MCP com suporte a `consumir_tudo` e reposição opcional na lista de compras.
+- Permite listar incidentes por período/categoria e inspecionar movimentos vinculados.
+
+#### Checklist de Aceite
+- [x] Lint, typecheck, testes unitários/contrato e builds (`build` e `build:server`) passando
+
+### 📝 (22/12/2026) Tabela `stock_incidents`, Constraints, RPC `rpc_register_stock_loss` e Domínio (GH #115 / APE-2335)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[webData.ts / registerStockLoss] --> B[RPC rpc_register_stock_loss]
+    B --> C[stock_incidents]
+    B --> D[stock_lots FIFO]
+    B --> E[stock_movements tipo perda/descarte]
+    B --> F[stock_items limpa validade se 0]
+    B --> G[shopping_lists / items sem duplicar]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261222_01_stock_incidents_and_loss_rpc.sql` | Tabela `stock_incidents` com RLS, CHECK constraints em `stock_movements`, `incident_id` em `stock_movements` e `freezer_items`, update em `rpc_get_stock_as_of` e RPC `rpc_register_stock_loss` |
+| `src/lib/webData.ts` | Tipos `StockIncidentRecord`, `RegisterStockLossInput/Result` e funções `registerStockLoss`, `getStockIncidents`, `getStockIncidentMovements` |
+| `src/lib/webData.test.ts` | Testes unitários de validação, chamada RPC e consultas de incidentes/movimentos |
+| `docs/ai/04_RPC_CONTRACTS.md` | Contrato da RPC `rpc_register_stock_loss` e atualização de `rpc_get_stock_as_of` |
+| `docs/ai/05_DATABASE_MAP.md` | Mapeamento de `stock_incidents` e colunas `incident_id` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Perdas e descartes gravam stock_movements com tipo IN ('perda', 'descarte') e origem = 'loss_incident', sem inflar consumo.
+REGRA 2: rpc_register_stock_loss abate lotes FIFO, soma custo_unitario * qty em stock_incidents.custo_total_estimado e limpa validade se saldo zerar.
+REGRA 3: rpc_get_stock_as_of subtrai 'perda' e 'descarte' na reconstrução temporal.
+```
+
+#### Comportamento
+- Permite registrar perdas individuais ou incidentes em massa (ex.: queda de energia) criando um incidente ou anexando a um `incident_id` existente.
+- Opcionalmente adiciona itens perdidos à lista de compras ativa sem duplicar nomes já presentes.
+
+#### Checklist de Aceite
+- [x] Migration idempotente aplicada e verificada no Supabase
+- [x] Lint, typecheck, testes unitários e build passando
+
 ### 📝 (20/12/2026) Fundação de Bebidas (`beverage_items`), Domínio e Tools MCP da Adega (Issues #112 / #113)
 
 #### Arquitetura
@@ -81,6 +194,7 @@ REGRA 3: list_beverage_items busca case/accent-insensitive em nome, marca, tipo_
 - [x] `npm run typecheck` (0 erros)
 - [x] `npm test` (54 arquivos / 442 testes passando)
 - [x] `npm run build` sem erros
+
 
 ### 📝 (20/12/2026) Diretriz de Fluxo de Entrada nas Tools MCP — Compra via Lista vs. Estoque Direto (Issue #110)
 
