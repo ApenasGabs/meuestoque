@@ -429,6 +429,13 @@ export const registerStockTools = (server: unknown) => {
           .string()
           .optional()
           .describe("Observação ou justificativa detalhada da baixa"),
+        incident_id: z
+          .string()
+          .uuid()
+          .optional()
+          .describe(
+            "UUID opcional de um incidente (stock_incidents) para vincular esta baixa de perda/descarte",
+          ),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -554,13 +561,139 @@ export const registerStockTools = (server: unknown) => {
       }
 
       const rawTipo = (args as { tipo?: string }).tipo ?? "consumo";
-      const effectiveTipo = rawTipo === "consumo" ? "saida" : rawTipo;
+      const effectiveTipo =
+        rawTipo === "consumo"
+          ? "saida"
+          : rawTipo === "vencido"
+            ? "descarte"
+            : rawTipo;
       const rawMotivo = (args as { motivo?: string }).motivo;
+      const rawIncidentId = (args as { incident_id?: string }).incident_id;
       const observacao =
         rawMotivo ??
         (rawTipo !== "consumo" && rawTipo !== "saida"
           ? `Baixa por ${rawTipo}`
           : "Consumo rápido");
+
+      if (rawIncidentId !== undefined && !UUID_REGEX.test(rawIncidentId)) {
+        return mcpErrorResult("INVALID_INPUT", "O 'incident_id' informado deve ser um UUID válido.");
+      }
+
+      if (rawIncidentId) {
+        let incidentGroupId = rawGroupId;
+        if (incidentGroupId && Array.isArray(context.groups) && context.groups.length > 0) {
+          const groupResolution = resolveGroupOrError(context.groups, incidentGroupId);
+          if ("errorResult" in groupResolution) {
+            return groupResolution.errorResult;
+          }
+          incidentGroupId = groupResolution.groupId;
+        } else if (foundItems.length > 0) {
+          const distinctGroups = Array.from(new Set(foundItems.map((it) => it.group_id)));
+          if (distinctGroups.length > 1) {
+            return mcpErrorResult(
+              "INVALID_INPUT",
+              "Todos os itens vinculados a um mesmo 'incident_id' devem pertencer ao mesmo grupo.",
+            );
+          }
+          incidentGroupId = distinctGroups[0];
+        } else if (Array.isArray(context.groups) && context.groups.length > 0) {
+          const groupResolution = resolveGroupOrError(context.groups, undefined);
+          if ("errorResult" in groupResolution) {
+            return groupResolution.errorResult;
+          }
+          incidentGroupId = groupResolution.groupId;
+        }
+
+        if (!incidentGroupId) {
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            "Não foi possível determinar o grupo para vincular o incidente.",
+          );
+        }
+
+        const lossTipo: "perda" | "descarte" =
+          rawTipo === "descarte" || rawTipo === "vencido" ? "descarte" : "perda";
+
+        const rpcItems: Array<{
+          stock_item_id: string;
+          quantidade: number;
+          tipo: "perda" | "descarte";
+          observacao: string;
+          add_to_shopping_list: boolean;
+        }> = [];
+        const incidentSummaries: string[] = [];
+
+        for (const target of targets) {
+          const item = foundItems.find((f) => f.id === target.item_id);
+          const itemNome = item?.nome ?? "Item de estoque";
+          const itemUnidade = item?.unidade ?? "Un";
+          const currentQty = item ? Number(item.quantidade) || 0 : (target.quantidade ?? 0);
+          const qtyToConsume = target.consumir_tudo ? currentQty : Number(target.quantidade);
+
+          if (qtyToConsume <= 0) {
+            return mcpErrorResult(
+              "CONFLICT",
+              `Item '${itemNome}' não possui saldo disponível para registrar ${lossTipo}.`,
+            );
+          }
+
+          rpcItems.push({
+            stock_item_id: target.item_id,
+            quantidade: qtyToConsume,
+            tipo: lossTipo,
+            observacao,
+            add_to_shopping_list: false,
+          });
+
+          const remaining = target.consumir_tudo ? 0 : Math.max(0, currentQty - qtyToConsume);
+          incidentSummaries.push(
+            `${itemNome}: ${qtyToConsume} ${itemUnidade} baixado(s) (${
+              remaining <= 0
+                ? "saldo zerado, alerta de validade limpo"
+                : `saldo restante: ${remaining}`
+            })`,
+          );
+        }
+
+        const { error: rpcLossError } = await supabase.rpc("rpc_register_stock_loss", {
+          p_group_id: incidentGroupId,
+          p_items: rpcItems,
+          p_incident_id: rawIncidentId,
+          p_create_incident: false,
+          p_titulo: null,
+          p_categoria: "outro",
+          p_ocorrido_em: null,
+          p_observacoes: observacao,
+          p_add_to_shopping_list: false,
+          p_origem: "loss_incident",
+          p_criado_por: userId,
+        });
+
+        if (rpcLossError) {
+          return mcpDatabaseErrorResult(
+            "rpc_register_stock_loss",
+            "Falha ao registrar baixa vinculada ao incidente.",
+            rpcLossError,
+          );
+        }
+
+        const incidentActionLabel =
+          lossTipo === "descarte"
+            ? "Descarte registrado com sucesso."
+            : "Perda registrada com sucesso.";
+        const incidentText =
+          targets.length === 1
+            ? `${incidentActionLabel} (${incidentSummaries[0]})`
+            : `${incidentActionLabel} (${targets.length} itens em lote):\n- ${incidentSummaries.join("\n- ")}`;
+
+        return mcpTextResult(incidentText, {
+          ok: true,
+          tipo: rawTipo,
+          incident_id: rawIncidentId,
+          count: targets.length,
+          summaries: incidentSummaries,
+        });
+      }
 
       const itemSummaries: string[] = [];
 
@@ -1944,6 +2077,507 @@ export const registerStockTools = (server: unknown) => {
       return mcpTextResult(
         `Mesclagem concluída com sucesso: ${sourceItems.length} item(ns) duplicado(s) (${mergedNames}) consolidado(s) em '${targetItem.nome}'. Quantidade final: ${finalQuantity} ${targetItem.unidade ?? "Un"}.`,
       );
+    },
+  );
+
+  (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
+    "register_stock_incident",
+    {
+      title: "Register Stock Incident",
+      description:
+        "Registra perda, descarte ou incidente em massa no estoque (ex.: queda de energia, geladeira desligada, vencimento em lote) de forma atômica via FIFO, criando ou anexando a um incidente e opcionalmente repondo itens na lista de compras. Use quando: registrar perdas, descartes ou incidentes em massa (1 ou mais itens). Não use quando: consumo habitual/uso diário (use consume_stock_item).",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
+      inputSchema: z.object({
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
+        titulo: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe(
+            "Título do incidente (ex.: 'Queda de energia', 'Descarte de laticínios'). Recomendado ao criar novo incidente sem incident_id.",
+          ),
+        categoria: z
+          .enum(["praga", "vencimento", "energia", "armazenamento", "acidente", "outro"])
+          .default("outro")
+          .describe(
+            "Categoria do incidente ('praga', 'vencimento', 'energia', 'armazenamento', 'acidente', 'outro')",
+          ),
+        ocorrido_em: z
+          .string()
+          .optional()
+          .describe("Data/hora do ocorrido em ISO-8601 (opcional; padrão agora)"),
+        observacoes: z
+          .string()
+          .max(1000)
+          .optional()
+          .describe("Observações gerais sobre o incidente"),
+        tipo: z
+          .enum(["perda", "descarte"])
+          .default("perda")
+          .describe("Tipo padrão de baixa para os itens: 'perda' ou 'descarte'"),
+        incident_id: z
+          .string()
+          .uuid()
+          .optional()
+          .describe(
+            "UUID de um incidente existente para anexar estes itens (opcional; cria novo incidente se omitido)",
+          ),
+        adicionar_lista_compras: z
+          .boolean()
+          .default(false)
+          .describe("Se true, adiciona os itens perdidos à lista de compras ativa sem duplicar"),
+        itens: z
+          .array(
+            z.object({
+              item_id: z.string().uuid().describe("UUID do item de estoque"),
+              quantidade: z
+                .number()
+                .positive()
+                .max(100000)
+                .optional()
+                .describe("Quantidade perdida/descartada (obrigatória se consumir_tudo for false)"),
+              consumir_tudo: z
+                .boolean()
+                .default(false)
+                .describe("Se true, dá baixa em todo o saldo restante do item"),
+              tipo: z
+                .enum(["perda", "descarte"])
+                .optional()
+                .describe("Sobrescreve o tipo ('perda' ou 'descarte') para este item"),
+              observacao: z
+                .string()
+                .max(500)
+                .optional()
+                .describe("Observação específica deste item"),
+              adicionar_lista_compras: z
+                .boolean()
+                .optional()
+                .describe("Sobrescreve se este item deve ir para a lista de compras ativa"),
+            }),
+          )
+          .min(1)
+          .describe("Lista de itens afetados pelo incidente"),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractWriteContext(extra);
+      const { supabase, userId } = context;
+
+      const typedArgs = args as {
+        group_id?: string;
+        titulo?: string;
+        categoria?: string;
+        ocorrido_em?: string;
+        observacoes?: string;
+        tipo?: "perda" | "descarte";
+        incident_id?: string;
+        adicionar_lista_compras?: boolean;
+        itens?: Array<{
+          item_id: string;
+          quantidade?: number;
+          consumir_tudo?: boolean;
+          tipo?: "perda" | "descarte";
+          observacao?: string;
+          adicionar_lista_compras?: boolean;
+        }>;
+      };
+
+      const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
+      }
+      const { groupId } = groupResolution;
+
+      if (typedArgs.incident_id !== undefined && !UUID_REGEX.test(typedArgs.incident_id)) {
+        return mcpErrorResult("INVALID_INPUT", "O 'incident_id' informado deve ser um UUID válido.");
+      }
+
+      if (typedArgs.ocorrido_em !== undefined) {
+        const parsedDate = new Date(typedArgs.ocorrido_em);
+        if (Number.isNaN(parsedDate.getTime())) {
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            "Formato inválido para 'ocorrido_em'. Informe uma data/hora ISO-8601 válida.",
+          );
+        }
+      }
+
+      const rawItens = typedArgs.itens ?? [];
+      if (rawItens.length === 0) {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Informe ao menos um item em 'itens' para registrar o incidente.",
+        );
+      }
+
+      const consolidatedMap = new Map<
+        string,
+        {
+          item_id: string;
+          quantidade?: number;
+          consumir_tudo: boolean;
+          tipo?: "perda" | "descarte";
+          observacao?: string;
+          adicionar_lista_compras?: boolean;
+        }
+      >();
+
+      for (const item of rawItens) {
+        if (!UUID_REGEX.test(item.item_id)) {
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            "Todos os IDs de itens informados devem ser UUIDs válidos.",
+          );
+        }
+        const consumeAll = Boolean(item.consumir_tudo);
+        if (!consumeAll && (!item.quantidade || item.quantidade <= 0)) {
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            "Informe uma quantidade positiva ou utilize 'consumir_tudo: true' para cada item.",
+          );
+        }
+
+        const existing = consolidatedMap.get(item.item_id);
+        if (!existing) {
+          consolidatedMap.set(item.item_id, {
+            item_id: item.item_id,
+            quantidade: item.quantidade,
+            consumir_tudo: consumeAll,
+            tipo: item.tipo,
+            observacao: item.observacao,
+            adicionar_lista_compras: item.adicionar_lista_compras,
+          });
+        } else {
+          existing.consumir_tudo = existing.consumir_tudo || consumeAll;
+          if (!existing.consumir_tudo) {
+            const sum = (existing.quantidade ?? 0) + (item.quantidade ?? 0);
+            existing.quantidade = sum > 0 ? sum : undefined;
+          } else {
+            existing.quantidade = undefined;
+          }
+          if (item.tipo) existing.tipo = item.tipo;
+          if (item.observacao) existing.observacao = item.observacao;
+          if (item.adicionar_lista_compras !== undefined) {
+            existing.adicionar_lista_compras = item.adicionar_lista_compras;
+          }
+        }
+      }
+
+      const targets = Array.from(consolidatedMap.values());
+      const targetIds = targets.map((t) => t.item_id);
+
+      type IncidentStockRow = {
+        id: string;
+        group_id: string;
+        nome: string;
+        quantidade: number;
+        unidade?: string | null;
+      };
+
+      let foundItems: IncidentStockRow[] = [];
+      if (typeof supabase.from === "function") {
+        const { data: dbItems, error: fetchError } = await supabase
+          .from("stock_items")
+          .select("id, group_id, nome, quantidade, unidade")
+          .in("id", targetIds);
+
+        if (fetchError) {
+          return mcpDatabaseErrorResult(
+            "register_stock_incident.fetch",
+            "Falha ao consultar itens de estoque.",
+            fetchError,
+          );
+        }
+
+        foundItems = (Array.isArray(dbItems) ? dbItems : []) as IncidentStockRow[];
+        if (foundItems.length !== targetIds.length) {
+          return mcpErrorResult("NOT_FOUND", "Um ou mais itens de estoque não foram encontrados.");
+        }
+
+        for (const it of foundItems) {
+          const accessErr = verifyItemGroupAccessOrError(it.group_id, context.groups, groupId);
+          if (accessErr) return accessErr;
+        }
+      }
+
+      const defaultTipo: "perda" | "descarte" = typedArgs.tipo ?? "perda";
+      const defaultAddToList = Boolean(typedArgs.adicionar_lista_compras);
+
+      const rpcItems: Array<{
+        stock_item_id: string;
+        quantidade: number;
+        tipo: "perda" | "descarte";
+        observacao: string | null;
+        add_to_shopping_list: boolean;
+      }> = [];
+
+      for (const target of targets) {
+        const dbItem = foundItems.find((f) => f.id === target.item_id);
+        const currentQty = dbItem ? Number(dbItem.quantidade) || 0 : (target.quantidade ?? 0);
+        const qtyToLose = target.consumir_tudo ? currentQty : Number(target.quantidade);
+
+        if (qtyToLose <= 0) {
+          return mcpErrorResult(
+            "CONFLICT",
+            `Item '${dbItem?.nome ?? target.item_id}' não possui saldo disponível para registrar ${target.tipo ?? defaultTipo}.`,
+          );
+        }
+
+        rpcItems.push({
+          stock_item_id: target.item_id,
+          quantidade: qtyToLose,
+          tipo: target.tipo ?? defaultTipo,
+          observacao: target.observacao?.trim() || null,
+          add_to_shopping_list: target.adicionar_lista_compras ?? defaultAddToList,
+        });
+      }
+
+      const { data, error: rpcError } = await supabase.rpc("rpc_register_stock_loss", {
+        p_group_id: groupId,
+        p_items: rpcItems,
+        p_incident_id: typedArgs.incident_id ?? null,
+        p_create_incident: !typedArgs.incident_id,
+        p_titulo: typedArgs.titulo?.trim() || null,
+        p_categoria: typedArgs.categoria?.trim() || "outro",
+        p_ocorrido_em: typedArgs.ocorrido_em ?? null,
+        p_observacoes: typedArgs.observacoes?.trim() || null,
+        p_add_to_shopping_list: defaultAddToList,
+        p_origem: "loss_incident",
+        p_criado_por: userId,
+      });
+
+      if (rpcError) {
+        return mcpDatabaseErrorResult(
+          "rpc_register_stock_loss",
+          "Falha ao registrar incidente de perda/descarte.",
+          rpcError,
+        );
+      }
+
+      type RpcLossResultRow = {
+        incident_id: string | null;
+        processed_items?: number;
+        total_cost?: number;
+        shopping_list_added?: number;
+      };
+
+      const row = (Array.isArray(data) ? data[0] : data) as RpcLossResultRow | null;
+      if (!row) {
+        return mcpErrorResult(
+          "INTERNAL_ERROR",
+          "Resposta vazia ao registrar incidente de perda/descarte.",
+        );
+      }
+
+      const itemsProcessed = Number(row.processed_items ?? rpcItems.length);
+      const totalQtyLost = rpcItems.reduce((sum, item) => sum + item.quantidade, 0);
+      const totalCost = Number(row.total_cost ?? 0);
+      const addedCount = Number(row.shopping_list_added ?? 0);
+
+      return mcpJsonResult({
+        ok: true,
+        incident_id: row.incident_id,
+        items_processed: itemsProcessed,
+        total_quantity_lost: totalQtyLost,
+        custo_total_estimado: totalCost,
+        added_to_shopping_list_count: addedCount,
+        mensagem: `Incidente registrado com sucesso (${itemsProcessed} item(ns), quantidade total ${totalQtyLost}, custo estimado R$ ${totalCost.toFixed(2)}${addedCount > 0 ? `, ${addedCount} item(ns) adicionado(s) à lista de compras` : ""}).`,
+      });
+    },
+  );
+
+  (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
+    "list_stock_incidents",
+    {
+      title: "List Stock Incidents",
+      description:
+        "Lista incidentes de perda e descarte do estoque em ordem cronológica decrescente, com filtros opcionais de período, categoria, busca textual e inclusão opcional dos movimentos vinculados.",
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: z.object({
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
+        data_inicio: z
+          .string()
+          .optional()
+          .describe("Data/hora inicial em ISO-8601 (filtra ocorrido_em >= data_inicio)"),
+        data_fim: z
+          .string()
+          .optional()
+          .describe("Data/hora final em ISO-8601 (filtra ocorrido_em <= data_fim)"),
+        categoria: z.string().optional().describe("Filtrar por categoria do incidente"),
+        incluir_movimentos: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Se true, inclui os movimentos de stock_movements vinculados a cada incidente",
+          ),
+        ...paginationInputFields,
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractContext(extra);
+      const { supabase } = context;
+      const typedArgs = args as {
+        group_id?: string;
+        data_inicio?: string;
+        data_fim?: string;
+        categoria?: string;
+        incluir_movimentos?: boolean;
+        search?: string;
+        limit?: number;
+        offset?: number;
+        compact?: boolean;
+      };
+
+      const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
+      }
+      const { groupId } = groupResolution;
+
+      let query = supabase
+        .from("stock_incidents")
+        .select(
+          "id, group_id, titulo, categoria, ocorrido_em, observacoes, custo_total_estimado, criado_por, criado_em",
+        )
+        .eq("group_id", groupId)
+        .order("ocorrido_em", { ascending: false });
+
+      if (typedArgs.data_inicio) {
+        query = query.gte("ocorrido_em", typedArgs.data_inicio);
+      }
+      if (typedArgs.data_fim) {
+        query = query.lte("ocorrido_em", typedArgs.data_fim);
+      }
+      if (typedArgs.categoria) {
+        query = query.eq("categoria", typedArgs.categoria);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        return mcpDatabaseErrorResult(
+          "list_stock_incidents",
+          "Falha ao listar incidentes de estoque.",
+          error,
+        );
+      }
+
+      type StockIncidentListRow = {
+        id: string;
+        group_id: string;
+        titulo: string;
+        categoria: string;
+        ocorrido_em: string;
+        observacoes: string | null;
+        custo_total_estimado: number | string | null;
+        criado_por: string | null;
+        criado_em: string;
+      };
+
+      const rows = (Array.isArray(data) ? data : []) as StockIncidentListRow[];
+      const filteredRows = rows.filter((row) =>
+        matchesSearchQuery(typedArgs.search, row.titulo, row.categoria, row.observacoes),
+      );
+      const paged = paginateItems(filteredRows, typedArgs.limit, typedArgs.offset);
+
+      type IncidentMovementRow = {
+        id: string;
+        stock_item_id: string;
+        incident_id: string | null;
+        tipo: string;
+        quantidade: number | string;
+        unidade: string;
+        custo_unitario_ref: number | string | null;
+        observacao: string | null;
+        origem: string | null;
+        criado_em: string;
+      };
+
+      const movementsByIncident = new Map<string, IncidentMovementRow[]>();
+      if (typedArgs.incluir_movimentos && paged.items.length > 0) {
+        const incidentIds = paged.items.map((item) => item.id);
+        const { data: movementsData, error: movementsError } = await supabase
+          .from("stock_movements")
+          .select(
+            "id, stock_item_id, incident_id, tipo, quantidade, unidade, custo_unitario_ref, observacao, origem, criado_em",
+          )
+          .in("incident_id", incidentIds)
+          .order("criado_em", { ascending: false });
+
+        if (movementsError) {
+          return mcpDatabaseErrorResult(
+            "list_stock_incidents.movements",
+            "Falha ao carregar movimentos vinculados aos incidentes.",
+            movementsError,
+          );
+        }
+
+        for (const mov of (Array.isArray(movementsData)
+          ? movementsData
+          : []) as IncidentMovementRow[]) {
+          if (!mov.incident_id) continue;
+          const list = movementsByIncident.get(mov.incident_id) ?? [];
+          list.push(mov);
+          movementsByIncident.set(mov.incident_id, list);
+        }
+      }
+
+      const isCompact = typedArgs.compact !== false;
+      const incidents = paged.items.map((row) => {
+        const base = isCompact
+          ? {
+              id: row.id,
+              titulo: row.titulo,
+              categoria: row.categoria,
+              ocorrido_em: row.ocorrido_em,
+              custo_total_estimado: Number(row.custo_total_estimado ?? 0),
+            }
+          : {
+              id: row.id,
+              group_id: row.group_id,
+              titulo: row.titulo,
+              categoria: row.categoria,
+              ocorrido_em: row.ocorrido_em,
+              observacoes: row.observacoes,
+              custo_total_estimado: Number(row.custo_total_estimado ?? 0),
+              criado_por: row.criado_por,
+              criado_em: row.criado_em,
+            };
+
+        if (!typedArgs.incluir_movimentos) {
+          return base;
+        }
+
+        const movs = (movementsByIncident.get(row.id) ?? []).map((mov) => ({
+          id: mov.id,
+          stock_item_id: mov.stock_item_id,
+          tipo: mov.tipo,
+          quantidade: Number(mov.quantidade ?? 0),
+          unidade: mov.unidade,
+          custo_unitario_ref:
+            mov.custo_unitario_ref !== null ? Number(mov.custo_unitario_ref) : null,
+          observacao: mov.observacao,
+          origem: mov.origem,
+          criado_em: mov.criado_em,
+        }));
+
+        return {
+          ...base,
+          movimentos: movs,
+        };
+      });
+
+      return mcpJsonResult({
+        total: paged.total,
+        limit: paged.limit,
+        offset: paged.offset,
+        has_more: paged.has_more,
+        incidents,
+      });
     },
   );
 };

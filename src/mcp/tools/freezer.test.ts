@@ -864,5 +864,60 @@ describe("MCP Tools (Freezer / Produtos Congelados)", () => {
         "Peixe Descongelando Urgente",
       ]);
     });
+
+    it("vincula incident_id ao descartar item congelado via update_freezer_item_status", async () => {
+      const { tools } = setupFreezerTools();
+      const existing = makeRow({ status: "congelado", quantidade: 1 });
+      const updated = makeRow({ status: "descartado", quantidade: 1 });
+
+      const freezerSelectQuery = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: existing, error: null }),
+      };
+      const incidentSelectQuery = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({
+          data: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", group_id: GROUP_ID },
+          error: null,
+        }),
+      };
+      const freezerUpdateQuery = {
+        update: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: updated, error: null }),
+      };
+
+      const supabase = {
+        from: vi.fn((table: string) => {
+          if (table === "stock_incidents") return incidentSelectQuery;
+          if (table === "freezer_items") {
+            return freezerSelectQuery.maybeSingle.mock.calls.length === 0
+              ? freezerSelectQuery
+              : freezerUpdateQuery;
+          }
+          throw new Error(`Unexpected table ${table}`);
+        }),
+      };
+
+      const res = await tools.update_freezer_item_status.handler(
+        {
+          item_id: ITEM_ID,
+          status: "descartado",
+          incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        },
+        makeAuthExtra(supabase, ["read", "write"]),
+      );
+
+      expect(res.isError).toBeUndefined();
+      expect(freezerUpdateQuery.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: "descartado",
+          incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        }),
+      );
+    });
   });
 });
