@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.43.1](https://github.com/ApenasGabs/meuestoque/compare/v1.43.0...v1.43.1) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **mcp:** tratar PGRST205 (tabela beverage_items ausente) nas tools da Adega (Closes [#128](https://github.com/ApenasGabs/meuestoque/issues/128)) ([417839c](https://github.com/ApenasGabs/meuestoque/commit/417839cc81ee5946c9e61986c795c56dd9fdcde1))
+
 ## [1.43.0](https://github.com/ApenasGabs/meuestoque/compare/v1.42.0...v1.43.0) (2026-12-22)
 
 ### ✨ Features
