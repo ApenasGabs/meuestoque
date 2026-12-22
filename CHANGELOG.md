@@ -5,6 +5,17 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.40.0](https://github.com/ApenasGabs/meuestoque/compare/v1.39.0...v1.40.0) (2026-12-22)
+
+### ✨ Features
+
+* ✨ adiciona tabela stock_incidents, RPC rpc_register_stock_loss e domínio (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([2c94540](https://github.com/ApenasGabs/meuestoque/commit/2c94540fea92448c046863dc7a7d3afd65ddac97))
+* ✨ expõe tools MCP register_stock_incident, list_stock_incidents e incident_id (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([8cdbd89](https://github.com/ApenasGabs/meuestoque/commit/8cdbd89817ca6c1360856c9ca4eacbd5e92c174a))
+
+### 🐛 Bug Fixes
+
+* 🐛 alinha contrato rpc_register_stock_loss das tools MCP com a main (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([960f4a7](https://github.com/ApenasGabs/meuestoque/commit/960f4a7693bf08dbdee92a5b3b2517da28a20bec))
+
 ## [1.39.0](https://github.com/ApenasGabs/meuestoque/compare/v1.38.0...v1.39.0) (2026-12-22)
 
 ### ✨ Features
