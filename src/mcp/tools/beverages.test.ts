@@ -245,4 +245,139 @@ describe("MCP Beverage Tools (Adega)", () => {
     expect(payload.total_alertas).toBe(1);
     expect(payload.criticos).toBe(1);
   });
+
+  it("rejects mismatched classificacao and tipo_bebida in add_beverage_item", async () => {
+    const tools = collectTools();
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: { from: vi.fn() },
+      },
+    };
+
+    const res = await tools.get("add_beverage_item")!(
+      {
+        nome: "Tequila Fake",
+        tipo_bebida: "tequila",
+        classificacao: "nao_alcoolica",
+      },
+      extra,
+    );
+
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("[INVALID_INPUT]");
+  });
+
+  it("rejects validade_nao_aplica=true combined with data_validade in add_beverage_item", async () => {
+    const tools = collectTools();
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: { from: vi.fn() },
+      },
+    };
+
+    const res = await tools.get("add_beverage_item")!(
+      {
+        nome: "Vodka",
+        tipo_bebida: "vodka",
+        validade_nao_aplica: true,
+        data_validade: "2027-01-01",
+      },
+      extra,
+    );
+
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("[INVALID_INPUT]");
+  });
+
+  it("syncs volume_restante_ml when updating volume_ml of a sealed bottle and enforces lifecycle invariants", async () => {
+    const tools = collectTools();
+    const sealedRow = makeRow({ volume_ml: 750, volume_restante_ml: 750, status: "fechada" });
+    let capturedUpdate: Record<string, unknown> | null = null;
+
+    const fakeSupabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({ data: sealedRow, error: null }),
+            })),
+          })),
+        })),
+        update: vi.fn((updates: Record<string, unknown>) => {
+          capturedUpdate = updates;
+          return {
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                select: vi.fn(() => ({
+                  single: vi.fn().mockResolvedValue({
+                    data: { ...sealedRow, ...updates },
+                    error: null,
+                  }),
+                })),
+              })),
+            })),
+          };
+        }),
+      })),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools.get("update_beverage_item")!(
+      { item_id: sealedRow.id, volume_ml: 1000 },
+      extra,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(capturedUpdate).toMatchObject({
+      volume_ml: 1000,
+      volume_restante_ml: 1000,
+    });
+  });
+
+  it("rejects reopening an already open bottle without dias_validade_aberta in open_beverage_item", async () => {
+    const tools = collectTools();
+    const openRow = makeRow({
+      status: "aberta",
+      data_abertura: "2026-12-18T12:00:00.000Z",
+    });
+
+    const fakeSupabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({ data: openRow, error: null }),
+            })),
+          })),
+        })),
+      })),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools.get("open_beverage_item")!({ item_id: openRow.id }, extra);
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("[INVALID_INPUT]");
+  });
 });

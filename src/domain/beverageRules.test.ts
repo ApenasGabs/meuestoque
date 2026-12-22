@@ -196,4 +196,16 @@ describe("beverageRules", () => {
     expect(summary.openCount).toBe(1);
     expect(summary.alertCount).toBe(1);
   });
+
+  it("handles non-finite requestedVolumeMl and invalid volume_ml safely without NaN", () => {
+    const tequila = makeBeverage();
+    const nanPlan = computeBeverageConsumption(tequila, Number.NaN);
+    expect(nanPlan.volumeConsumedMl).toBe(0);
+    expect(nanPlan.nextQuantity).toBe(1);
+    expect(nanPlan.nextVolumeRemainingMl).toBe(750);
+
+    const zeroVolPlan = computeBeverageConsumption(makeBeverage({ volume_ml: 0 }), 50);
+    expect(zeroVolPlan.volumeConsumedMl).toBe(0);
+    expect(zeroVolPlan.nextQuantity).toBe(1);
+  });
 });

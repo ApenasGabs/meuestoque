@@ -90,6 +90,39 @@ CREATE TABLE IF NOT EXISTS public.beverage_items (
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT chk_beverage_abv_classification CHECK (
         classificacao = 'alcoolica' OR teor_alcoolico IS NULL OR teor_alcoolico <= 0.5
+    ),
+    CONSTRAINT chk_beverage_type_classification CHECK (
+        (
+            classificacao = 'alcoolica' AND tipo_bebida IN (
+                'cerveja',
+                'vinho',
+                'espumante',
+                'licor',
+                'cachaca',
+                'vodka',
+                'saque',
+                'conhaque',
+                'tequila',
+                'whisky',
+                'gin',
+                'rum',
+                'aperitivo_vermute',
+                'drink_pronto',
+                'outro_alcoolico'
+            )
+        ) OR (
+            classificacao = 'nao_alcoolica' AND tipo_bebida IN (
+                'agua',
+                'refrigerante',
+                'suco',
+                'energetico',
+                'cha_cafe',
+                'isotonico',
+                'agua_tonica',
+                'xarope_mixer',
+                'outro_nao_alcoolico'
+            )
+        )
     )
 );
 

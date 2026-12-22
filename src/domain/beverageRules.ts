@@ -643,10 +643,29 @@ export const computeBeverageConsumption = (
   now: Date = new Date(),
 ): BeverageConsumptionPlan => {
   const safeDose = item.dose_padrao_ml > 0 ? item.dose_padrao_ml : DEFAULT_BEVERAGE_DOSE_ML;
+  if (
+    !Number.isFinite(requestedVolumeMl) ||
+    requestedVolumeMl <= 0 ||
+    item.volume_ml <= 0 ||
+    !isBeverageActive(item)
+  ) {
+    return {
+      volumeConsumedMl: 0,
+      dosesConsumed: 0,
+      nextQuantity: item.quantidade,
+      nextVolumeRemainingMl: item.volume_restante_ml,
+      nextStatus: item.status,
+      openedAutomatically: false,
+      unitsFinished: 0,
+      nextDataAbertura: item.data_abertura,
+      nextLimiteConsumoAberta: item.limite_consumo_aberta,
+    };
+  }
+
   const availableTotal = getTotalAvailableVolumeMl(item);
   const actualConsumed = Math.max(0, Math.min(Math.round(requestedVolumeMl), availableTotal));
 
-  if (actualConsumed <= 0 || !isBeverageActive(item)) {
+  if (actualConsumed <= 0) {
     return {
       volumeConsumedMl: 0,
       dosesConsumed: 0,

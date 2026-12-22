@@ -240,6 +240,7 @@ const toCompactBeverageView = (view: BeverageItemMcpView): Record<string, unknow
   status: view.status,
   data_validade: view.data_validade,
   validade_nao_aplica: view.validade_nao_aplica,
+  limite_consumo_aberta: view.limite_consumo_aberta,
   alerta: view.alerta.level === "ok" ? null : view.alerta,
 });
 
@@ -252,6 +253,17 @@ const resolveGroup = (
     return resolution;
   }
   return { groupId: resolution.groupId };
+};
+
+const validateTypeClassificationCoherence = (
+  tipoBebida: BeverageType,
+  classificacao: BeverageClassification,
+): string | null => {
+  const expected = BEVERAGE_TYPE_PRESETS[tipoBebida].classificacao;
+  if (expected !== classificacao) {
+    return `tipo_bebida "${tipoBebida}" pertence à classificação "${expected}", não "${classificacao}".`;
+  }
+  return null;
 };
 
 const validateAbvForClassification = (
@@ -461,10 +473,10 @@ export const registerBeverageTools = (server: unknown): void => {
         volume_restante_ml: z
           .number()
           .int()
-          .min(0)
+          .min(1)
           .max(100000)
           .optional()
-          .describe("Volume restante em ml da unidade atual (padrão: igual a volume_ml)."),
+          .describe("Volume restante em ml da unidade atual (mínimo 1 ml; padrão: igual a volume_ml)."),
         dose_padrao_ml: z
           .number()
           .int()
@@ -530,9 +542,21 @@ export const registerBeverageTools = (server: unknown): void => {
       const preset = BEVERAGE_TYPE_PRESETS[typed.tipo_bebida];
       const classificacao: BeverageClassification = typed.classificacao ?? preset.classificacao;
 
+      const coherenceError = validateTypeClassificationCoherence(typed.tipo_bebida, classificacao);
+      if (coherenceError) {
+        return mcpErrorResult("INVALID_INPUT", coherenceError);
+      }
+
       const abvError = validateAbvForClassification(classificacao, typed.teor_alcoolico);
       if (abvError) {
         return mcpErrorResult("INVALID_INPUT", abvError);
+      }
+
+      if (typed.validade_nao_aplica === true && typed.data_validade) {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Não informe data_validade quando validade_nao_aplica for true.",
+        );
       }
 
       if (typed.data_validade && !parseBeverageIsoDate(typed.data_validade)) {
@@ -640,6 +664,7 @@ export const registerBeverageTools = (server: unknown): void => {
         data_validade: z.string().optional().describe("YYYY-MM-DD."),
         validade_nao_aplica: z.boolean().optional(),
         dias_validade_aberta: z.number().int().min(0).max(3650).optional(),
+        tags: z.array(z.string().max(40)).max(20).optional(),
         observacoes: z.string().max(500).optional(),
       }),
     },
@@ -665,6 +690,7 @@ export const registerBeverageTools = (server: unknown): void => {
         data_validade?: string;
         validade_nao_aplica?: boolean;
         dias_validade_aberta?: number;
+        tags?: string[];
         observacoes?: string;
       };
 
@@ -691,13 +717,31 @@ export const registerBeverageTools = (server: unknown): void => {
       }
 
       const existing = mapRowToBeverageItem(existingRow as BeverageItemRow);
-      const nextClassificacao = typed.classificacao ?? existing.classificacao;
+      const nextTipoBebida = typed.tipo_bebida ?? existing.tipo_bebida;
+      const nextClassificacao =
+        typed.classificacao ??
+        (typed.tipo_bebida !== undefined
+          ? BEVERAGE_TYPE_PRESETS[typed.tipo_bebida].classificacao
+          : existing.classificacao);
+
+      const coherenceError = validateTypeClassificationCoherence(nextTipoBebida, nextClassificacao);
+      if (coherenceError) {
+        return mcpErrorResult("INVALID_INPUT", coherenceError);
+      }
+
       const nextAbv =
         typed.teor_alcoolico !== undefined ? typed.teor_alcoolico : existing.teor_alcoolico;
 
       const abvError = validateAbvForClassification(nextClassificacao, nextAbv);
       if (abvError) {
         return mcpErrorResult("INVALID_INPUT", abvError);
+      }
+
+      if (typed.validade_nao_aplica === true && typed.data_validade) {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Não informe data_validade quando validade_nao_aplica for true.",
+        );
       }
 
       if (typed.data_validade && !parseBeverageIsoDate(typed.data_validade)) {
@@ -707,8 +751,46 @@ export const registerBeverageTools = (server: unknown): void => {
         );
       }
 
+      const isInactiveStatus = (s: BeverageStatus): boolean =>
+        s === "consumida" || s === "descartada";
+
+      let nextStatus: BeverageStatus = typed.status ?? existing.status;
+      let nextQuantity = typed.quantidade ?? existing.quantidade;
       const nextVolumeMl = typed.volume_ml ?? existing.volume_ml;
-      const nextVolumeRestante = typed.volume_restante_ml ?? existing.volume_restante_ml;
+      let nextVolumeRestante = typed.volume_restante_ml ?? existing.volume_restante_ml;
+
+      if (isInactiveStatus(nextStatus)) {
+        if (typed.quantidade !== undefined && typed.quantidade > 0) {
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            `Bebida com status "${nextStatus}" não pode ter quantidade > 0.`,
+          );
+        }
+        nextQuantity = 0;
+        nextVolumeRestante = 0;
+      } else if (nextQuantity === 0) {
+        if (typed.status !== undefined) {
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            `Bebida com status "${nextStatus}" exige quantidade >= 1.`,
+          );
+        }
+        nextStatus = "consumida";
+        nextVolumeRestante = 0;
+      } else if (nextStatus === "fechada") {
+        if (typed.volume_restante_ml !== undefined && typed.volume_restante_ml < nextVolumeMl) {
+          return mcpErrorResult(
+            "INVALID_INPUT",
+            "Bebida fechada deve ter volume_restante_ml igual a volume_ml.",
+          );
+        }
+        nextVolumeRestante = nextVolumeMl;
+      } else if (nextStatus === "aberta") {
+        if (nextVolumeRestante <= 0) {
+          nextVolumeRestante = nextVolumeMl;
+        }
+      }
+
       if (nextVolumeRestante > nextVolumeMl) {
         return mcpErrorResult(
           "INVALID_INPUT",
@@ -719,13 +801,20 @@ export const registerBeverageTools = (server: unknown): void => {
       const updates: Record<string, unknown> = {};
       if (typed.nome !== undefined) updates.nome = typed.nome.trim();
       if (typed.marca !== undefined) updates.marca = typed.marca.trim() || null;
-      if (typed.classificacao !== undefined) updates.classificacao = typed.classificacao;
       if (typed.tipo_bebida !== undefined) updates.tipo_bebida = typed.tipo_bebida;
+      if (typed.classificacao !== undefined || nextClassificacao !== existing.classificacao) {
+        updates.classificacao = nextClassificacao;
+      }
       if (typed.teor_alcoolico !== undefined) updates.teor_alcoolico = typed.teor_alcoolico;
-      if (typed.quantidade !== undefined) updates.quantidade = typed.quantidade;
+      if (typed.quantidade !== undefined || nextQuantity !== existing.quantidade) {
+        updates.quantidade = nextQuantity;
+      }
       if (typed.volume_ml !== undefined) updates.volume_ml = typed.volume_ml;
-      if (typed.volume_restante_ml !== undefined) {
-        updates.volume_restante_ml = typed.volume_restante_ml;
+      if (
+        typed.volume_restante_ml !== undefined ||
+        nextVolumeRestante !== existing.volume_restante_ml
+      ) {
+        updates.volume_restante_ml = nextVolumeRestante;
       }
       if (typed.dose_padrao_ml !== undefined) updates.dose_padrao_ml = typed.dose_padrao_ml;
       if (typed.tipo_embalagem !== undefined) updates.tipo_embalagem = typed.tipo_embalagem;
@@ -735,6 +824,9 @@ export const registerBeverageTools = (server: unknown): void => {
       if (typed.estado_termico !== undefined) updates.estado_termico = typed.estado_termico;
       if (typed.dias_validade_aberta !== undefined) {
         updates.dias_validade_aberta = typed.dias_validade_aberta;
+      }
+      if (typed.tags !== undefined) {
+        updates.tags = typed.tags.map((t) => t.trim()).filter(Boolean);
       }
       if (typed.observacoes !== undefined) updates.observacoes = typed.observacoes.trim() || null;
 
@@ -749,13 +841,23 @@ export const registerBeverageTools = (server: unknown): void => {
         updates.validade_nao_aplica = false;
       }
 
-      if (typed.status !== undefined) {
-        updates.status = typed.status;
-        if (typed.status === "aberta" && existing.status === "fechada") {
+      if (typed.status !== undefined || nextStatus !== existing.status) {
+        updates.status = nextStatus;
+      }
+
+      if (nextStatus === "fechada" && existing.status !== "fechada") {
+        updates.data_abertura = null;
+        updates.limite_consumo_aberta = null;
+      } else if (nextStatus === "aberta") {
+        const openDays = typed.dias_validade_aberta ?? existing.dias_validade_aberta;
+        if (existing.status !== "aberta") {
           const nowIso = new Date().toISOString();
-          const openDays = typed.dias_validade_aberta ?? existing.dias_validade_aberta;
           updates.data_abertura = nowIso;
           updates.limite_consumo_aberta = computeOpenDeadlineIso(nowIso, openDays);
+        } else if (typed.dias_validade_aberta !== undefined) {
+          const baseOpenedAt = existing.data_abertura ?? new Date().toISOString();
+          updates.data_abertura = baseOpenedAt;
+          updates.limite_consumo_aberta = computeOpenDeadlineIso(baseOpenedAt, openDays);
         }
       }
 
@@ -849,18 +951,28 @@ export const registerBeverageTools = (server: unknown): void => {
         );
       }
 
-      const nowIso = new Date().toISOString();
+      if (existing.status === "aberta" && typed.dias_validade_aberta === undefined) {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          `Bebida "${existing.nome}" já está aberta desde ${existing.data_abertura ?? "data anterior"}.`,
+        );
+      }
+
+      const openedAtIso =
+        existing.status === "aberta" && existing.data_abertura
+          ? existing.data_abertura
+          : new Date().toISOString();
       const openDays =
         typed.dias_validade_aberta !== undefined
           ? typed.dias_validade_aberta
           : existing.dias_validade_aberta;
-      const limite = computeOpenDeadlineIso(nowIso, openDays);
+      const limite = computeOpenDeadlineIso(openedAtIso, openDays);
 
       const { data: updatedRow, error: updateError } = await supabase
         .from("beverage_items")
         .update({
           status: "aberta",
-          data_abertura: nowIso,
+          data_abertura: openedAtIso,
           dias_validade_aberta: openDays,
           limite_consumo_aberta: limite,
         })
@@ -983,7 +1095,7 @@ export const registerBeverageTools = (server: unknown): void => {
         requestedVolumeMl = typed.unidades * existing.volume_ml;
       } else {
         const doses = typed.doses ?? 1;
-        requestedVolumeMl = Math.round(doses * doseMl);
+        requestedVolumeMl = Math.max(1, Math.round(doses * doseMl));
       }
 
       const plan = computeBeverageConsumption(existing, requestedVolumeMl);

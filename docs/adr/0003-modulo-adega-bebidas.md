@@ -35,7 +35,7 @@ Adotar um **módulo dedicado irmão do Freezer**, com:
    - Assim como no Freezer, cada card oferece ação `+ Lista` para enviar a bebida à lista de compras ativa (`items`) sem acoplar o ciclo de vida da Adega ao ledger FIFO de `stock_lots`.
 - **Separação limpa de domínio:** a entidade técnica é **`beverage`** (`public.beverage_items`, `src/domain/beverageRules.ts`, `src/services/beverageService.ts`, `src/stores/beverageStore.ts`, `src/mcp/tools/beverages.ts`), enquanto **Adega** é exclusivamente o nome da seção na interface (`/adega`).
 - **Paridade completa no Servidor MCP:**
-  - Expor tools dedicadas (`list_beverage_items`, `add_beverage_item`, `update_beverage_item`, `open_beverage_item`, `consume_beverage_item`, `get_beverage_alerts`) e incluir `beverage_enums` no retorno de `get_context`.
+  - Expor tools dedicadas (`list_beverage_items`, `add_beverage_item`, `update_beverage_item`, `open_beverage_item`, `consume_beverage_item`, `get_beverage_alerts`) e incluir `bebidas` (enums completos) no retorno de `get_context`.
 
 ---
 
@@ -48,7 +48,7 @@ Adotar um **módulo dedicado irmão do Freezer**, com:
 
 ### Alternativa B: Reaproveitar `freezer_items` generalizando para "Armazenamento Especial"
 - **Prós:** Reaproveita tabela e store existentes.
-- **Contras:** Semântica incompatível (freezer modela descongelamento, congelamento caseiro e porções; adega modela `% ABV`, safra, garrafa aberta com nível restante e temperatura de serviço). Um schema híbrido viraria um saco de colunas mutuamente exclusivas.
+- **Contras:** Semântica incompatível (freezer modela descongelamento, congelamento caseiro e porções; adega modela `% ABV`, consumo em doses de `50 ml`, garrafa aberta com volume restante e temperatura de serviço). Um schema híbrido viraria um saco de colunas mutuamente exclusivas.
 - **Decisão:** Rejeitada.
 
 ---
