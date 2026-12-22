@@ -1149,12 +1149,26 @@ export interface StockItemRecord {
   product_id: string | null;
 }
 
+export type StockMovementType =
+  | "entrada"
+  | "saida"
+  | "ajuste"
+  | "consumo"
+  | "consumo_auto"
+  | "ajuste_validade_bulk"
+  | "estoque_inicial"
+  | "perda"
+  | "descarte";
+
+export type StockLossType = "perda" | "descarte";
+
 export interface StockMovementRecord {
   id: string;
   item_id: string;
   stock_item_id: string | null;
   lot_id: string | null;
-  tipo: "entrada" | "saida" | "ajuste" | "consumo_auto" | "ajuste_validade_bulk";
+  incident_id?: string | null;
+  tipo: StockMovementType;
   quantidade: number;
   unidade: string | null;
   custo_unitario_ref: number | null;
@@ -1164,6 +1178,47 @@ export interface StockMovementRecord {
   source_list_item_id: string | null;
   criado_por: string | null;
   criado_em: string;
+}
+
+export interface StockIncidentRecord {
+  id: string;
+  group_id: string;
+  titulo: string;
+  categoria: string;
+  ocorrido_em: string;
+  observacoes: string | null;
+  custo_total_estimado: number;
+  criado_por: string | null;
+  criado_em: string;
+}
+
+export interface RegisterStockLossItemInput {
+  stockItemId: string;
+  quantidade: number;
+  tipo?: StockLossType;
+  observacao?: string | null;
+  addToShoppingList?: boolean;
+}
+
+export interface RegisterStockLossInput {
+  groupId: string;
+  items: RegisterStockLossItemInput[];
+  incidentId?: string | null;
+  titulo?: string | null;
+  categoria?: string;
+  ocorridoEm?: string | null;
+  observacoes?: string | null;
+  tipo?: StockLossType;
+  addToShoppingList?: boolean;
+  createdBy?: string | null;
+}
+
+export interface RegisterStockLossResult {
+  incidentId: string;
+  itemsProcessed: number;
+  totalQuantityLost: number;
+  custoTotalEstimado: number;
+  addedToShoppingListCount: number;
 }
 
 export interface StockLotRecord {
@@ -1214,7 +1269,7 @@ export interface UpsertStockItemInput {
 
 export interface RecordStockMovementInput {
   itemId: string;
-  tipo: "entrada" | "saida" | "ajuste" | "consumo_auto" | "ajuste_validade_bulk";
+  tipo: StockMovementType;
   quantidade: number;
   observacao?: string;
   createdBy?: string | null;
@@ -1680,3 +1735,123 @@ export async function setStockItemPerishable(stockItemId: string): Promise<void>
     if (catalogError) throw new Error(catalogError.message);
   }
 }
+
+interface RpcRegisterStockLossRow {
+  incident_id: string;
+  items_processed: number;
+  total_quantity_lost: number;
+  custo_total_estimado: number;
+  added_to_shopping_list_count: number;
+}
+
+/**
+ * Registers stock losses or discards atomically via `rpc_register_stock_loss`.
+ * Supports creating a new incident or attaching movements to an existing `incidentId`.
+ *
+ * @param input - Loss registration payload with target group, items, and optional incident metadata.
+ */
+export const registerStockLoss = async (
+  input: RegisterStockLossInput,
+): Promise<RegisterStockLossResult> => {
+  if (!input.groupId) throw new Error("Grupo inválido");
+  if (!input.items || input.items.length === 0) {
+    throw new Error("Informe ao menos um item para registrar perda ou descarte");
+  }
+
+  const serializedItems = input.items.map((item) => {
+    const qty = toPositiveNumber(item.quantidade);
+    if (!item.stockItemId) throw new Error("stockItemId é obrigatório");
+    if (qty <= 0) throw new Error("Quantidade deve ser maior que zero");
+
+    return {
+      stock_item_id: item.stockItemId,
+      quantidade: qty,
+      tipo: item.tipo ?? input.tipo ?? "perda",
+      observacao: item.observacao ?? null,
+      add_to_shopping_list: item.addToShoppingList ?? input.addToShoppingList ?? false,
+    };
+  });
+
+  const { data, error } = await supabase.rpc("rpc_register_stock_loss", {
+    p_group_id: input.groupId,
+    p_items: serializedItems,
+    p_incident_id: input.incidentId ?? null,
+    p_titulo: input.titulo ?? null,
+    p_categoria: input.categoria ?? "outros",
+    p_ocorrido_em: input.ocorridoEm ?? null,
+    p_observacoes: input.observacoes ?? null,
+    p_tipo: input.tipo ?? "perda",
+    p_add_to_shopping_list: input.addToShoppingList ?? false,
+    p_criado_por: input.createdBy ?? null,
+  });
+
+  if (error) throw new Error(error.message);
+
+  const row = (Array.isArray(data) ? data[0] : data) as RpcRegisterStockLossRow | null;
+  if (!row) {
+    throw new Error("Resposta vazia ao registrar perda de estoque");
+  }
+
+  return {
+    incidentId: row.incident_id,
+    itemsProcessed: Number(row.items_processed ?? 0),
+    totalQuantityLost: Number(row.total_quantity_lost ?? 0),
+    custoTotalEstimado: Number(row.custo_total_estimado ?? 0),
+    addedToShoppingListCount: Number(row.added_to_shopping_list_count ?? 0),
+  };
+};
+
+/**
+ * Lists stock loss incidents for a group, ordered from most recent to oldest.
+ *
+ * @param groupId - Target group UUID.
+ * @param options - Optional date range (`ocorrido_em`) and result limit.
+ */
+export const getStockIncidents = async (
+  groupId: string,
+  options?: { startDate?: string; endDate?: string; limit?: number },
+): Promise<StockIncidentRecord[]> => {
+  let query = supabase
+    .from("stock_incidents")
+    .select(
+      "id, group_id, titulo, categoria, ocorrido_em, observacoes, custo_total_estimado, criado_por, criado_em",
+    )
+    .eq("group_id", groupId)
+    .order("ocorrido_em", { ascending: false })
+    .limit(options?.limit ?? 50);
+
+  if (options?.startDate) {
+    query = query.gte("ocorrido_em", options.startDate);
+  }
+  if (options?.endDate) {
+    query = query.lte("ocorrido_em", options.endDate);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((row) => ({
+    ...(row as StockIncidentRecord),
+    custo_total_estimado: Number((row as StockIncidentRecord).custo_total_estimado ?? 0),
+  }));
+};
+
+/**
+ * Fetches all stock movements linked to a specific stock incident.
+ *
+ * @param incidentId - Stock incident UUID.
+ */
+export const getStockIncidentMovements = async (
+  incidentId: string,
+): Promise<StockMovementRecord[]> => {
+  const { data, error } = await supabase
+    .from("stock_movements")
+    .select(
+      "id, item_id, stock_item_id, lot_id, incident_id, tipo, quantidade, unidade, custo_unitario_ref, observacao, origem, source_list_id, source_list_item_id, criado_por, criado_em",
+    )
+    .eq("incident_id", incidentId)
+    .order("criado_em", { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []) as StockMovementRecord[];
+};

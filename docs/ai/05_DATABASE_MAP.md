@@ -38,3 +38,13 @@
 | `created_at` / `last_used_at` / `expires_at` / `revoked_at` | timestamptz | `expires_at` obrigatório, no máximo 366 dias |
 
 RLS: apenas `SELECT` do próprio usuário. Escritas somente via RPCs (`04_RPC_CONTRACTS.md`).
+
+## `stock_incidents`, perdas e descartes (GH #115)
+
+| Tabela | Coluna | Tipo / Notas |
+|---|---|---|
+| `stock_incidents` | `id`, `group_id`, `titulo`, `categoria`, `ocorrido_em`, `observacoes`, `custo_total_estimado`, `criado_por`, `criado_em` | RLS `is_group_member(group_id)` |
+| `stock_movements` | `incident_id` | `uuid` FK nullable para `stock_incidents(id)` (`ON DELETE SET NULL`) |
+| `stock_movements` | `tipo` | CHECK inclui `'perda'` e `'descarte'` |
+| `stock_movements` | `origem` | CHECK inclui `'loss_incident'` |
+| `freezer_items` | `incident_id` | `uuid` FK nullable para `stock_incidents(id)` (`ON DELETE SET NULL`) |

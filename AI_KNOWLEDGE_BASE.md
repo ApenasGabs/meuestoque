@@ -43,6 +43,43 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (22/12/2026) Tabela `stock_incidents`, Constraints, RPC `rpc_register_stock_loss` e Domínio (GH #115 / APE-2335)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[webData.ts / registerStockLoss] --> B[RPC rpc_register_stock_loss]
+    B --> C[stock_incidents]
+    B --> D[stock_lots FIFO]
+    B --> E[stock_movements tipo perda/descarte]
+    B --> F[stock_items limpa validade se 0]
+    B --> G[shopping_lists / items sem duplicar]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261222_01_stock_incidents_and_loss_rpc.sql` | Tabela `stock_incidents` com RLS, CHECK constraints em `stock_movements`, `incident_id` em `stock_movements` e `freezer_items`, update em `rpc_get_stock_as_of` e RPC `rpc_register_stock_loss` |
+| `src/lib/webData.ts` | Tipos `StockIncidentRecord`, `RegisterStockLossInput/Result` e funções `registerStockLoss`, `getStockIncidents`, `getStockIncidentMovements` |
+| `src/lib/webData.test.ts` | Testes unitários de validação, chamada RPC e consultas de incidentes/movimentos |
+| `docs/ai/04_RPC_CONTRACTS.md` | Contrato da RPC `rpc_register_stock_loss` e atualização de `rpc_get_stock_as_of` |
+| `docs/ai/05_DATABASE_MAP.md` | Mapeamento de `stock_incidents` e colunas `incident_id` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Perdas e descartes gravam stock_movements com tipo IN ('perda', 'descarte') e origem = 'loss_incident', sem inflar consumo.
+REGRA 2: rpc_register_stock_loss abate lotes FIFO, soma custo_unitario * qty em stock_incidents.custo_total_estimado e limpa validade se saldo zerar.
+REGRA 3: rpc_get_stock_as_of subtrai 'perda' e 'descarte' na reconstrução temporal.
+```
+
+#### Comportamento
+- Permite registrar perdas individuais ou incidentes em massa (ex.: queda de energia) criando um incidente ou anexando a um `incident_id` existente.
+- Opcionalmente adiciona itens perdidos à lista de compras ativa sem duplicar nomes já presentes.
+
+#### Checklist de Aceite
+- [x] Migration idempotente aplicada e verificada no Supabase
+- [x] Lint, typecheck, testes unitários e build passando
+
 ### 📝 (20/12/2026) Diretriz de Fluxo de Entrada nas Tools MCP — Compra via Lista vs. Estoque Direto (Issue #110)
 
 #### Arquitetura

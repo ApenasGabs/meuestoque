@@ -84,7 +84,7 @@ Consome quantidade de um item de estoque abatendo progressivamente dos lotes ati
 
 ## `rpc_get_stock_as_of(p_group_id uuid, p_as_of timestamptz, p_product_search text) -> table`
 
-Reconstrói o snapshot temporal (*time-travel query*) do estoque de um grupo em qualquer instante no passado (`p_as_of`) a partir do livro-razão imutável (`stock_movements`), respeitando o último marco de balanço (`tipo = 'ajuste'`) anterior a `p_as_of` e somando os deltas subsequentes até `p_as_of`.
+Reconstrói o snapshot temporal (*time-travel query*) do estoque de um grupo em qualquer instante no passado (`p_as_of`) a partir do livro-razão imutável (`stock_movements`), respeitando o último marco de balanço (`tipo = 'ajuste'`) anterior a `p_as_of` e somando os deltas subsequentes até `p_as_of` (subtraindo `'saida'`, `'consumo'`, `'consumo_auto'`, `'perda'` e `'descarte'`).
 
 ### Parâmetros
 
@@ -107,6 +107,44 @@ Reconstrói o snapshot temporal (*time-travel query*) do estoque de um grupo em 
 | `valor_estimado_as_of` | `numeric` |
 | `ultimo_movimento_em` | `timestamptz` |
 | `total_movimentos` | `bigint` |
+
+## `rpc_register_stock_loss(p_group_id uuid, p_items jsonb, p_incident_id uuid, p_titulo text, p_categoria text, p_ocorrido_em timestamptz, p_observacoes text, p_tipo text, p_add_to_shopping_list boolean, p_criado_por uuid) -> table`
+
+Registra perdas ou descartes de um ou mais itens de estoque de forma atômica (`20261222_01_stock_incidents_and_loss_rpc.sql`, GH #115).
+
+### Parâmetros
+
+| Nome | Tipo | Descrição |
+|---|---|---|
+| `p_group_id` | `uuid` | Grupo alvo (validado via `is_group_member`). |
+| `p_items` | `jsonb` | Array de objetos `{ stock_item_id, quantidade, tipo?, observacao?, add_to_shopping_list? }`. |
+| `p_incident_id` | `uuid` | Opcional. Anexa os movimentos a um incidente existente do mesmo grupo. |
+| `p_titulo` | `text` | Título do incidente (usado quando `p_incident_id` é `null`). |
+| `p_categoria` | `text` | Categoria do incidente. Default: `'outros'`. |
+| `p_ocorrido_em` | `timestamptz` | Data/hora do ocorrido. Default: `now()`. |
+| `p_observacoes` | `text` | Observações gerais do incidente. |
+| `p_tipo` | `text` | `'perda'` ou `'descarte'` (fallback por item). Default: `'perda'`. |
+| `p_add_to_shopping_list` | `boolean` | Se `true`, adiciona itens na `shopping_lists` ativa sem duplicar. |
+| `p_criado_por` | `uuid` | Opcional (fallback para `auth.uid()`). |
+
+### Retorno
+
+| Coluna | Tipo |
+|---|---|
+| `incident_id` | `uuid` |
+| `items_processed` | `integer` |
+| `total_quantity_lost` | `numeric` |
+| `custo_total_estimado` | `numeric` |
+| `added_to_shopping_list_count` | `integer` |
+
+### Efeitos
+
+1. Cria novo registro em `public.stock_incidents` ou trava/valida `p_incident_id` existente.
+2. Para cada item, trava `stock_items` (`FOR UPDATE`) e abate FIFO em `stock_lots` (ordenado por `data_validade`, `data_compra`, `created_at`), com fallback atômico para itens sem lote.
+3. Grava `stock_movements` com `tipo` (`'perda'` | `'descarte'`), `origem = 'loss_incident'`, `incident_id` e `custo_unitario_ref`.
+4. Soma o custo estimado dos lotes abatidos em `stock_incidents.custo_total_estimado`.
+5. Limpa `data_validade` e `data_validade_alerta` em `stock_items` quando `quantidade` zera.
+6. Opcionalmente insere itens na lista de compras ativa (`shopping_lists` / `items`) sem duplicidade e marca `na_lista = true`.
 
 ## Convenções
 
