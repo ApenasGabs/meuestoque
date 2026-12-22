@@ -659,12 +659,13 @@ export const registerStockTools = (server: unknown) => {
           p_group_id: incidentGroupId,
           p_items: rpcItems,
           p_incident_id: rawIncidentId,
+          p_create_incident: false,
           p_titulo: null,
-          p_categoria: "outros",
+          p_categoria: "outro",
           p_ocorrido_em: null,
           p_observacoes: observacao,
-          p_tipo: lossTipo,
           p_add_to_shopping_list: false,
+          p_origem: "loss_incident",
           p_criado_por: userId,
         });
 
@@ -2101,12 +2102,10 @@ export const registerStockTools = (server: unknown) => {
             "Título do incidente (ex.: 'Queda de energia', 'Descarte de laticínios'). Recomendado ao criar novo incidente sem incident_id.",
           ),
         categoria: z
-          .string()
-          .min(1)
-          .max(100)
-          .default("outros")
+          .enum(["praga", "vencimento", "energia", "armazenamento", "acidente", "outro"])
+          .default("outro")
           .describe(
-            "Categoria do incidente (ex.: 'queda_energia', 'vencimento', 'avaria', 'contaminacao', 'outros')",
+            "Categoria do incidente ('praga', 'vencimento', 'energia', 'armazenamento', 'acidente', 'outro')",
           ),
         ocorrido_em: z
           .string()
@@ -2342,12 +2341,13 @@ export const registerStockTools = (server: unknown) => {
         p_group_id: groupId,
         p_items: rpcItems,
         p_incident_id: typedArgs.incident_id ?? null,
+        p_create_incident: !typedArgs.incident_id,
         p_titulo: typedArgs.titulo?.trim() || null,
-        p_categoria: typedArgs.categoria?.trim() || "outros",
+        p_categoria: typedArgs.categoria?.trim() || "outro",
         p_ocorrido_em: typedArgs.ocorrido_em ?? null,
         p_observacoes: typedArgs.observacoes?.trim() || null,
-        p_tipo: defaultTipo,
         p_add_to_shopping_list: defaultAddToList,
+        p_origem: "loss_incident",
         p_criado_por: userId,
       });
 
@@ -2360,11 +2360,10 @@ export const registerStockTools = (server: unknown) => {
       }
 
       type RpcLossResultRow = {
-        incident_id: string;
-        items_processed: number;
-        total_quantity_lost: number;
-        custo_total_estimado: number;
-        added_to_shopping_list_count: number;
+        incident_id: string | null;
+        processed_items?: number;
+        total_cost?: number;
+        shopping_list_added?: number;
       };
 
       const row = (Array.isArray(data) ? data[0] : data) as RpcLossResultRow | null;
@@ -2375,10 +2374,10 @@ export const registerStockTools = (server: unknown) => {
         );
       }
 
-      const itemsProcessed = Number(row.items_processed ?? 0);
-      const totalQtyLost = Number(row.total_quantity_lost ?? 0);
-      const totalCost = Number(row.custo_total_estimado ?? 0);
-      const addedCount = Number(row.added_to_shopping_list_count ?? 0);
+      const itemsProcessed = Number(row.processed_items ?? rpcItems.length);
+      const totalQtyLost = rpcItems.reduce((sum, item) => sum + item.quantidade, 0);
+      const totalCost = Number(row.total_cost ?? 0);
+      const addedCount = Number(row.shopping_list_added ?? 0);
 
       return mcpJsonResult({
         ok: true,

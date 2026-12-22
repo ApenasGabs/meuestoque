@@ -2086,15 +2086,12 @@ describe("MCP Stock Incidents (GH #115)", () => {
   it("register_stock_incident calls rpc_register_stock_loss with resolved quantities and shopping list flag", async () => {
     const { tools } = setupStockTools();
     const rpcMock = vi.fn().mockResolvedValue({
-      data: [
-        {
-          incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-          items_processed: 2,
-          total_quantity_lost: 5,
-          custo_total_estimado: 32.5,
-          added_to_shopping_list_count: 1,
-        },
-      ],
+      data: {
+        incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        processed_items: 2,
+        total_cost: 32.5,
+        shopping_list_added: 1,
+      },
       error: null,
     });
 
@@ -2139,7 +2136,7 @@ describe("MCP Stock Incidents (GH #115)", () => {
     const result = await tools["register_stock_incident"](
       {
         titulo: "Queda de energia",
-        categoria: "queda_energia",
+        categoria: "energia",
         tipo: "perda",
         adicionar_lista_compras: true,
         itens: [
@@ -2178,12 +2175,13 @@ describe("MCP Stock Incidents (GH #115)", () => {
         },
       ],
       p_incident_id: null,
+      p_create_incident: true,
       p_titulo: "Queda de energia",
-      p_categoria: "queda_energia",
+      p_categoria: "energia",
       p_ocorrido_em: null,
       p_observacoes: null,
-      p_tipo: "perda",
       p_add_to_shopping_list: true,
+      p_origem: "loss_incident",
       p_criado_por: "u-inc-1",
     });
 
@@ -2338,12 +2336,13 @@ describe("MCP Stock Incidents (GH #115)", () => {
         },
       ],
       p_incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      p_create_incident: false,
       p_titulo: null,
-      p_categoria: "outros",
+      p_categoria: "outro",
       p_ocorrido_em: null,
       p_observacoes: "Baixa por vencido",
-      p_tipo: "descarte",
       p_add_to_shopping_list: false,
+      p_origem: "loss_incident",
       p_criado_por: "u-test-123",
     });
 
