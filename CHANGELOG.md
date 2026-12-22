@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.41.0](https://github.com/ApenasGabs/meuestoque/compare/v1.40.1...v1.41.0) (2026-12-22)
+
+### ✨ Features
+
+* ✨ fluxos de UI para registro de perda em massa, item individual e freezer (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115)) ([66675d4](https://github.com/ApenasGabs/meuestoque/commit/66675d49f2420d87443a5c5f82c268a03f1bcabb))
+
 ## [1.40.1](https://github.com/ApenasGabs/meuestoque/compare/v1.40.0...v1.40.1) (2026-12-22)
 
 ### 🐛 Bug Fixes
