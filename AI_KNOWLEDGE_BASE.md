@@ -43,6 +43,78 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (22/12/2026) Tools MCP `register_stock_incident`, `list_stock_incidents` e `incident_id` (GH #115 / APE-2336)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[Estoquitos / MCP] --> B[register_stock_incident / consume_stock_item + incident_id]
+    B --> C[RPC rpc_register_stock_loss]
+    A --> D[list_stock_incidents]
+    D --> E[stock_incidents + stock_movements]
+    A --> F[update_freezer_item_status + incident_id]
+    F --> G[freezer_items.incident_id]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/tools/stock.ts` | Novas tools `register_stock_incident` e `list_stock_incidents`; suporte a `incident_id` e mapeamento `vencido -> descarte` em `consume_stock_item` |
+| `src/mcp/tools/freezer.ts` | Suporte a `incident_id` opcional em `update_freezer_item_status` com validação de grupo em `stock_incidents` |
+| `src/mcp/profiles.ts` | Registro de `register_stock_incident` (`core`) e `list_stock_incidents` (`analytics`) |
+| `src/mcp/__tests__/*.test.ts` e `src/mcp/tools/freezer.test.ts` | Testes de contrato (29 tools) e testes unitários de incidentes e constraints |
+
+#### Lógica de Decisão
+```text
+REGRA 1: register_stock_incident consolida itens, resolve consumir_tudo contra o saldo atual e delega atomicamente para rpc_register_stock_loss.
+REGRA 2: consume_stock_item mapeia 'vencido' -> 'descarte' (aderente ao CHECK de stock_movements) e, quando recebe incident_id, delega para rpc_register_stock_loss.
+REGRA 3: update_freezer_item_status valida pertencimento do incident_id ao grupo antes de atualizar freezer_items.
+```
+
+#### Comportamento
+- Permite registrar perdas em massa e descartes via MCP com suporte a `consumir_tudo` e reposição opcional na lista de compras.
+- Permite listar incidentes por período/categoria e inspecionar movimentos vinculados.
+
+#### Checklist de Aceite
+- [x] Lint, typecheck, testes unitários/contrato e builds (`build` e `build:server`) passando
+
+### 📝 (22/12/2026) Tabela `stock_incidents`, Constraints, RPC `rpc_register_stock_loss` e Domínio (GH #115 / APE-2335)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[webData.ts / registerStockLoss] --> B[RPC rpc_register_stock_loss]
+    B --> C[stock_incidents]
+    B --> D[stock_lots FIFO]
+    B --> E[stock_movements tipo perda/descarte]
+    B --> F[stock_items limpa validade se 0]
+    B --> G[shopping_lists / items sem duplicar]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261222_01_stock_incidents_and_loss_rpc.sql` | Tabela `stock_incidents` com RLS, CHECK constraints em `stock_movements`, `incident_id` em `stock_movements` e `freezer_items`, update em `rpc_get_stock_as_of` e RPC `rpc_register_stock_loss` |
+| `src/lib/webData.ts` | Tipos `StockIncidentRecord`, `RegisterStockLossInput/Result` e funções `registerStockLoss`, `getStockIncidents`, `getStockIncidentMovements` |
+| `src/lib/webData.test.ts` | Testes unitários de validação, chamada RPC e consultas de incidentes/movimentos |
+| `docs/ai/04_RPC_CONTRACTS.md` | Contrato da RPC `rpc_register_stock_loss` e atualização de `rpc_get_stock_as_of` |
+| `docs/ai/05_DATABASE_MAP.md` | Mapeamento de `stock_incidents` e colunas `incident_id` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Perdas e descartes gravam stock_movements com tipo IN ('perda', 'descarte') e origem = 'loss_incident', sem inflar consumo.
+REGRA 2: rpc_register_stock_loss abate lotes FIFO, soma custo_unitario * qty em stock_incidents.custo_total_estimado e limpa validade se saldo zerar.
+REGRA 3: rpc_get_stock_as_of subtrai 'perda' e 'descarte' na reconstrução temporal.
+```
+
+#### Comportamento
+- Permite registrar perdas individuais ou incidentes em massa (ex.: queda de energia) criando um incidente ou anexando a um `incident_id` existente.
+- Opcionalmente adiciona itens perdidos à lista de compras ativa sem duplicar nomes já presentes.
+
+#### Checklist de Aceite
+- [x] Migration idempotente aplicada e verificada no Supabase
+- [x] Lint, typecheck, testes unitários e build passando
+
 ### 📝 (20/12/2026) Diretriz de Fluxo de Entrada nas Tools MCP — Compra via Lista vs. Estoque Direto (Issue #110)
 
 #### Arquitetura

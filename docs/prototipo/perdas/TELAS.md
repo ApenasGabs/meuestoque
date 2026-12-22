@@ -1,68 +1,91 @@
-# Especificação de Telas, Modais e Estados — Perdas & Incidentes (#115)
+# Especificação de Telas, Modais e Estados — Perdas, Descartes & Incidentes (GH #115)
 
 > Especificação visual e funcional para implementação pelo `Kraken Forge` (GH [#115](https://github.com/ApenasGabs/meuestoque/issues/115) · `APE-2333`).
-> Página no Penpot: `Perdas & Incidentes (#115)` (`fileId: 5881b452-5aff-8038-8009-20d4eaff506d`).
 
 ---
 
 ## 1. Fluxo em Massa no Estoque (`StockView` / Bulk Mode)
 
-### `PER-01` — Barra de Ações em Massa (`360×680`, Light)
-- **Antes:** Barra inferior do Bulk Mode exibe apenas `Não se aplica`, `Definir Validade` e ícone lixeira (`Remover selecionados`).
-- **Depois:** Barra inferior exibe contador (`3 itens selecionados`), `Validade` (onde `Não se aplica` continua acessível), botão destacado **`Registrar perda`** (`warning`, `min-h-11`) e ícone lixeira (`Remover`).
-- **Preview:** [perdas-01-bulk-bar-antes-depois-360.png](./telas/perdas-01-bulk-bar-antes-depois-360.png)
+### Antes ➔ Depois na Barra de Ações em Massa (`PER-01`)
+- **Antes:** barra inferior fixa em `StockView` com `Não se aplica`, `Definir Validade` e ícone `Excluir`.
+- **Depois:** inclusão do botão **`Registrar perda`** (estilo `error/outline`, `min-h-11`) com layout em 2 linhas no mobile `360px` para manter alvos `>= 44px` sem truncar rótulos (`Registrar perda` + `Definir Validade` na linha superior; `Não se aplica` + `Excluir` na linha inferior).
 
-### `PER-02` / `PER-03` / `PER-04` — Modal/Drawer de Registro de Perda / Incidente
-- **Chips de categoria/motivo (`flex-wrap`):** `Praga / Infestação`, `Vencido`, `Estragou`, `Queda de energia`, `Armazenamento`, `Outro`.
-- **Modo de registro:** Segmented toggle `Novo incidente` (título + data do ocorrido com suporte a data retroativa) vs. `Vincular a incidente recente` (lista de incidentes dos últimos 7 dias).
-- **Itens selecionados:** Default **Perda total (zerar saldo)** com stepper rápido `- / +` para **perda parcial** (ex.: `2 de 3 pct`).
-- **Prejuízo estimado ao vivo (FIFO):** Soma automática dos lotes FIFO baixados em `R$`, sinalizando discretamente itens `Sem custo cadastrado`.
-- **Reposição na Lista de Compras:** Checkbox geral **"Adicionar itens perdidos à Lista de Compras"** com toggle individual por item.
-- **Sticky Footer:** `Cancelar` + `Confirmar Perda (N)` sempre visível em `360×680`.
-- **Previews:**
-  - [Mobile 360×680 Light](./telas/perdas-02-modal-massa-360-light.png)
-  - [Mobile 360×680 Dark (Vincular a recente)](./telas/perdas-03-modal-massa-360-dark.png)
-  - [Desktop 1440×900 Light (2 colunas)](./telas/perdas-04-modal-massa-desktop-1440.png)
+![Bulk Mode Antes vs Depois](./telas/perdas-01-bulk-bar-antes-depois-360.png)
 
----
+### Modal/Drawer de Registro de Perda / Incidente (`PER-02`, `PER-03`, `PER-12`)
+- **Cabeçalho:** Título `Registrar Perda / Incidente` + subtítulo dinâmico (`3 itens selecionados · Baixa FIFO automática`) + botão fechar (`44×44px`).
+- **Segmented Toggle:** `Novo incidente` vs. **`Vincular a recente`** (permite anexar itens descobertos posteriormente a um incidente já aberto, ex.: `Infestação de traças na despensa`).
+- **Motivo / Categoria (Chips):** `Praga / Infestação`, `Vencido`, `Estragou`, `Queda de energia`, `Armazenamento`, `Outro`.
+- **Metadados:** `Título do incidente` + `Data do ocorrido` (aceita data retroativa).
+- **Lista de Itens Afetados:**
+  - Default: **Perda total (zerar saldo)** — ex.: `2 de 2 pct · R$ 26,90`.
+  - Stepper rápido `- / +` para **perda parcial** — ex.: `2 de 3 pct · R$ 15,90 (FIFO)`.
+  - Sinalização discreta para itens **sem custo cadastrado** (ex.: `Aveia em Flocos 500g · 1 de 1 un · Sem custo cadastrado`).
+  - Toggle individual **`✓ Lista` / `☐ Lista`** por item.
+- **Resumo & Rodapé Fixo (`360×680` e `375×812`):**
+  - Card de **Prejuízo estimado ao vivo (FIFO)** em `R$` + contagem de itens sem custo.
+  - Checkbox master `Adicionar itens perdidos à Lista de Compras (N)`.
+  - Rodapé fixo: `Cancelar` + `Confirmar Perda (N)`.
 
-## 2. Fluxo Individual (`StockItemDetailsPage` & `FreezerItemCard`)
-
-### `PER-05` — Detalhes do Item (`StockItemDetailsPage` / Bottom Sheet)
-- **Antes:** Exibe estoque atual, consumo médio, projeção de ruptura e lotes recentes sem ação de perda/descarte.
-- **Depois:** Botão secundário **`Registrar perda / descarte`** (`min-h-11`), abrindo seleção rápida entre **Perda avulsa** ou **Vincular a incidente existente**, abatendo FIFO sem inflar a média de consumo.
-- **Preview:** [perdas-05-item-detalhes-antes-depois-360.png](./telas/perdas-05-item-detalhes-antes-depois-360.png)
-
-### `PER-06` — Congelados (`FreezerPage` / `FreezerItemCard` -> `Descartar`)
-- **Antes:** Ação `Descartar` marca `status = 'descartado'` diretamente sem motivo ou vínculo de incidente.
-- **Depois:** Ao clicar em `Descartar`, abre sheet **"Descartar do Freezer"** com opções: `Descarte avulso`, `Vincular a incidente existente` (ex.: `Queda de energia`) ou `+ Criar novo incidente`, campo opcional de observação, checkbox `Adicionar item à Lista de Compras` e sticky footer (`Cancelar` / `Confirmar Descarte`).
-- **Preview:** [perdas-06-freezer-descarte-antes-depois-360.png](./telas/perdas-06-freezer-descarte-antes-depois-360.png)
+| Variante | Preview |
+|---|---|
+| `360×680` Light (`Novo incidente`) | [perdas-02-modal-massa-360-light.png](./telas/perdas-02-modal-massa-360-light.png) |
+| `360×680` Dark (`Vincular a recente`) | [perdas-03-modal-massa-360-dark.png](./telas/perdas-03-modal-massa-360-dark.png) |
+| `1440×900` Light (Desktop 2 colunas) | [perdas-04-modal-massa-desktop-1440.png](./telas/perdas-04-modal-massa-desktop-1440.png) |
 
 ---
 
-## 3. Histórico (`HistoryPage`) & `ConsumptionHistoryDrawer`
+## 2. Fluxos Individuais (`StockItemDetailsPage` & `FreezerPage`)
 
-### `PER-07` / `PER-08` / `PER-09` — Aba "Perdas e Incidentes" & Resumo Mensal
-- **Antes:** `HistoryPage` exibe apenas a lista cronológica de compras finalizadas.
-- **Depois:**
-  - **Abas no topo:** `Compras` | `Perdas e Incidentes`.
-  - **Card "Resumo Mensal (Compras vs. Perdas)":** Barra segmentada editorial comparando Total Comprado vs. **Perdas evitáveis** (`vencimento` / `armazenamento`) vs. **Incidentes** (`praga` / `energia` / `acidente`), com valores em `R$` e `%`.
-  - **Lista de Incidentes (Card Expansível):** Exibe categoria, data, título, nº de itens e prejuízo estimado em `R$`. Ao expandir, lista todos os itens afetados (Estoque e Freezer) e oferece **`+ Adicionar mais itens`** e **`Repor na lista`** (sem duplicar itens já presentes na lista ativa).
-- **Previews:**
-  - [Antes ➔ Depois 360×680 Light](./telas/perdas-07-history-abas-antes-depois-360.png)
-  - [Card Expandido 360×680 Dark](./telas/perdas-08-history-perdas-360-dark.png)
-  - [Tablet 768×1024 Light](./telas/perdas-09-history-perdas-tablet-768.png)
+### `StockItemDetailsPage` — Ação Secundária + Movimentações (`PER-04`)
+- Botão secundário **`Registrar perda / descarte`** logo abaixo do cabeçalho do item (abre o mesmo fluxo modal/drawer pré-preenchido com o item, avulso ou vinculado a incidente).
+- Bloco `Consumo médio (sem perdas)` com badge informativo **`Perdas excluídas da média`**.
+- Lista `Movimentações recentes` destacando registros `Perda · Incidente` com nome do incidente, data e prejuízo estimado.
 
-### `PER-10` — `ConsumptionHistoryDrawer`
-- **Antes:** Movimentos de saída somavam indiscriminadamente no `Consumido (30d)` e na média diária/semanal/mensal.
-- **Depois:**
-  - KPI dedicado `Perdas (30d)` separado de `Consumo (30d)`.
-  - Badge próprio **`Perda`** / **`Descarte`** com referência clicável ao incidente (`Incidente: Traças na despensa`).
-  - Aviso visual explícito: **`Não soma na média`** / *Perdas e descartes não somam no consumo habitual*.
-- **Preview:** [perdas-10-consumption-drawer-antes-depois-360.png](./telas/perdas-10-consumption-drawer-antes-depois-360.png)
+![Detalhes do Item](./telas/perdas-05-item-detalhes-antes-depois-360.png)
 
-### `PER-11` — Estados Obrigatórios (`Empty`, `Loading`, `Error`)
-- **Empty:** Estado positivo (`Nenhuma perda registrada`) com orientação de acesso pelo Estoque ou Freezer.
-- **Loading:** Skeletons proporcionais para o Resumo Mensal e lista de incidentes.
-- **Error:** Alerta de falha com botão `Tentar novamente` (`min-h-11`).
-- **Preview:** [perdas-11-states-empty-loading-error-360.png](./telas/perdas-11-states-empty-loading-error-360.png)
+### `FreezerPage` / `FreezerItemCard` — Antes ➔ Depois do Botão `Descartar` (`PER-05`)
+- **Antes:** `Descartar` alterava apenas `status = 'descartado'`, sem vínculo a incidente.
+- **Depois:** `Descartar` abre **Sheet de Descarte + Incidente** com 3 opções:
+  1. `Descarte avulso (sem incidente)`
+  2. `Vincular a incidente existente` (ex.: `Queda de energia · 21/12 (3 itens)`)
+  3. `Criar novo incidente`
+- Campo `Observações (opcional)` + checkbox `Enviar para Lista de Compras após descartar` + rodapé fixo (`Cancelar` / `Confirmar Descarte`).
+
+![Freezer Descarte Antes vs Depois](./telas/perdas-06-freezer-descarte-antes-depois-360.png)
+
+---
+
+## 3. Histórico (`HistoryPage`) & Histórico do Produto (`ConsumptionHistoryDrawer`)
+
+### `HistoryPage` — Aba `Perdas e Incidentes` & Card `Resumo Mensal` (`PER-06`, `PER-07`, `PER-09`, `PER-11`)
+- **Abas no topo:** `Compras (N)` | **`Perdas e Incidentes (N)`**.
+- **Card `Resumo Mensal (Compras vs. Perdas)`:**
+  - Barra segmentada proporcional (`Comprado` vs. `Perdas evitáveis` vs. `Incidentes`) + badge `% de perda`.
+  - Quebra explícita: **Perdas evitáveis** (`vencimento` / `armazenamento`) vs. **Incidentes** (`praga` / `energia` / `acidente`).
+- **Cards Expansíveis de Incidentes:**
+  - Título, categoria, data, contagem de itens afetados e prejuízo total em `R$`.
+  - Lista interna de itens afetados (`-2 pct`, valor FIFO ou `Sem custo`).
+  - Ações no rodapé do card: **`+ Adicionar mais itens`** e **`Repor na lista`**.
+
+| Viewport / Tema | Preview |
+|---|---|
+| `360×680` Light | [perdas-07-history-abas-antes-depois-360.png](./telas/perdas-07-history-abas-antes-depois-360.png) |
+| `360×680` Dark | [perdas-08-history-perdas-360-dark.png](./telas/perdas-08-history-perdas-360-dark.png) |
+| `768×1024` Tablet Light (2 colunas) | [perdas-09-history-perdas-tablet-768.png](./telas/perdas-09-history-perdas-tablet-768.png) |
+
+### `ConsumptionHistoryDrawer` (`PER-08`)
+- Banner informativo: `Perdas e descartes não entram na média.`
+- Badge próprio **`Perda · Não é consumo`** com referência ao incidente (`Incidente: Infestação de traças`), prejuízo estimado em `R$` e indicação explícita `Excluído da média`.
+
+![ConsumptionHistoryDrawer](./telas/perdas-10-consumption-drawer-antes-depois-360.png)
+
+---
+
+## 4. Estados Obrigatórios (`PER-10`)
+
+- **Empty State:** ícone ilustrativo, título `Nenhuma perda registrada`, mensagem positiva e CTA `Ir para Estoque`.
+- **Loading State:** skeletons proporcionais ao Resumo Mensal e cards de incidentes.
+- **Error & Success Feedback:** alerta `Falha ao carregar incidentes` com botão `Tentar novamente` + toast de sucesso `Perda registrada · R$ 42,80 · 2 itens enviados para a Lista de Compras`.
+
+![Estados Empty, Loading, Error e Success](./telas/perdas-11-states-empty-loading-error-360.png)

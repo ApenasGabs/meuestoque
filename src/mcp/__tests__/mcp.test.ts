@@ -2082,3 +2082,288 @@ describe("MCP Issue #79 Supabase Query Fixes (insights.ts)", () => {
   });
 });
 
+describe("MCP Stock Incidents (GH #115)", () => {
+  it("register_stock_incident calls rpc_register_stock_loss with resolved quantities and shopping list flag", async () => {
+    const { tools } = setupStockTools();
+    const rpcMock = vi.fn().mockResolvedValue({
+      data: {
+        incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        processed_items: 2,
+        total_cost: 32.5,
+        shopping_list_added: 1,
+      },
+      error: null,
+    });
+
+    const fakeSupabase = {
+      rpc: rpcMock,
+      from: vi.fn((table: string) => {
+        expect(table).toBe("stock_items");
+        return {
+          select: vi.fn().mockReturnThis(),
+          in: vi.fn().mockResolvedValue({
+            data: [
+              {
+                id: "11111111-1111-4111-8111-111111111111",
+                group_id: "g1",
+                nome: "Leite Integral",
+                quantidade: 3,
+                unidade: "L",
+              },
+              {
+                id: "22222222-2222-4222-8222-222222222222",
+                group_id: "g1",
+                nome: "Iogurte Natural",
+                quantidade: 4,
+                unidade: "Un",
+              },
+            ],
+            error: null,
+          }),
+        };
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u-inc-1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const result = await tools["register_stock_incident"](
+      {
+        titulo: "Queda de energia",
+        categoria: "energia",
+        tipo: "perda",
+        adicionar_lista_compras: true,
+        itens: [
+          {
+            item_id: "11111111-1111-4111-8111-111111111111",
+            consumir_tudo: true,
+          },
+          {
+            item_id: "22222222-2222-4222-8222-222222222222",
+            quantidade: 2,
+            tipo: "descarte",
+            adicionar_lista_compras: false,
+          },
+        ],
+      },
+      extra,
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(rpcMock).toHaveBeenCalledWith("rpc_register_stock_loss", {
+      p_group_id: "g1",
+      p_items: [
+        {
+          stock_item_id: "11111111-1111-4111-8111-111111111111",
+          quantidade: 3,
+          tipo: "perda",
+          observacao: null,
+          add_to_shopping_list: true,
+        },
+        {
+          stock_item_id: "22222222-2222-4222-8222-222222222222",
+          quantidade: 2,
+          tipo: "descarte",
+          observacao: null,
+          add_to_shopping_list: false,
+        },
+      ],
+      p_incident_id: null,
+      p_create_incident: true,
+      p_titulo: "Queda de energia",
+      p_categoria: "energia",
+      p_ocorrido_em: null,
+      p_observacoes: null,
+      p_add_to_shopping_list: true,
+      p_origem: "loss_incident",
+      p_criado_por: "u-inc-1",
+    });
+
+    const parsed = JSON.parse(result.content[0].text) as {
+      ok: boolean;
+      incident_id: string;
+      items_processed: number;
+      custo_total_estimado: number;
+    };
+    expect(parsed.ok).toBe(true);
+    expect(parsed.incident_id).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    expect(parsed.items_processed).toBe(2);
+    expect(parsed.custo_total_estimado).toBe(32.5);
+  });
+
+  it("list_stock_incidents lists incidents and optionally includes linked stock_movements", async () => {
+    const { tools } = setupStockTools();
+
+    const incidentRows = [
+      {
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        group_id: "g1",
+        titulo: "Queda de energia",
+        categoria: "queda_energia",
+        ocorrido_em: "2026-12-22T10:00:00.000Z",
+        observacoes: "Geladeira desligada",
+        custo_total_estimado: 45.5,
+        criado_por: "u1",
+        criado_em: "2026-12-22T10:05:00.000Z",
+      },
+    ];
+    const movementRows = [
+      {
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        stock_item_id: "11111111-1111-4111-8111-111111111111",
+        incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        tipo: "perda",
+        quantidade: 2,
+        unidade: "L",
+        custo_unitario_ref: 5.5,
+        observacao: "Azedou",
+        origem: "loss_incident",
+        criado_em: "2026-12-22T10:05:00.000Z",
+      },
+    ];
+
+    const incidentsQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      gte: vi.fn().mockReturnThis(),
+      lte: vi.fn().mockReturnThis(),
+      then: (onFulfilled: (v: unknown) => unknown) =>
+        Promise.resolve({ data: incidentRows, error: null }).then(onFulfilled),
+    };
+
+    const movementsQuery = {
+      select: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      order: vi.fn().mockResolvedValue({ data: movementRows, error: null }),
+    };
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "stock_incidents") return incidentsQuery;
+        if (table === "stock_movements") return movementsQuery;
+        throw new Error(`Unexpected table ${table}`);
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const result = await tools["list_stock_incidents"](
+      { categoria: "queda_energia", incluir_movimentos: true },
+      extra,
+    );
+
+    expect(result.isError).toBeFalsy();
+    const parsed = JSON.parse(result.content[0].text) as {
+      total: number;
+      incidents: Array<{ id: string; movimentos: Array<{ tipo: string; origem: string }> }>;
+    };
+    expect(parsed.total).toBe(1);
+    expect(parsed.incidents[0].id).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    expect(parsed.incidents[0].movimentos).toHaveLength(1);
+    expect(parsed.incidents[0].movimentos[0].tipo).toBe("perda");
+    expect(parsed.incidents[0].movimentos[0].origem).toBe("loss_incident");
+  });
+
+  it("consume_stock_item routes to rpc_register_stock_loss when incident_id is provided and maps vencido to descarte", async () => {
+    const { tools } = setupStockTools();
+    const rpcMock = vi.fn().mockResolvedValue({
+      data: [{ incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }],
+      error: null,
+    });
+
+    const fakeSupabase = {
+      rpc: rpcMock,
+      from: vi.fn(() => ({
+        select: vi.fn().mockReturnThis(),
+        in: vi.fn().mockResolvedValue({
+          data: [
+            {
+              id: "99240b13-7904-4f19-9784-60db8893834c",
+              group_id: "g1",
+              nome: "Iogurte",
+              quantidade: 2,
+              unidade: "Un",
+            },
+          ],
+          error: null,
+        }),
+      })),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u-test-123",
+        groups: [{ id: "g1" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const resWithIncident = await tools["consume_stock_item"](
+      {
+        item_id: "99240b13-7904-4f19-9784-60db8893834c",
+        quantidade: 2,
+        tipo: "vencido",
+        incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      },
+      extra,
+    );
+
+    expect(resWithIncident.isError).toBeFalsy();
+    expect(rpcMock).toHaveBeenCalledWith("rpc_register_stock_loss", {
+      p_group_id: "g1",
+      p_items: [
+        {
+          stock_item_id: "99240b13-7904-4f19-9784-60db8893834c",
+          quantidade: 2,
+          tipo: "descarte",
+          observacao: "Baixa por vencido",
+          add_to_shopping_list: false,
+        },
+      ],
+      p_incident_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      p_create_incident: false,
+      p_titulo: null,
+      p_categoria: "outro",
+      p_ocorrido_em: null,
+      p_observacoes: "Baixa por vencido",
+      p_add_to_shopping_list: false,
+      p_origem: "loss_incident",
+      p_criado_por: "u-test-123",
+    });
+
+    // Without incident_id, tipo 'vencido' must map to 'descarte' for stock_movements CHECK constraint
+    const resWithoutIncident = await tools["consume_stock_item"](
+      {
+        item_id: "99240b13-7904-4f19-9784-60db8893834c",
+        quantidade: 1,
+        tipo: "vencido",
+      },
+      extra,
+    );
+    expect(resWithoutIncident.isError).toBeFalsy();
+    expect(rpcMock).toHaveBeenCalledWith("consume_stock_fifo", {
+      p_stock_item_id: "99240b13-7904-4f19-9784-60db8893834c",
+      p_quantidade: 1,
+      p_tipo: "descarte",
+      p_observacao: "Baixa por vencido",
+      p_origem: "quick_consume",
+      p_criado_por: "u-test-123",
+    });
+  });
+});
+

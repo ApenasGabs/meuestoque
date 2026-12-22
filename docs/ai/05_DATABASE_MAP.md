@@ -38,3 +38,11 @@
 | `created_at` / `last_used_at` / `expires_at` / `revoked_at` | timestamptz | `expires_at` obrigatório, no máximo 366 dias |
 
 RLS: apenas `SELECT` do próprio usuário. Escritas somente via RPCs (`04_RPC_CONTRACTS.md`).
+
+## `stock_incidents` e vínculo de perdas (issue #115)
+
+| Tabela | Coluna | Tipo / Notas |
+|---|---|---|
+| `stock_incidents` | `id`, `group_id`, `titulo`, `categoria`, `ocorrido_em`, `observacoes`, `custo_total_estimado`, `criado_por`, `criado_em` | RLS multi-tenant via `is_group_member(group_id)`. `categoria` CHECK IN `('praga', 'vencimento', 'energia', 'armazenamento', 'acidente', 'outro')`. |
+| `stock_movements` | `incident_id` | `uuid` FK nullable -> `stock_incidents(id) ON DELETE SET NULL`. `tipo` aceita `'perda'` e `'descarte'`; `origem` aceita `'loss_incident'`, `'incident'`, `'loss_register'`. |
+| `freezer_items` | `incident_id` | `uuid` FK nullable -> `stock_incidents(id) ON DELETE SET NULL`. |
