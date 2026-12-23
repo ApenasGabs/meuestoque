@@ -9,6 +9,8 @@ export const VALID_MCP_PROFILES: readonly McpProfile[] = [
 
 export const CORE_PROFILE_TOOLS: readonly string[] = [
   "get_context",
+  "get_app_updates",
+  "mark_app_updates_seen",
   "get_shopping_list",
   "add_item_to_list",
   "remove_item_from_list",

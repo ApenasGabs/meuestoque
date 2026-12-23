@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_CHANGELOG_LIMIT } from "../../domain/changelog";
 import {
   DEFROST_METHOD_LABELS,
   FREEZER_CATEGORY_PRESETS,
@@ -8,12 +9,18 @@ import {
   FREEZER_STATUS_LABELS,
   FREEZER_UNIT_OPTIONS,
 } from "../../domain/freezerRules";
+import { buildAppUpdatesPayload, getCurrentAppVersion } from "../../lib/appUpdates";
 import { UNITS } from "../../types/inventory.types";
 import { BEVERAGE_ENUMS_CONTEXT } from "./beverages";
 import { type AuthenticatedContext } from "../auth";
-import { extractContext } from "../context";
+import { extractContext, extractWriteContext } from "../context";
 import { GROUP_ID_DESCRIPTION } from "../pagination";
-import { mcpErrorResult, mcpJsonResult, resolveGroupOrError } from "../responses";
+import {
+  mcpDatabaseErrorResult,
+  mcpErrorResult,
+  mcpJsonResult,
+  resolveGroupOrError,
+} from "../responses";
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -21,9 +28,47 @@ const READ_ONLY_ANNOTATIONS = {
   idempotentHint: true,
 } as const;
 
+const WRITE_IDEMPOTENT_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+} as const;
+
 interface McpServerLike {
   registerTool: (name: string, config: unknown, handler: unknown) => void;
 }
+
+interface ProfileVersionRow {
+  last_seen_mcp_version?: string | null;
+}
+
+const fetchLastSeenMcpVersion = async (
+  context: AuthenticatedContext,
+): Promise<string | null> => {
+  if (!context.userId || typeof context.supabase?.from !== "function") {
+    return null;
+  }
+
+  try {
+    const { data, error } = await context.supabase
+      .from("profiles")
+      .select("last_seen_mcp_version")
+      .eq("id", context.userId);
+
+    if (error) {
+      console.warn("[MCP] Nao foi possivel carregar last_seen_mcp_version:", error);
+      return null;
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as ProfileVersionRow | null | undefined;
+    return typeof row?.last_seen_mcp_version === "string" && row.last_seen_mcp_version.trim()
+      ? row.last_seen_mcp_version.trim()
+      : null;
+  } catch (err) {
+    console.warn("[MCP] Falha inesperada ao consultar last_seen_mcp_version:", err);
+    return null;
+  }
+};
 
 const buildSortedUniqueStrings = (values: Array<string | null | undefined>): string[] => {
   const seen = new Set<string>();
@@ -40,8 +85,8 @@ const buildSortedUniqueStrings = (values: Array<string | null | undefined>): str
 };
 
 /**
- * Registers the lightweight `get_context` MCP tool for discovering accessible groups,
- * existing stock categories/units, and valid domain enums.
+ * Registers the lightweight `get_context`, `get_app_updates`, and `mark_app_updates_seen` MCP tools
+ * for discovering accessible groups, existing stock categories/units, domain enums, and app updates.
  *
  * @param server - MCP server instance exposing `registerTool`.
  * @returns Nothing.
@@ -54,7 +99,7 @@ export const registerContextTools = (server: unknown): void => {
     {
       title: "Get Context",
       description:
-        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas e enums válidos de estoque, freezer e bebidas (Adega).",
+        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas, enums válidos de estoque, freezer e bebidas (Adega), além de novidades do aplicativo (app_updates).",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
@@ -109,6 +154,8 @@ export const registerContextTools = (server: unknown): void => {
         unidadesUsadas = buildSortedUniqueStrings(rows.map((r) => r.unidade));
       }
 
+      const lastSeenMcpVersion = await fetchLastSeenMcpVersion(context);
+
       return mcpJsonResult({
         grupos_acessiveis: gruposAcessiveis,
         grupo_ativo_id: activeGroupId,
@@ -146,6 +193,80 @@ export const registerContextTools = (server: unknown): void => {
           })),
         },
         bebidas: BEVERAGE_ENUMS_CONTEXT,
+        app_updates: buildAppUpdatesPayload(lastSeenMcpVersion),
+      });
+    },
+  );
+
+  (server as McpServerLike).registerTool(
+    "get_app_updates",
+    {
+      title: "Get App Updates",
+      description:
+        "Consulta as novidades recentes do MeuEstoque (CHANGELOG) e informa se há atualizações ainda não vistas pelo usuário no MCP.",
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: z.object({
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .optional()
+          .describe("Quantidade máxima de versões recentes a retornar (padrão: 5, máximo: 20)."),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractContext(extra);
+      const rawLimit = (args as { limit?: number }).limit;
+      const limit = typeof rawLimit === "number" ? rawLimit : DEFAULT_CHANGELOG_LIMIT;
+      const lastSeenMcpVersion = await fetchLastSeenMcpVersion(context);
+
+      return mcpJsonResult(buildAppUpdatesPayload(lastSeenMcpVersion, limit));
+    },
+  );
+
+  (server as McpServerLike).registerTool(
+    "mark_app_updates_seen",
+    {
+      title: "Mark App Updates Seen",
+      description:
+        "Registra em profiles.last_seen_mcp_version que o usuário já foi avisado sobre as novidades da versão atual do MeuEstoque no MCP.",
+      annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
+      inputSchema: z.object({
+        version: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Versão a registrar como vista no MCP (padrão: versão atual do aplicativo)."),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractWriteContext(extra);
+      const currentVersion = getCurrentAppVersion();
+      const rawVersion = (args as { version?: string }).version;
+      const targetVersion =
+        typeof rawVersion === "string" && rawVersion.trim().length > 0
+          ? rawVersion.trim()
+          : currentVersion;
+
+      const { error } = await context.supabase
+        .from("profiles")
+        .update({ last_seen_mcp_version: targetVersion })
+        .eq("id", context.userId);
+
+      if (error) {
+        return mcpDatabaseErrorResult(
+          "mark_app_updates_seen",
+          "Falha ao registrar versão vista no perfil.",
+          error,
+        );
+      }
+
+      return mcpJsonResult({
+        success: true,
+        last_seen_mcp_version: targetVersion,
+        current_version: currentVersion,
       });
     },
   );

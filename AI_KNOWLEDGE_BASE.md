@@ -43,6 +43,90 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (23/12/2026) Flag Urgente (/list) — Migration `items.urgente`, RPC finalize/refazer e MCP (GH #121 / APE-2352)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[MCP / WebData] --> B[items.urgente boolean NOT NULL DEFAULT false]
+    B --> C[rpc_finalize_shopping_list]
+    B --> D[finishShoppingList fallback]
+    B --> E[duplicateShoppingListToActive - Refazer lista]
+    C --> F[Preserva urgente em pendentes]
+    D --> F
+    E --> G[Reseta urgente = false]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261223_01_add_urgente_to_items.sql` | Migration idempotente adicionando `urgente boolean NOT NULL DEFAULT false` em `public.items` e atualizando `rpc_finalize_shopping_list` para preservar `urgente` nos itens pendentes |
+| `src/features/inventory/types.ts` | Campo opcional `urgente?: boolean` em `InventoryShoppingListItem` |
+| `src/lib/webData.ts` | `ItemRecord`, `loadListItems`, `addListItem`, fallback de `finishShoppingList` (preserva `urgente`) e `duplicateShoppingListToActive` (reseta `urgente: false`) |
+| `src/mcp/tools/list.ts` | `get_shopping_list` e `finalize_shopping_list` (`dry_run`) retornam `urgente`; `add_item_to_list` aceita `urgente?: boolean` (default `false`) |
+| `src/mcp/__tests__/context-search-pacote2.test.ts`, `src/mcp/__tests__/contract-pacote1.test.ts`, `src/lib/webData.test.ts` | Testes unitários de schema, tools MCP, fallback e reset em "Refazer lista" |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Itens pendentes (comprado = false) movidos para a próxima lista ativa na finalização (RPC ou fallback) preservam o valor de urgente.
+REGRA 2: Ao refazer uma lista do histórico (duplicateShoppingListToActive), todos os itens inseridos recebem urgente = false.
+REGRA 3: add_item_to_list no MCP assume urgente = false quando omitido, e get_shopping_list expõe urgente em cada item.
+```
+
+#### Comportamento
+- Schema `public.items` passa a suportar a flag `urgente` com default `false` sem quebrar clientes existentes.
+- Fluxos de finalização (RPC + fallback) preservam prioridade de itens não comprados entre listas; fluxo de "Refazer lista" inicia itens sem urgência.
+- Ferramentas MCP de lista (`get_shopping_list`, `add_item_to_list`) já suportam leitura e criação com `urgente`.
+
+#### Checklist de Aceite
+- [x] Migration idempotente criada (`supabase/migrations/20261223_01_add_urgente_to_items.sql`)
+- [x] `npm run lint`, `npm run typecheck`, `npm test` (61 arquivos / 485 testes) e `npm run build` passando
+
+### 📝 (23/12/2026) Novidades do App — Parser Edge-safe, profiles.last_seen_*_version e MCP (GH #122 / APE-2353)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[CHANGELOG.md] --> B[src/domain/changelog.ts - parseChangelogMarkdown]
+    B --> C[vite.config.ts - __APP_CHANGELOG__]
+    B --> D[src/domain/changelogSnapshot.json]
+    D --> E[src/lib/appUpdates.ts]
+    F[package.json] --> E
+    E --> G[get_context.app_updates]
+    E --> H[get_app_updates]
+    I[mark_app_updates_seen] --> J[(public.profiles.last_seen_mcp_version)]
+    G --> J
+    H --> J
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/changelog.ts` | Parser puro Edge-safe `parseChangelogMarkdown` extraído do `vite.config.ts` |
+| `src/domain/changelogSnapshot.json` | Snapshot estático das últimas 20 releases para runtime Edge/Node |
+| `src/lib/appUpdates.ts` | Helpers `getCurrentAppVersion`, `getRecentReleases` e `buildAppUpdatesPayload` com `assistant_hint` |
+| `vite.config.ts` | Passa a consumir `parseChangelogMarkdown` de `src/domain/changelog.ts` |
+| `supabase/migrations/20261223_01_profiles_last_seen_versions.sql` | Migration idempotente adicionando `last_seen_app_version` e `last_seen_mcp_version` em `public.profiles` preservando RLS |
+| `src/mcp/tools/contextTools.ts` | Adiciona `app_updates` em `get_context` e registra `get_app_updates` e `mark_app_updates_seen` |
+| `src/mcp/profiles.ts` | Registra `get_app_updates` e `mark_app_updates_seen` em `CORE_PROFILE_TOOLS` |
+| `src/domain/changelog.test.ts` | Testes unitários do parser Edge-safe |
+| `src/mcp/__tests__/appUpdates.test.ts` | Testes unitários de `get_context.app_updates`, `get_app_updates` e `mark_app_updates_seen` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Controle de leitura independente por canal — last_seen_app_version (UI) e last_seen_mcp_version (MCP) em public.profiles.
+REGRA 2: get_context e get_app_updates retornam has_unread_updates = (last_seen_mcp_version !== current_version) e assistant_hint apenas quando há pendência.
+REGRA 3: Se a leitura de profiles.last_seen_mcp_version falhar em get_context, degrada graciosamente (last_seen_version: null) sem quebrar a descoberta de grupos/estoque.
+```
+
+#### Comportamento
+- `get_context` e `get_app_updates` expõem `current_version`, `last_seen_version`, `has_unread_updates`, `recent_releases` e `assistant_hint` para que a IA do usuário comente as novidades de forma descontraída.
+- `mark_app_updates_seen` exige escopo `write` e grava `last_seen_mcp_version` em `public.profiles`.
+
+#### Checklist de Aceite
+- [x] `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` e `npm run build:server` passando
+- [x] `get_app_updates` e `mark_app_updates_seen` cobertos pelos contratos MCP e `CORE_PROFILE_TOOLS`
+
 ### 📝 (22/12/2026) Aba Perdas e Incidentes na HistoryPage, Resumo Mensal e ConsumptionHistoryDrawer (GH #115 / APE-2338)
 
 #### Arquitetura
