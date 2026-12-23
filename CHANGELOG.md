@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.46.4](https://github.com/ApenasGabs/meuestoque/compare/v1.46.3...v1.46.4) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* **list:** 🐛 fallback resiliente quando coluna urgente nao existe no schema ([4afbe8f](https://github.com/ApenasGabs/meuestoque/commit/4afbe8f4968a0fa27712a4b72d5f3fce82de3fcb))
+
 ## [1.46.3](https://github.com/ApenasGabs/meuestoque/compare/v1.46.2...v1.46.3) (2026-12-23)
 
 ### 🐛 Bug Fixes
