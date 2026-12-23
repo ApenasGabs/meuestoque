@@ -5,6 +5,17 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.46.5](https://github.com/ApenasGabs/meuestoque/compare/v1.46.4...v1.46.5) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* **release:** automatizar sync de changelogSnapshot.json e guard de schema (Refs [#139](https://github.com/ApenasGabs/meuestoque/issues/139)) ([06dbb2e](https://github.com/ApenasGabs/meuestoque/commit/06dbb2e0f101c9b26e59e00ec6f9d66f44f9ec40))
+* **scripts:** enderecar apontamentos de code review (Refs [#139](https://github.com/ApenasGabs/meuestoque/issues/139)) ([089aceb](https://github.com/ApenasGabs/meuestoque/commit/089acebb6fd32b71deb4f696b2312b5c07a6ed98))
+
+### 🧪 Tests
+
+* **e2e:** dismiss app-updates-modal when shown during E2E flows ([a5f9e13](https://github.com/ApenasGabs/meuestoque/commit/a5f9e13ecb47ad6517329c48e85cc06e3e9fd228))
+
 ## [1.46.4](https://github.com/ApenasGabs/meuestoque/compare/v1.46.3...v1.46.4) (2026-12-23)
 
 ### 🐛 Bug Fixes
