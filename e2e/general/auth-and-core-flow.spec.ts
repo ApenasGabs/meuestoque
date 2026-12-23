@@ -52,6 +52,19 @@ const ensureInListPage = async (page: Page): Promise<void> => {
   await expect(page.getByRole("heading", { name: "Lista de Compras" })).toBeVisible();
 };
 
+const dismissAppUpdatesModalIfVisible = async (page: Page): Promise<void> => {
+  const modal = page.getByTestId("app-updates-modal");
+  const isVisible = await modal
+    .waitFor({ state: "visible", timeout: 3000 })
+    .then(() => true)
+    .catch(() => false);
+
+  if (isVisible) {
+    await modal.getByRole("button", { name: "Entendi" }).click();
+    await expect(modal).toBeHidden();
+  }
+};
+
 test.describe("Desktop E2E - login e fluxo principal", () => {
   test("deve autenticar e validar fluxo de lista e estoque", async ({ page }) => {
     test.setTimeout(120000);
@@ -69,6 +82,7 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
     await submitLogin(page, email, password);
 
     await ensureInListPage(page);
+    await dismissAppUpdatesModalIfVisible(page);
 
     await page.getByTestId("smart-shopping-input").fill(`${listItemName}, 2, 9.90`);
     await page.getByRole("button", { name: "Adicionar" }).click();
