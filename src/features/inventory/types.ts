@@ -42,6 +42,7 @@ export interface InventoryShoppingListItem {
   productId: string;
   quantity: number;
   checked: boolean;
+  urgente?: boolean;
   price?: number | null;
   isPriceStale?: boolean;
   pricePerUnit?: number | null;

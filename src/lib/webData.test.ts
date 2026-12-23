@@ -414,4 +414,174 @@ describe("web data helpers", () => {
     expect(inMock).toHaveBeenCalledWith("tipo", ["saida", "consumo_auto"]);
     expect(summary.consumedLast30Days).toBe(3);
   });
+
+  it("duplicateShoppingListToActive reseta urgente para false ao refazer lista (Issue #121)", async () => {
+    const insertMock = vi.fn().mockResolvedValueOnce({ error: null });
+    let fromCallCount = 0;
+
+    vi.spyOn(supabase, "from").mockImplementation((table: string) => {
+      if (table === "shopping_lists") {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              or: vi.fn().mockReturnValueOnce({
+                limit: vi.fn().mockResolvedValueOnce({
+                  data: [{ id: "active-list-1" }],
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === "items") {
+        fromCallCount++;
+        if (fromCallCount === 1) {
+          return {
+            select: vi.fn().mockReturnValueOnce({
+              eq: vi.fn().mockReturnValueOnce({
+                order: vi.fn().mockResolvedValueOnce({
+                  data: [
+                    {
+                      id: "src-1",
+                      nome: "Leite Integral",
+                      quantidade: "2 L",
+                      categoria: "Laticínios",
+                      preco: 12,
+                      comprado: true,
+                      urgente: true,
+                      criado_por: "user-1",
+                    },
+                  ],
+                  error: null,
+                }),
+              }),
+            }),
+          } as unknown as ReturnType<typeof supabase.from>;
+        }
+        if (fromCallCount === 2) {
+          return {
+            select: vi.fn().mockReturnValueOnce({
+              eq: vi.fn().mockReturnValueOnce({
+                order: vi.fn().mockResolvedValueOnce({
+                  data: [],
+                  error: null,
+                }),
+              }),
+            }),
+          } as unknown as ReturnType<typeof supabase.from>;
+        }
+        if (fromCallCount === 3) {
+          return { insert: insertMock } as unknown as ReturnType<typeof supabase.from>;
+        }
+      }
+      return {} as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    const result = await duplicateShoppingListToActive("group-1", "source-list-1");
+    expect(result.duplicatedCount).toBe(1);
+    expect(insertMock).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          nome: "Leite Integral",
+          comprado: false,
+          urgente: false,
+        }),
+      ]),
+    );
+  });
+
+  it("finishShoppingList fallback preserva urgente ao mover itens pendentes (Issue #121)", async () => {
+    const { finishShoppingList } = await import("./webData");
+    vi.spyOn(supabase, "rpc").mockResolvedValueOnce({
+      data: null,
+      error: { message: "RPC unavailable" },
+    } as never);
+
+    const pendingInsertMock = vi.fn().mockResolvedValueOnce({ error: null });
+    let itemsCallCount = 0;
+    let shoppingListsCallCount = 0;
+
+    vi.spyOn(supabase, "from").mockImplementation((table: string) => {
+      if (table === "items") {
+        itemsCallCount++;
+        if (itemsCallCount === 1) {
+          return {
+            select: vi.fn().mockReturnValueOnce({
+              eq: vi.fn().mockResolvedValueOnce({
+                data: [
+                  {
+                    id: "item-pending-1",
+                    nome: "Água Mineral",
+                    quantidade: "1 un",
+                    quantidade_num: 1,
+                    unidade: "Un",
+                    categoria: "Bebidas",
+                    comprado: false,
+                    urgente: true,
+                    preco: null,
+                    preco_unitario: null,
+                    preco_total: null,
+                    criado_por: "user-1",
+                    data_validade: null,
+                    pack_label: null,
+                    pack_size: null,
+                    pack_unit: null,
+                  },
+                ],
+                error: null,
+              }),
+            }),
+          } as unknown as ReturnType<typeof supabase.from>;
+        }
+        return { insert: pendingInsertMock } as unknown as ReturnType<typeof supabase.from>;
+      }
+
+      if (table === "shopping_lists") {
+        shoppingListsCallCount++;
+        if (shoppingListsCallCount === 1) {
+          return {
+            update: vi.fn().mockReturnValueOnce({
+              eq: vi.fn().mockResolvedValueOnce({ error: null }),
+            }),
+          } as unknown as ReturnType<typeof supabase.from>;
+        }
+        if (shoppingListsCallCount === 2) {
+          return {
+            update: vi.fn().mockReturnValueOnce({
+              eq: vi.fn().mockReturnValueOnce({
+                or: vi.fn().mockResolvedValueOnce({ error: null }),
+              }),
+            }),
+          } as unknown as ReturnType<typeof supabase.from>;
+        }
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              or: vi.fn().mockReturnValueOnce({
+                limit: vi.fn().mockResolvedValueOnce({
+                  data: [{ id: "next-list-1" }],
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+
+      return {} as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    const nextListId = await finishShoppingList("list-1", "group-1", "2026-12-23");
+    expect(nextListId).toBe("next-list-1");
+    expect(pendingInsertMock).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          nome: "Água Mineral",
+          comprado: false,
+          urgente: true,
+        }),
+      ]),
+    );
+  });
 });
