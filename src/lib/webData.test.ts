@@ -3,6 +3,7 @@ import { normalizeInviteCode } from "../domain/listRules";
 import { pickActiveGroup } from "../domain/sessionRules";
 import {
   addListItem,
+  loadListItems,
   updateListItemName,
   duplicateShoppingListToActive,
   registerStockLoss,
@@ -583,5 +584,73 @@ describe("web data helpers", () => {
         }),
       ]),
     );
+  });
+
+  it("loadListItems faz fallback sem coluna urgente quando schema remoto retorna 42703", async () => {
+    const orderMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "42703", message: "column items.urgente does not exist" },
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: "item-1",
+            nome: "Café",
+            quantidade: "1 Un",
+            categoria: "Outros",
+            comprado: false,
+            preco: 15,
+            preco_unitario: null,
+            preco_total: 15,
+            criado_por: "user-1",
+            list_id: "list-1",
+            criado_em: "2026-12-23T00:00:00Z",
+          },
+        ],
+        error: null,
+      });
+    const eqMock = vi.fn().mockReturnValue({ order: orderMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+
+    vi.spyOn(supabase, "from").mockReturnValue({
+      select: selectMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const items = await loadListItems("list-1");
+    expect(selectMock).toHaveBeenCalledTimes(2);
+    expect(selectMock.mock.calls[1][0]).not.toContain("urgente");
+    expect(items).toHaveLength(1);
+    expect(items[0].urgente).toBe(false);
+  });
+
+  it("addListItem faz fallback sem coluna urgente quando schema remoto retorna PGRST204", async () => {
+    const insertMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        error: {
+          code: "PGRST204",
+          message: "Could not find the 'urgente' column of 'items' in the schema cache",
+        },
+      })
+      .mockResolvedValueOnce({ error: null });
+
+    vi.spyOn(supabase, "from").mockReturnValue({
+      insert: insertMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    await addListItem({
+      listId: "list-1",
+      nome: "Arroz",
+      quantidade: "2 Un",
+      categoria: "Outros",
+      price: 9.9,
+      urgente: true,
+    });
+
+    expect(insertMock).toHaveBeenCalledTimes(2);
+    expect(insertMock.mock.calls[0][0]).toHaveProperty("urgente", true);
+    expect(insertMock.mock.calls[1][0]).not.toHaveProperty("urgente");
   });
 });
