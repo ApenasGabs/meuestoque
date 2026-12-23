@@ -47,12 +47,13 @@ const collectAll26Tools = (): Map<string, RegisteredTool> => {
 };
 
 describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
-  it("registers all 35 tools with coherent annotations and clean JSON Schemas", () => {
+  it("registers all 37 tools with coherent annotations and clean JSON Schemas", () => {
     const tools = collectAll26Tools();
-    expect(tools.size).toBe(35);
+    expect(tools.size).toBe(37);
 
     const readOnlyTools = new Set([
       "get_context",
+      "get_app_updates",
       "get_shopping_list",
       "get_stock_items",
       "get_expiring_items",
@@ -487,5 +488,17 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
     expect(finalizeDesc).toContain("add_item_to_list");
     expect(finalizeDesc).toContain("mark_item_as_bought");
     expect(finalizeDesc).toContain("add_stock_item");
+  });
+
+  it("exposes boolean urgente schema with default false on add_item_to_list (Issue #121)", () => {
+    const tools = collectAll26Tools();
+    const addItemTool = tools.get("add_item_to_list");
+    expect(addItemTool).toBeDefined();
+
+    const jsonSchema = z.toJSONSchema(addItemTool!.config.inputSchema) as {
+      properties?: Record<string, { type?: string; default?: unknown }>;
+    };
+    expect(jsonSchema.properties?.urgente?.type).toBe("boolean");
+    expect(jsonSchema.properties?.urgente?.default).toBe(false);
   });
 });

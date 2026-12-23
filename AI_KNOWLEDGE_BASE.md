@@ -43,6 +43,51 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (23/12/2026) Novidades do App — Parser Edge-safe, profiles.last_seen_*_version e MCP (GH #122 / APE-2353)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[CHANGELOG.md] --> B[src/domain/changelog.ts - parseChangelogMarkdown]
+    B --> C[vite.config.ts - __APP_CHANGELOG__]
+    B --> D[src/domain/changelogSnapshot.json]
+    D --> E[src/lib/appUpdates.ts]
+    F[package.json] --> E
+    E --> G[get_context.app_updates]
+    E --> H[get_app_updates]
+    I[mark_app_updates_seen] --> J[(public.profiles.last_seen_mcp_version)]
+    G --> J
+    H --> J
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/changelog.ts` | Parser puro Edge-safe `parseChangelogMarkdown` extraído do `vite.config.ts` |
+| `src/domain/changelogSnapshot.json` | Snapshot estático das últimas 20 releases para runtime Edge/Node |
+| `src/lib/appUpdates.ts` | Helpers `getCurrentAppVersion`, `getRecentReleases` e `buildAppUpdatesPayload` com `assistant_hint` |
+| `vite.config.ts` | Passa a consumir `parseChangelogMarkdown` de `src/domain/changelog.ts` |
+| `supabase/migrations/20261223_01_profiles_last_seen_versions.sql` | Migration idempotente adicionando `last_seen_app_version` e `last_seen_mcp_version` em `public.profiles` preservando RLS |
+| `src/mcp/tools/contextTools.ts` | Adiciona `app_updates` em `get_context` e registra `get_app_updates` e `mark_app_updates_seen` |
+| `src/mcp/profiles.ts` | Registra `get_app_updates` e `mark_app_updates_seen` em `CORE_PROFILE_TOOLS` |
+| `src/domain/changelog.test.ts` | Testes unitários do parser Edge-safe |
+| `src/mcp/__tests__/appUpdates.test.ts` | Testes unitários de `get_context.app_updates`, `get_app_updates` e `mark_app_updates_seen` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Controle de leitura independente por canal — last_seen_app_version (UI) e last_seen_mcp_version (MCP) em public.profiles.
+REGRA 2: get_context e get_app_updates retornam has_unread_updates = (last_seen_mcp_version !== current_version) e assistant_hint apenas quando há pendência.
+REGRA 3: Se a leitura de profiles.last_seen_mcp_version falhar em get_context, degrada graciosamente (last_seen_version: null) sem quebrar a descoberta de grupos/estoque.
+```
+
+#### Comportamento
+- `get_context` e `get_app_updates` expõem `current_version`, `last_seen_version`, `has_unread_updates`, `recent_releases` e `assistant_hint` para que a IA do usuário comente as novidades de forma descontraída.
+- `mark_app_updates_seen` exige escopo `write` e grava `last_seen_mcp_version` em `public.profiles`.
+
+#### Checklist de Aceite
+- [x] `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` e `npm run build:server` passando
+- [x] `get_app_updates` e `mark_app_updates_seen` cobertos pelos contratos MCP e `CORE_PROFILE_TOOLS`
+
 ### 📝 (23/12/2026) Flag Urgente (/list) — Migration items.urgente, RPC finalize/refazer e MCP (GH #121 / APE-2352)
 
 #### Arquitetura
