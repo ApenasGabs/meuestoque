@@ -5,6 +5,17 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.46.0](https://github.com/ApenasGabs/meuestoque/compare/v1.45.0...v1.46.0) (2026-12-23)
+
+### ✨ Features
+
+* ✨ flag urgente na lista de compras e parser rapido (GH [#121](https://github.com/ApenasGabs/meuestoque/issues/121)) ([32459e7](https://github.com/ApenasGabs/meuestoque/commit/32459e7ed327bbb62ba30664378693db97a27177))
+* ✨ modal de novidades responsivo e card Sobre o App em /profile (GH [#122](https://github.com/ApenasGabs/meuestoque/issues/122)) ([0f01bee](https://github.com/ApenasGabs/meuestoque/commit/0f01beed563d56e1223169fad2566590736e922a))
+
+### 🐛 Bug Fixes
+
+* **list:** evitar truncamento do nome em itens urgentes no mobile ([62d618c](https://github.com/ApenasGabs/meuestoque/commit/62d618c1b5b033235fd2bcddb74fecdcddc4c7a1))
+
 ## [1.45.0](https://github.com/ApenasGabs/meuestoque/compare/v1.44.0...v1.45.0) (2026-12-23)
 
 ### ✨ Features
