@@ -43,6 +43,46 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (23/12/2026) Automação de `changelogSnapshot.json` no Build e Guard de Schema Supabase no Release (Issue #139)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[CHANGELOG.md] -->|prebuild / prebuild:server| B[scripts/sync-changelog-snapshot.mjs]
+    B --> C[src/domain/changelogSnapshot.json]
+    C --> D[src/lib/appUpdates.ts -> MCP Edge/Node]
+    E[src/domain/changelogParser.mjs] --> B
+    E --> F[src/domain/changelog.ts -> vite.config.ts]
+    G[scripts/verify-supabase-schema.mjs] -->|release.yml pré-E2E| H[(Supabase PostgREST)]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/changelogParser.mjs` + `.d.ts` | Fonte única do parser Keep-a-Changelog (sem deps Node/DOM), compartilhada entre scripts Node, Vite e Edge/Browser |
+| `src/domain/changelog.ts` | Re-exporta o parser compartilhado preservando assinaturas TypeScript |
+| `scripts/sync-changelog-snapshot.mjs` | Regenera `src/domain/changelogSnapshot.json` a partir do `CHANGELOG.md` (modo idempotente + `--check`) |
+| `scripts/verify-supabase-schema.mjs` | Valida no PostgREST remoto a presença das colunas/tabelas das migrations críticas (`items.urgente`, `profiles.last_seen_*_version`, `stock_incidents`, `beverage_items`) |
+| `package.json` | Adiciona `sync:changelog`, `prebuild`, `prebuild:server` e `verify:schema` |
+| `.github/workflows/release.yml` | Executa `npm run verify:schema` antes do `npm run e2e:ci` para impedir falso-positivo por fallback silencioso |
+| `scripts/__tests__/sync-changelog-snapshot.test.ts` & `verify-supabase-schema.test.ts` | Cobertura unitária dos dois novos scripts |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Todo npm run build e npm run build:server executa prebuild/prebuild:server -> sync-changelog-snapshot.mjs antes de empacotar frontend e servidor MCP.
+REGRA 2: release.yml falha em verify:schema (exit code 2) se qualquer tabela/coluna de migration recente estiver ausente no Supabase remoto.
+```
+
+#### Comportamento
+- O servidor MCP (`get_context`, `get_app_updates`) passa a sempre empacotar as notas reais da versão recém-publicada pelo `semantic-release`, sem depender de edição manual em `changelogSnapshot.json`.
+- A pipeline de release valida paridade do schema remoto antes de rodar os testes E2E.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck`
+- [x] `npm test`
+- [x] `npm run build` e `npm run build:server`
+- [x] `npm run verify:schema` contra o Supabase de produção
+
 ### 📝 (23/12/2026) Novidades do App — Modal/Bottom Sheet Responsivo e Card Sobre o App (GH #122 / APE-2355)
 
 #### Arquitetura
