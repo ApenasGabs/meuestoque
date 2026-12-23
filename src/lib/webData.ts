@@ -27,6 +27,7 @@ export interface ItemRecord {
   quantidade: string;
   categoria: string;
   comprado: boolean;
+  urgente?: boolean;
   preco: number | null;
   preco_unitario: number | null;
   preco_total: number | null;
@@ -262,7 +263,7 @@ export async function loadListItems(listId: string): Promise<ItemRecord[]> {
   const { data, error } = await supabase
     .from("items")
     .select(
-      "id, nome, marca, produto_base, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, criado_por, list_id, criado_em, data_validade, nao_aplica_validade, product_id, pack_label, pack_size, pack_unit",
+      "id, nome, marca, produto_base, quantidade, quantidade_num, unidade, categoria, comprado, urgente, preco, preco_unitario, preco_total, criado_por, list_id, criado_em, data_validade, nao_aplica_validade, product_id, pack_label, pack_size, pack_unit",
     )
     .eq("list_id", listId)
     .order("criado_em", { ascending: true });
@@ -280,6 +281,7 @@ export interface AddListItemInput {
   precoUnitario?: number | null;
   precoTotal?: number | null;
   comprado?: boolean;
+  urgente?: boolean;
   createdBy?: string | null;
   /** Embalagem informada na compra (ex: "pacote") */
   packLabel?: string | null;
@@ -306,6 +308,7 @@ export async function addListItem(input: AddListItemInput): Promise<void> {
     preco_unitario: input.precoUnitario ?? null,
     preco_total: input.precoTotal ?? input.price ?? null,
     comprado: input.comprado ?? false,
+    urgente: input.urgente ?? false,
     criado_por: input.createdBy ?? null,
     pack_label: input.packLabel ?? null,
     pack_size: input.packSize ?? null,
@@ -540,6 +543,7 @@ export async function duplicateShoppingListToActive(
         categoria: item.categoria,
         preco: item.preco,
         comprado: false,
+        urgente: false,
         criado_por: createdBy ?? item.criado_por ?? null,
       };
     });
@@ -610,7 +614,7 @@ export async function finishShoppingList(
   const { data: items, error: itemsError } = await supabase
     .from("items")
     .select(
-      "id, nome, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, criado_por, data_validade, pack_label, pack_size, pack_unit",
+      "id, nome, quantidade, quantidade_num, unidade, categoria, comprado, urgente, preco, preco_unitario, preco_total, criado_por, data_validade, pack_label, pack_size, pack_unit",
     )
     .eq("list_id", listId);
 
@@ -865,6 +869,7 @@ export async function finishShoppingList(
         categoria: item.categoria,
         preco: item.preco,
         comprado: false,
+        urgente: item.urgente ?? false,
         criado_por: item.criado_por,
       })),
     );

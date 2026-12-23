@@ -675,4 +675,84 @@ describe("MCP Pacote 2/3 — Context, Search, Pagination & Compact Mode (Issue #
     expect(parsedConsSearch.total).toBe(1);
     expect(parsedConsSearch.items[0].nome).toBe("Vinagre Balsâmico Raro");
   });
+
+  it("get_shopping_list retorna urgente nos itens e add_item_to_list aceita urgente com default false (Issue #121)", async () => {
+    const tools = collectAllTools();
+    const listItems = [
+      {
+        id: "item-1",
+        nome: "Leite Integral",
+        quantidade: "2 L",
+        categoria: "Laticínios",
+        comprado: false,
+        preco: 10.5,
+        urgente: true,
+      },
+      {
+        id: "item-2",
+        nome: "Pão Francês",
+        quantidade: "6 un",
+        categoria: "Padaria",
+        comprado: false,
+        preco: null,
+        urgente: false,
+      },
+    ];
+    const insertPayloads: Array<Record<string, unknown>> = [];
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "shopping_lists") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            limit: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: { id: "list-1" }, error: null }),
+          };
+        }
+        if (table === "items") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            order: vi.fn().mockResolvedValue({ data: listItems, error: null }),
+            insert: vi.fn((payload: Record<string, unknown>) => {
+              insertPayloads.push(payload);
+              return Promise.resolve({ error: null });
+            }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const listResponse = await tools.get("get_shopping_list")!.handler({}, extra);
+    const parsedList = JSON.parse(listResponse.content[0].text);
+    expect(parsedList.items).toEqual(listItems);
+    expect(parsedList.items[0].urgente).toBe(true);
+    expect(parsedList.items[1].urgente).toBe(false);
+
+    const addDefault = await tools.get("add_item_to_list")!.handler(
+      { nome: "Café", quantidade: "1 un", categoria: "Mercearia" },
+      extra,
+    );
+    expect(addDefault.isError).toBeUndefined();
+
+    const addUrgent = await tools.get("add_item_to_list")!.handler(
+      { nome: "Remédio", quantidade: "1 cx", categoria: "Farmácia", urgente: true },
+      extra,
+    );
+    expect(addUrgent.isError).toBeUndefined();
+
+    expect(insertPayloads[0].urgente).toBe(false);
+    expect(insertPayloads[1].urgente).toBe(true);
+  });
 });

@@ -129,7 +129,7 @@ export const registerListTools = (server: unknown) => {
 
       const { data: items, error: itemsError } = await supabase
         .from("items")
-        .select("id, nome, quantidade, categoria, comprado, preco")
+        .select("id, nome, quantidade, categoria, comprado, preco, urgente")
         .eq("list_id", activeList.id)
         .order("criado_em", { ascending: true });
 
@@ -167,6 +167,10 @@ export const registerListTools = (server: unknown) => {
         quantidade: z.string().default("1"),
         categoria: z.string().default("Outros"),
         preco: z.number().min(0).max(100000).optional(),
+        urgente: z
+          .boolean()
+          .default(false)
+          .describe("Se true, marca o item como urgente na lista de compras (default false)"),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -211,6 +215,7 @@ export const registerListTools = (server: unknown) => {
         categoria: (args as { categoria: string }).categoria,
         preco: (args as { preco?: number }).preco ?? null,
         comprado: false,
+        urgente: (args as { urgente?: boolean }).urgente ?? false,
         criado_por: userId,
       });
 
@@ -384,7 +389,7 @@ export const registerListTools = (server: unknown) => {
       if (typedArgs.dry_run) {
         const { data: listItems, error: itemsError } = await supabase
           .from("items")
-          .select("id, nome, quantidade, categoria, comprado, preco")
+          .select("id, nome, quantidade, categoria, comprado, preco, urgente")
           .eq("list_id", typedArgs.list_id)
           .order("criado_em", { ascending: true });
 
@@ -403,6 +408,7 @@ export const registerListTools = (server: unknown) => {
           categoria: string;
           comprado: boolean;
           preco: number | null;
+          urgente?: boolean;
         }>;
         const boughtItems = rows.filter((item) => item.comprado);
         const pendingItems = rows.filter((item) => !item.comprado);
