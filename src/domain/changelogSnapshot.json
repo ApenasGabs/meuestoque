@@ -1,5 +1,64 @@
 [
   {
+    "version": "1.46.4",
+    "date": "2026-12-23",
+    "features": [],
+    "fixes": [
+      "**list:** 🐛 fallback resiliente quando coluna urgente nao existe no schema"
+    ]
+  },
+  {
+    "version": "1.46.3",
+    "date": "2026-12-23",
+    "features": [],
+    "fixes": [
+      "**e2e:** use app-updates-close-button to dismiss modal"
+    ]
+  },
+  {
+    "version": "1.46.2",
+    "date": "2026-12-23",
+    "features": [],
+    "fixes": [
+      "**e2e:** increase timeout when dismissing app-updates-modal"
+    ]
+  },
+  {
+    "version": "1.46.1",
+    "date": "2026-12-23",
+    "features": [],
+    "fixes": [
+      "**e2e:** dismiss app-updates-modal if visible in auth-and-core-flow"
+    ]
+  },
+  {
+    "version": "1.46.0",
+    "date": "2026-12-23",
+    "features": [
+      "✨ flag urgente na lista de compras e parser rapido (GH [#121](https://github.com/ApenasGabs/meuestoque/issues/121))",
+      "✨ modal de novidades responsivo e card Sobre o App em /profile (GH [#122](https://github.com/ApenasGabs/meuestoque/issues/122))"
+    ],
+    "fixes": [
+      "**list:** evitar truncamento do nome em itens urgentes no mobile"
+    ]
+  },
+  {
+    "version": "1.45.0",
+    "date": "2026-12-23",
+    "features": [
+      "**mcp:** ✨ parser Edge-safe de CHANGELOG, profiles.last_seen_*_version e tools de novidades (Refs [#122](https://github.com/ApenasGabs/meuestoque/issues/122))"
+    ],
+    "fixes": []
+  },
+  {
+    "version": "1.44.0",
+    "date": "2026-12-23",
+    "features": [
+      "✨ suporte backend e MCP para flag urgente em items (GH [#121](https://github.com/ApenasGabs/meuestoque/issues/121))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.43.1",
     "date": "2026-12-22",
     "features": [],
@@ -116,71 +175,5 @@
       "**ux:** 🐛 ajusta respiro de cards, microcopy contextual e alinhamentos finais (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
       "**ux:** 🐛 polimento visual, respiro de cards e microcopy contextual (Closes [#94](https://github.com/ApenasGabs/meuestoque/issues/94))"
     ]
-  },
-  {
-    "version": "1.36.0",
-    "date": "2026-12-09",
-    "features": [
-      "**nav:** ✨ bottom bar simetrica, nav desktop no Navbar e touch targets 44px (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))"
-    ],
-    "fixes": [
-      "**theme:** 🐛 unifica DEFAULT_THEME, isola override WCAG e melhora ThemeSelector (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**ui:** 🐛 temas, contraste WCAG, navegação responsiva e touch targets (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))"
-    ]
-  },
-  {
-    "version": "1.35.2",
-    "date": "2026-12-09",
-    "features": [],
-    "fixes": [
-      "🐛 libera scroll do body ao fechar Modal por ESC ou voltar do Android (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "🐛 move CSS legado do index.css para [@layer](https://github.com/layer) e remove width 100vw (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94)) ([f5ef422](https://github.com/ApenasGabs/meuestoque/commit/f5ef4223858cea85f408f4c5e853810f02566432)), closes [html/body/#root](https://github.com/html/body//issues/root) [#e5e0d8](https://github.com/ApenasGabs/meuestoque/issues/e5e0d8)",
-      "🐛 safe-area da barra inferior, min-h-screen duplicado e h1 sem estilo (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**auth,profile:** 🐛 corrida pos-login, fallback/migration de profiles e changelog seguro (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**list:** 🐛 parser pt-BR com virgula, quebra do lapis, formatacao BRL e toast compacto (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**stock:** 🐛 elimina dupla contagem, corrige barra verde e adiciona filtro Vencendo (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**ui:** 🐛 acessibilidade em Drawer/Input/Toast, ref-count scroll lock e Analytics condicional (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**ux:** 🐛 fase 2 CSS legado, a11y base e correções P0 (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))"
-    ]
-  },
-  {
-    "version": "1.35.1",
-    "date": "2026-12-08",
-    "features": [],
-    "fixes": [
-      "**mcp:** hardening consolidado pós-auditoria retroativa (APE-1074)"
-    ]
-  },
-  {
-    "version": "1.35.0",
-    "date": "2026-12-08",
-    "features": [
-      "**mcp:** ✨ suportar perfis sob demanda e structuredContent padronizado (Pacote 3/3)"
-    ],
-    "fixes": []
-  },
-  {
-    "version": "1.34.0",
-    "date": "2026-12-08",
-    "features": [
-      "**mcp:** busca, paginação, modo compacto, get_context e list_id na lista vazia (Pacote 2/3)"
-    ],
-    "fixes": []
-  },
-  {
-    "version": "1.33.1",
-    "date": "2026-12-08",
-    "features": [],
-    "fixes": [
-      "**mcp:** standardize isError responses, annotations, Zod limits, and dry_run (Pacote 1/3)"
-    ]
-  },
-  {
-    "version": "1.33.0",
-    "date": "2026-12-08",
-    "features": [
-      "**mcp:** adicionar tools MCP para Produtos Congelados (freezer_items) ([#85](https://github.com/ApenasGabs/meuestoque/issues/85)) ([f8cef1a](https://github.com/ApenasGabs/meuestoque/commit/f8cef1a6f8932f79c747c402e13004b2030d729e)), closes [#84](https://github.com/ApenasGabs/meuestoque/issues/84) [#84](https://github.com/ApenasGabs/meuestoque/issues/84) [#84](https://github.com/ApenasGabs/meuestoque/issues/84)"
-    ],
-    "fixes": []
   }
 ]

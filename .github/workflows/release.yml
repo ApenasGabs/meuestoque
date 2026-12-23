@@ -326,6 +326,16 @@ jobs:
           echo "Baixando Chromium e dependências do Ubuntu (--with-deps)..."
           npx playwright install --with-deps chromium
 
+      - name: 🗄️ Validar Paridade de Schema no Supabase
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          E2E_SUPABASE_URL: ${{ secrets.E2E_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}
+        run: npm run verify:schema
+
       - name: 🎭 Executar Playwright
         env:
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
