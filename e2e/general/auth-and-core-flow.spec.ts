@@ -127,8 +127,9 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
     await page.getByRole("textbox", { name: "Data de validade" }).fill(tomorrowIso);
     await page.getByRole("button", { name: "Salvar validade" }).click();
     await expect(page.getByRole("heading", { name: "Data de validade" })).toHaveCount(0);
+    await expect(stockCard.getByText("Validade?")).toHaveCount(0);
 
-    const removeButton = page.getByRole("button", { name: `Remover ${stockItemName}` });
+    const removeButton = stockCard.getByRole("button", { name: `Remover ${stockItemName}` });
     await expect(removeButton).toBeVisible();
     await removeButton.click();
     await page.getByRole("button", { name: "Remover", exact: true }).click();
