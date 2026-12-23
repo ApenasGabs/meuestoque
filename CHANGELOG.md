@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.46.2](https://github.com/ApenasGabs/meuestoque/compare/v1.46.1...v1.46.2) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* **e2e:** increase timeout when dismissing app-updates-modal ([189d8f9](https://github.com/ApenasGabs/meuestoque/commit/189d8f9c841eaab55fc0c65b693a922ba3a713e8))
+
 ## [1.46.1](https://github.com/ApenasGabs/meuestoque/compare/v1.46.0...v1.46.1) (2026-12-23)
 
 ### 🐛 Bug Fixes
