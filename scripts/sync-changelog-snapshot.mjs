@@ -63,10 +63,12 @@ export const main = (argv = process.argv.slice(2)) => {
     return 1;
   }
 
-  console.log(
-    result.changed
-      ? `Synced changelogSnapshot.json (${result.count} releases, latest v${result.latestVersion ?? "unknown"}).`
-      : `changelogSnapshot.json already up to date (v${result.latestVersion ?? "unknown"}).`,
+  process.stdout.write(
+    `${
+      result.changed
+        ? `Synced changelogSnapshot.json (${result.count} releases, latest v${result.latestVersion ?? "unknown"}).`
+        : `changelogSnapshot.json already up to date (v${result.latestVersion ?? "unknown"}).`
+    }\n`,
   );
   return 0;
 };

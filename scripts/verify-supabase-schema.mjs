@@ -107,7 +107,11 @@ const signInForAccessToken = async (
  * @returns {Promise<{ ok: boolean, code: number, failures: Array<{ table: string, select: string, migration: string, status: number, errorCode?: string, message: string }> }>}
  */
 export const verifySupabaseSchema = async (options = {}) => {
-  if (!options.supabaseUrl && !options.anonKey && !options.serviceRoleKey) {
+  if (
+    options.supabaseUrl === undefined &&
+    options.anonKey === undefined &&
+    options.serviceRoleKey === undefined
+  ) {
     loadLocalEnvIfPresent();
   }
 
@@ -227,8 +231,8 @@ export const main = async () => {
     return result.code;
   }
 
-  console.log(
-    `Supabase schema parity OK (${REQUIRED_SCHEMA_CHECKS.length} checks verified).`,
+  process.stdout.write(
+    `Supabase schema parity OK (${REQUIRED_SCHEMA_CHECKS.length} checks verified).\n`,
   );
   return EXIT_CODES.SUCCESS;
 };

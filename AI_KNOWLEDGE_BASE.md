@@ -59,7 +59,7 @@ graph TD
 #### Arquivos Modificados / Criados
 | Arquivo | Mudança / Propósito |
 |---|---|
-| `src/domain/changelogParser.mjs` + `.d.ts` | Fonte única do parser Keep-a-Changelog (sem deps Node/DOM), compartilhada entre scripts Node, Vite e Edge/Browser |
+| `src/domain/changelogParser.mjs` + `.d.mts` | Fonte única do parser Keep-a-Changelog (sem deps Node/DOM), compartilhada entre scripts Node, Vite e Edge/Browser |
 | `src/domain/changelog.ts` | Re-exporta o parser compartilhado preservando assinaturas TypeScript |
 | `scripts/sync-changelog-snapshot.mjs` | Regenera `src/domain/changelogSnapshot.json` a partir do `CHANGELOG.md` (modo idempotente + `--check`) |
 | `scripts/verify-supabase-schema.mjs` | Valida no PostgREST remoto a presença das colunas/tabelas das migrations críticas (`items.urgente`, `profiles.last_seen_*_version`, `stock_incidents`, `beverage_items`) |
