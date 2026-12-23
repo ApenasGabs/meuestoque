@@ -60,8 +60,8 @@ const dismissAppUpdatesModalIfVisible = async (page: Page): Promise<void> => {
     .catch(() => false);
 
   if (isVisible) {
-    await modal.getByRole("button", { name: "Entendi" }).click();
-    await expect(modal).toBeHidden({ timeout: 15000 });
+    await modal.getByTestId("app-updates-close-button").click();
+    await expect(modal).toBeHidden();
   }
 };
 
