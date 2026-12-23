@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.44.0](https://github.com/ApenasGabs/meuestoque/compare/v1.43.1...v1.44.0) (2026-12-23)
+
+### ✨ Features
+
+* ✨ suporte backend e MCP para flag urgente em items (GH [#121](https://github.com/ApenasGabs/meuestoque/issues/121)) ([322a9b9](https://github.com/ApenasGabs/meuestoque/commit/322a9b924324783941ba9d530b8f178265510554))
+
+### 📚 Documentation
+
+* 📝 registrar suporte backend e MCP para flag urgente (GH [#121](https://github.com/ApenasGabs/meuestoque/issues/121)) ([9c3d0e6](https://github.com/ApenasGabs/meuestoque/commit/9c3d0e60a32bb8c1594d886e2b7c2e47064718b4))
+
 ## [1.43.1](https://github.com/ApenasGabs/meuestoque/compare/v1.43.0...v1.43.1) (2026-12-22)
 
 ### 🐛 Bug Fixes
