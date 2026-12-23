@@ -259,17 +259,57 @@ export async function ensureActiveListForGroup(groupId: string): Promise<Shoppin
   return data;
 }
 
+const isMissingUrgentColumnError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean => {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const message = (error.message ?? "").toLowerCase();
+  if (!message.includes("urgente")) return false;
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    message.includes("does not exist") ||
+    message.includes("schema cache")
+  );
+};
+
+const stripUrgente = <T extends { urgente?: boolean }>(payload: T): Omit<T, "urgente"> => {
+  const copy = { ...payload };
+  delete copy.urgente;
+  return copy;
+};
+
+const LIST_ITEMS_SELECT_BASE =
+  "id, nome, marca, produto_base, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, criado_por, list_id, criado_em, data_validade, nao_aplica_validade, product_id, pack_label, pack_size, pack_unit";
+const LIST_ITEMS_SELECT_WITH_URGENT = `${LIST_ITEMS_SELECT_BASE}, urgente`;
+
 export async function loadListItems(listId: string): Promise<ItemRecord[]> {
   const { data, error } = await supabase
     .from("items")
-    .select(
-      "id, nome, marca, produto_base, quantidade, quantidade_num, unidade, categoria, comprado, urgente, preco, preco_unitario, preco_total, criado_por, list_id, criado_em, data_validade, nao_aplica_validade, product_id, pack_label, pack_size, pack_unit",
-    )
+    .select(LIST_ITEMS_SELECT_WITH_URGENT)
     .eq("list_id", listId)
     .order("criado_em", { ascending: true });
 
-  if (error) throw new Error(error.message);
-  return (data ?? []) as ItemRecord[];
+  if (!error) {
+    return (data ?? []) as ItemRecord[];
+  }
+
+  if (!isMissingUrgentColumnError(error)) {
+    throw new Error(error.message);
+  }
+
+  const { data: fallbackData, error: fallbackError } = await supabase
+    .from("items")
+    .select(LIST_ITEMS_SELECT_BASE)
+    .eq("list_id", listId)
+    .order("criado_em", { ascending: true });
+
+  if (fallbackError) throw new Error(fallbackError.message);
+  return ((fallbackData ?? []) as ItemRecord[]).map((item) => ({
+    ...item,
+    urgente: false,
+  }));
 }
 
 export interface AddListItemInput {
@@ -294,7 +334,7 @@ export interface AddListItemInput {
 export async function addListItem(input: AddListItemInput): Promise<void> {
   const parsed = parseListQuantityLabel(input.quantidade);
   const parts = extractProductParts(input.nome);
-  const { error } = await supabase.from("items").insert({
+  const basePayload = {
     list_id: input.listId,
     nome: input.nome,
     marca: parts.brand,
@@ -308,14 +348,25 @@ export async function addListItem(input: AddListItemInput): Promise<void> {
     preco_unitario: input.precoUnitario ?? null,
     preco_total: input.precoTotal ?? input.price ?? null,
     comprado: input.comprado ?? false,
-    urgente: input.urgente ?? false,
     criado_por: input.createdBy ?? null,
     pack_label: input.packLabel ?? null,
     pack_size: input.packSize ?? null,
     pack_unit: input.packUnit ?? null,
+  };
+
+  const { error } = await supabase.from("items").insert({
+    ...basePayload,
+    urgente: input.urgente ?? false,
   });
 
-  if (error) throw new Error(error.message);
+  if (!error) return;
+
+  if (!isMissingUrgentColumnError(error)) {
+    throw new Error(error.message);
+  }
+
+  const { error: fallbackError } = await supabase.from("items").insert(basePayload);
+  if (fallbackError) throw new Error(fallbackError.message);
 }
 
 /**
@@ -564,7 +615,15 @@ export async function duplicateShoppingListToActive(
   const { error } = await supabase.from("items").insert(itemsToInsert);
 
   if (error) {
-    throw new Error(error.message);
+    if (!isMissingUrgentColumnError(error)) {
+      throw new Error(error.message);
+    }
+
+    const itemsWithoutUrgente = itemsToInsert.map(stripUrgente);
+    const { error: fallbackError } = await supabase.from("items").insert(itemsWithoutUrgente);
+    if (fallbackError) {
+      throw new Error(fallbackError.message);
+    }
   }
 
   return { targetListId: activeList.id, duplicatedCount: itemsToInsert.length };
@@ -620,12 +679,44 @@ export async function finishShoppingList(
     // Fallback para implementação legada quando a RPC ainda não estiver disponível.
   }
 
-  const { data: items, error: itemsError } = await supabase
+  const finishItemsSelectBase =
+    "id, nome, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, criado_por, data_validade, pack_label, pack_size, pack_unit";
+  const initialItemsResult = await supabase
     .from("items")
-    .select(
-      "id, nome, quantidade, quantidade_num, unidade, categoria, comprado, urgente, preco, preco_unitario, preco_total, criado_por, data_validade, pack_label, pack_size, pack_unit",
-    )
+    .select(`${finishItemsSelectBase}, urgente`)
     .eq("list_id", listId);
+
+  let items = initialItemsResult.data as Array<{
+    id: string;
+    nome: string;
+    quantidade: string;
+    quantidade_num?: number | null;
+    unidade?: string | null;
+    categoria: string;
+    comprado: boolean;
+    urgente?: boolean;
+    preco: number | null;
+    preco_unitario: number | null;
+    preco_total: number | null;
+    criado_por: string | null;
+    data_validade: string | null;
+    pack_label?: string | null;
+    pack_size?: number | null;
+    pack_unit?: string | null;
+  }> | null;
+  let itemsError = initialItemsResult.error;
+
+  if (itemsError && isMissingUrgentColumnError(itemsError)) {
+    const fallbackItemsResult = await supabase
+      .from("items")
+      .select(finishItemsSelectBase)
+      .eq("list_id", listId);
+    items = (fallbackItemsResult.data ?? []).map((item) => ({
+      ...item,
+      urgente: false,
+    }));
+    itemsError = fallbackItemsResult.error;
+  }
 
   if (itemsError) throw new Error(itemsError.message);
 
@@ -870,21 +961,32 @@ export async function finishShoppingList(
   const nextList = await ensureActiveListForGroup(groupId);
 
   if (pendingItems.length > 0) {
-    const { error: pendingInsertError } = await supabase.from("items").insert(
-      pendingItems.map((item) => ({
-        list_id: nextList.id,
-        nome: item.nome,
-        quantidade: item.quantidade,
-        categoria: item.categoria,
-        preco: item.preco,
-        comprado: false,
-        urgente: item.urgente ?? false,
-        criado_por: item.criado_por,
-      })),
-    );
+    const pendingPayload = pendingItems.map((item) => ({
+      list_id: nextList.id,
+      nome: item.nome,
+      quantidade: item.quantidade,
+      categoria: item.categoria,
+      preco: item.preco,
+      comprado: false,
+      urgente: item.urgente ?? false,
+      criado_por: item.criado_por,
+    }));
+
+    const { error: pendingInsertError } = await supabase.from("items").insert(pendingPayload);
 
     if (pendingInsertError) {
-      throw new Error(pendingInsertError.message);
+      if (!isMissingUrgentColumnError(pendingInsertError)) {
+        throw new Error(pendingInsertError.message);
+      }
+
+      const pendingWithoutUrgente = pendingPayload.map(stripUrgente);
+      const { error: fallbackInsertError } = await supabase
+        .from("items")
+        .insert(pendingWithoutUrgente);
+
+      if (fallbackInsertError) {
+        throw new Error(fallbackInsertError.message);
+      }
     }
   }
 
