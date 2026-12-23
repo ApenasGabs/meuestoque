@@ -43,6 +43,47 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (23/12/2026) Novidades do App — Modal/Bottom Sheet Responsivo e Card Sobre o App (GH #122 / APE-2355)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[ComprasWebShell.tsx] --> B[useAppUpdatesStore]
+    B --> C[(profiles.last_seen_app_version)]
+    B --> D[localStorage fallback]
+    B --> E[WhatsNewModal.tsx]
+    F[ProfilePage.tsx - Sobre o App] --> B
+    G[src/utils/changelogFormat.tsx] --> E
+    G --> F
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/utils/changelogFormat.tsx` | Helpers compartilhados `resolveAppVersion`, `resolveAppChangelog`, `formatChangelogDate` e `renderChangelogText` |
+| `src/stores/appUpdatesStore.ts` | Store Zustand gerenciando abertura do modal, leitura/escrita em `profiles.last_seen_app_version` e fallback em `localStorage` |
+| `src/components/WhatsNewModal/WhatsNewModal.tsx` | Bottom sheet responsivo (`360×680`) / modal centralizado (`768×1024`, `1440×900`) com corpo rolável, rodapé fixo `Entendi` e estados Loading/Empty/Error |
+| `src/ComprasWebShell.tsx` | Dispara `checkAppUpdates(userId)` após sessão autenticada e renderiza `<WhatsNewModal />` |
+| `src/pages/ProfilePage.tsx` | Atualiza card `Sobre o App` com badge `Atualizado`, destaque da versão mais recente e botão `Reabrir resumo da versão atual` |
+| `src/stores/appUpdatesStore.test.ts` | Testes unitários de leitura, persistência e fallback local do store |
+| `src/components/WhatsNewModal/WhatsNewModal.test.tsx` | Testes de componente cobrindo renderização, estados e scroll lock |
+| `src/pages/ProfilePage.test.tsx` | Teste do card `Sobre o App` e reabertura do modal |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Ao autenticar em ComprasWebShell, compara currentVersion com profiles.last_seen_app_version (ou localStorage em caso de falha).
+REGRA 2: Se divergir, abre WhatsNewModal (bottom sheet mobile com sticky footer Entendi; modal centralizado em tablet/desktop).
+REGRA 3: Ao confirmar em Entendi, grava imediatamente em localStorage e atualiza profiles.last_seen_app_version; se o Supabase falhar, exibe alerta com Tentar novamente mantendo persistência local.
+```
+
+#### Comportamento
+- Usuário autenticado vê o resumo da nova versão uma única vez por versão, sem cortes em `360×680`.
+- Em `/profile`, o card `Sobre o App` exibe o badge `Atualizado`, a versão atual, histórico rolável e botão para reabrir o modal.
+
+#### Checklist de Aceite
+- [x] `npm run lint`, `npm run typecheck`, `npm test` (64 arquivos / 494 testes) e `npm run build` verdes.
+- [x] Protótipo `NOV-01..06` respeitado integralmente.
+
 ### 📝 (23/12/2026) Novidades do App — Parser Edge-safe, profiles.last_seen_*_version e MCP (GH #122 / APE-2353)
 
 #### Arquitetura

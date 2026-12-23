@@ -4,6 +4,7 @@ import { Button } from "./components/Button/Button";
 import { Footer } from "./components/Footer/Footer";
 import { Navbar } from "./components/Navbar/Navbar";
 import { PriceAlarmsDrawer } from "./components/PriceAlarmsDrawer/PriceAlarmsDrawer";
+import { WhatsNewModal } from "./components/WhatsNewModal/WhatsNewModal";
 import { PublicOnly, RequireAuth, RequireGroup } from "./components/RouteGuards";
 import { Toast } from "./components/Toast/Toast";
 import { useAppTitleSync } from "./hooks/useAppTitleSync";
@@ -17,6 +18,7 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { StockItemDetailsPage } from "./pages/StockItemDetailsPage";
 import { StockPageNew } from "./pages/StockPageNew";
 import { useAuthStore } from "./stores/authStore";
+import { useAppUpdatesStore } from "./stores/appUpdatesStore";
 import { useGroupStore } from "./stores/groupStore";
 import { supabase } from "./lib/supabase";
 import { usePriceAlarmStore } from "./stores/priceAlarmStore";
@@ -79,12 +81,30 @@ export const ComprasWebShell = () => {
   const priceAlarmNotifications = usePriceAlarmStore((state) => state.notifications);
   const activeAlarmToastMessage = usePriceAlarmStore((state) => state.activeToastMessage);
   const dismissAlarmToast = usePriceAlarmStore((state) => state.dismissToast);
+  const whatsNewOpen = useAppUpdatesStore((state) => state.modalOpen);
+  const whatsNewLoading = useAppUpdatesStore((state) => state.loading);
+  const whatsNewSaving = useAppUpdatesStore((state) => state.saving);
+  const whatsNewSyncError = useAppUpdatesStore((state) => state.syncError);
+  const checkAppUpdates = useAppUpdatesStore((state) => state.checkAppUpdates);
+  const closeWhatsNewModal = useAppUpdatesStore((state) => state.closeModal);
+  const markVersionSeen = useAppUpdatesStore((state) => state.markVersionSeen);
+  const resetAppUpdates = useAppUpdatesStore((state) => state.reset);
   const unreadAlarmCount = groupId
     ? priceAlarmNotifications.filter((n) => n.groupId === groupId && !n.read).length
     : 0;
   const freezerAlertCount = groupId
     ? computeFreezerSummary(freezerItems.filter((item) => item.group_id === groupId)).alertCount
     : 0;
+
+  useEffect(() => {
+    if (!ready || !userId) {
+      if (!userId) {
+        resetAppUpdates();
+      }
+      return;
+    }
+    void checkAppUpdates(userId);
+  }, [ready, userId, checkAppUpdates, resetAppUpdates]);
 
   useEffect(() => {
     if (!ready || !userId || !groupId) return;
@@ -247,6 +267,17 @@ export const ComprasWebShell = () => {
       </Toast>
 
       <PriceAlarmsDrawer />
+
+      <WhatsNewModal
+        open={whatsNewOpen}
+        loading={whatsNewLoading}
+        saving={whatsNewSaving}
+        syncError={whatsNewSyncError}
+        onClose={() => closeWhatsNewModal(userId)}
+        onConfirm={() => {
+          void markVersionSeen(userId);
+        }}
+      />
 
       <main className="flex-1">
         <Routes>

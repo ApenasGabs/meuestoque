@@ -23,29 +23,16 @@ import {
   type MemberRecord,
 } from "../lib/webData";
 import { useAuthStore } from "../stores/authStore";
+import { useAppUpdatesStore } from "../stores/appUpdatesStore";
 import { useGroupStore } from "../stores/groupStore";
 import { useFreezerStore } from "../stores/freezerStore";
 import { useStockStore } from "../stores/stockStore";
-import { parseInlineMarkdown } from "../utils/inlineMarkdown";
-
-const renderChangelogText = (line: string): ReactElement[] =>
-  parseInlineMarkdown(line).map((token, index) => {
-    if (token.type === "bold") {
-      return (
-        <strong key={index} className="font-semibold text-base-content">
-          {token.value}
-        </strong>
-      );
-    }
-    if (token.type === "code") {
-      return (
-        <code key={index} className="rounded bg-base-200 px-1 py-0.5 text-xs font-mono break-all">
-          {token.value}
-        </code>
-      );
-    }
-    return <span key={index}>{token.value}</span>;
-  });
+import {
+  formatChangelogDate,
+  renderChangelogText,
+  resolveAppChangelog,
+  resolveAppVersion,
+} from "../utils/changelogFormat";
 
 export const ProfilePage = (): ReactElement => {
   const navigate = useNavigate();
@@ -69,6 +56,9 @@ export const ProfilePage = (): ReactElement => {
   const { isShared } = useAppMode();
   const appTitle = isShared ? "NossoEstoque" : "MeuEstoque";
   const appName = appTitle.toLowerCase();
+  const openWhatsNewModal = useAppUpdatesStore((state) => state.openModal);
+  const currentVersion = resolveAppVersion();
+  const changelogEntries = resolveAppChangelog();
 
   useEffect(() => {
     const loadProfileData = async (): Promise<void> => {
@@ -335,22 +325,42 @@ export const ProfilePage = (): ReactElement => {
         <CardBody className="min-w-0 py-2">
           <div className="flex items-center justify-between mb-3 gap-2">
             <h2 className="text-lg font-semibold text-base-content !mb-0">Sobre o App</h2>
-            <Badge variant="accent" className="font-mono text-xs shrink-0">
-              v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "1.7.0"}
-            </Badge>
+            <div className="flex items-center gap-2 shrink-0">
+              <Badge
+                variant="success"
+                size="sm"
+                className="font-semibold"
+                data-testid="profile-app-status-badge"
+              >
+                Atualizado
+              </Badge>
+              <Badge
+                variant="accent"
+                className="font-mono text-xs shrink-0"
+                data-testid="profile-app-version-badge"
+              >
+                v{currentVersion}
+              </Badge>
+            </div>
           </div>
 
           <div className="space-y-4 min-w-0">
             <h3 className="text-sm font-semibold text-base-content/80">Últimas Atualizações</h3>
             <div className="stack-list max-h-64 overflow-y-auto overflow-x-hidden pr-1 min-w-0">
-              {(typeof __APP_CHANGELOG__ !== "undefined" ? __APP_CHANGELOG__ : []).map((entry) => (
+              {changelogEntries.map((entry, index) => (
                 <article
                   key={entry.version}
-                  className="border border-base-300 p-3 rounded-lg bg-base-200/40 min-w-0 overflow-hidden"
+                  className={`border p-3 rounded-lg bg-base-200/40 min-w-0 overflow-hidden ${
+                    index === 0 ? "border-primary/40" : "border-base-300"
+                  }`}
                 >
                   <div className="flex justify-between items-center gap-2 mb-2 min-w-0">
-                    <strong className="text-base-content font-mono text-sm">v{entry.version}</strong>
-                    <span className="text-xs text-base-content/70 shrink-0">{entry.date}</span>
+                    <strong className="text-base-content font-mono text-sm">
+                      v{entry.version}
+                    </strong>
+                    <span className="text-xs text-base-content/70 shrink-0 tabular-nums">
+                      {formatChangelogDate(entry.date)}
+                    </span>
                   </div>
 
                   {entry.features && entry.features.length > 0 && (
@@ -386,6 +396,16 @@ export const ProfilePage = (): ReactElement => {
               ))}
             </div>
           </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full min-h-11 mt-4 border border-base-300"
+            onClick={openWhatsNewModal}
+            data-testid="profile-reopen-whats-new-button"
+          >
+            Reabrir resumo da versão atual
+          </Button>
         </CardBody>
       </Card>
     </main>
