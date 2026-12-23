@@ -297,7 +297,7 @@ export const ShoppingListItem = memo(({
         }}
       >
         {/* Linha 1: Checkbox + Nome + Info compacta (mobile) + Expand/Lixeira */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {listBulk ? (
             <Checkbox
               checked={selected}
@@ -363,7 +363,7 @@ export const ShoppingListItem = memo(({
               ) : (
                 <>
                   <span
-                    className={`text-sm font-medium truncate min-w-0 ${item.checked ? "line-through text-base-content/70" : ""}`}
+                    className={`text-sm font-medium break-words line-clamp-2 sm:truncate min-w-0 ${item.checked ? "line-through text-base-content/70" : ""}`}
                     title={product.name}
                     data-testid={`shopping-item-name-${item.id}`}
                   >
@@ -468,10 +468,10 @@ export const ShoppingListItem = memo(({
               }
               title={isUrgent ? "Remover urgência" : "Marcar como urgente"}
               data-testid={`shopping-item-urgent-${item.id}`}
-              className={`btn btn-xs p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0 font-bold ${
+              className={`btn btn-xs p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0 font-bold hidden sm:inline-flex ${
                 isUrgent
-                  ? "border border-error bg-error/10 text-error hover:bg-error/20 inline-flex"
-                  : "btn-ghost text-base-content/50 hover:text-error hidden sm:inline-flex"
+                  ? "border border-error bg-error/10 text-error hover:bg-error/20"
+                  : "btn-ghost text-base-content/50 hover:text-error"
               }`}
             >
               !
