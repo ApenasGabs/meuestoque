@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.46.1](https://github.com/ApenasGabs/meuestoque/compare/v1.46.0...v1.46.1) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* **e2e:** dismiss app-updates-modal if visible in auth-and-core-flow ([b295cc9](https://github.com/ApenasGabs/meuestoque/commit/b295cc9622ab76a636a03c4460e994d00e49c5bd))
+
 ## [1.46.0](https://github.com/ApenasGabs/meuestoque/compare/v1.45.0...v1.46.0) (2026-12-23)
 
 ### ✨ Features
