@@ -37,6 +37,23 @@ export const submitLogin = async (page: Page): Promise<void> => {
 };
 
 /**
+ * Registers a Playwright locator handler that automatically dismisses the
+ * "Novidades da versão" modal whenever it blocks interactions during E2E runs.
+ *
+ * @param page - Playwright page instance
+ */
+export const registerAppUpdatesModalHandler = async (page: Page): Promise<void> => {
+  const appUpdatesModal = page.getByTestId("app-updates-modal");
+  await page.addLocatorHandler(appUpdatesModal, async () => {
+    const confirmButton = page.getByTestId("app-updates-confirm-button");
+    if (await confirmButton.isVisible()) {
+      await confirmButton.click();
+      await appUpdatesModal.waitFor({ state: "hidden", timeout: 10000 });
+    }
+  });
+};
+
+/**
  * Performs the full login flow: navigate + fill + submit.
  *
  * @param page - Playwright page instance
@@ -48,6 +65,8 @@ export const performLogin = async (
   email: string,
   password: string
 ): Promise<void> => {
+  await registerAppUpdatesModalHandler(page);
+
   await navigateToLogin(page);
 
   // If already redirected (session restored), skip the form

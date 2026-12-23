@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { registerAppUpdatesModalHandler } from "../screens/auth.screen";
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -65,6 +66,8 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
     const uniqueId = Date.now();
     const listItemName = `e2e-item-lista-${uniqueId}`;
     const stockItemName = `e2e-item-estoque-${uniqueId}`;
+
+    await registerAppUpdatesModalHandler(page);
 
     await submitLogin(page, email, password);
 
