@@ -344,6 +344,15 @@ export async function toggleListItemPurchased(itemId: string, purchased: boolean
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Alterna o estado de urgencia de um item da lista de compras.
+ */
+export const toggleListItemUrgent = async (itemId: string, urgente: boolean): Promise<void> => {
+  const { error } = await supabase.from("items").update({ urgente }).eq("id", itemId);
+
+  if (error) throw new Error(error.message);
+};
+
 export async function updateListItemPrice(itemId: string, price: number | null): Promise<void> {
   const { error } = await supabase
     .from("items")

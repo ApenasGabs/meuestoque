@@ -20,6 +20,7 @@ import {
   finishShoppingList,
   loadListItems,
   toggleListItemPurchased,
+  toggleListItemUrgent,
   updateListItemName,
   updateListItemPrice,
   updateListItemUnitPrice,
@@ -244,6 +245,7 @@ export const ListPageNew = (): ReactElement => {
           totalPrice: item.preco_total,
           validityDate: item.data_validade,
           naoAplicaValidade: item.nao_aplica_validade,
+          urgente: Boolean(item.urgente),
           packLabel: item.pack_label ?? null,
           packSize: item.pack_size ?? null,
           packUnit: item.pack_unit ?? null,
@@ -294,6 +296,7 @@ export const ListPageNew = (): ReactElement => {
       category: string;
       packSize?: number | null;
       packUnit?: string | null;
+      urgente?: boolean;
     }): Promise<void> => {
       if (!listId) {
         setError("Lista não inicializada");
@@ -320,6 +323,7 @@ export const ListPageNew = (): ReactElement => {
           quantidade: quantityLabel,
           categoria: payload.category || matchedStockItem?.categoria || "Outros",
           price: payload.price,
+          urgente: Boolean(payload.urgente),
           createdBy: userId,
           packSize: payload.packSize ?? null,
           packUnit: payload.packUnit ?? null,
@@ -371,6 +375,34 @@ export const ListPageNew = (): ReactElement => {
           ),
         );
         setError(toggleError instanceof Error ? toggleError.message : "Falha ao atualizar item");
+      }
+    },
+    [listId],
+  );
+
+  const handleToggleItemUrgent = useCallback(
+    async (itemId: string): Promise<void> => {
+      const currentItems = shoppingItemsRef.current;
+      const targetItem = currentItems.find((item) => item.id === itemId);
+      if (!targetItem || !listId) return;
+
+      const newUrgentState = !targetItem.urgente;
+
+      setShoppingItems((prev) =>
+        prev.map((item) => (item.id === itemId ? { ...item, urgente: newUrgentState } : item)),
+      );
+
+      setError(null);
+
+      try {
+        await toggleListItemUrgent(itemId, newUrgentState);
+      } catch (toggleError) {
+        setShoppingItems((prev) =>
+          prev.map((item) =>
+            item.id === itemId ? { ...item, urgente: targetItem.urgente } : item,
+          ),
+        );
+        setError(toggleError instanceof Error ? toggleError.message : "Falha ao atualizar urgência");
       }
     },
     [listId],
@@ -970,6 +1002,7 @@ export const ListPageNew = (): ReactElement => {
           finalizeDisabled={saving || shoppingItems.length === 0}
           onSmartAdd={handleSmartAdd}
           onToggle={handleToggleItemChecked}
+          onToggleUrgent={handleToggleItemUrgent}
           onRemove={handleRemoveItem}
           onGenerateSmartList={handleGenerateSmartList}
           onFinalizeShopping={handleFinalizeShopping}

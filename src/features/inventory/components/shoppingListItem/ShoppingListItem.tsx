@@ -20,6 +20,7 @@ interface ShoppingListItemProps {
   item: InventoryShoppingListItem;
   product: InventoryProduct;
   onToggle: (id: string) => void;
+  onToggleUrgent?: (id: string) => void;
   onRemove: (id: string) => void;
   onUpdatePrice?: (id: string, value: number | null) => void;
   onUpdateUnitPrice?: (id: string, value: number | null) => void;
@@ -58,6 +59,7 @@ export const ShoppingListItem = memo(({
   item,
   product,
   onToggle,
+  onToggleUrgent,
   onRemove,
   onUpdatePrice,
   onUpdateUnitPrice,
@@ -258,9 +260,20 @@ export const ShoppingListItem = memo(({
     }
   };
 
+  const isUrgent = Boolean(item.urgente);
+  const isPendingUrgent = isUrgent && !item.checked;
+
   return (
     <Card
-      className={`shadow-none ${selected ? "border-primary bg-primary/5" : item.checked ? "bg-base-200/50 border-base-300" : "border-base-300"}`}
+      className={`shadow-none ${
+        selected
+          ? "border-primary bg-primary/5"
+          : item.checked
+            ? "bg-base-200/50 border-base-300"
+            : isPendingUrgent
+              ? "border-error/60 border-l-4 border-l-error bg-error/5"
+              : "border-base-300"
+      }`}
       onPointerDown={handleLongPressStart}
       onPointerUp={handleLongPressEnd}
       onPointerCancel={handleLongPressEnd}
@@ -376,11 +389,21 @@ export const ShoppingListItem = memo(({
                 </>
               )}
             </div>
-            {(item.checked || priceAlarm) && !isEditingName && (
+            {(item.checked || isUrgent || priceAlarm) && !isEditingName && (
               <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                 {item.checked && (
                   <Badge variant="success" size="sm" className="shrink-0 text-[11px] h-5">
                     No carrinho
+                  </Badge>
+                )}
+                {isUrgent && (
+                  <Badge
+                    variant="error"
+                    size="sm"
+                    className="shrink-0 text-[11px] h-5"
+                    data-testid={`shopping-item-urgent-badge-${item.id}`}
+                  >
+                    Urgente
                   </Badge>
                 )}
                 {priceAlarm && (
@@ -429,6 +452,31 @@ export const ShoppingListItem = memo(({
               )}
             </div>
           </div>
+
+          {onToggleUrgent && !listBulk && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleUrgent(item.id);
+              }}
+              aria-pressed={isUrgent}
+              aria-label={
+                isUrgent
+                  ? `Remover urgência de ${product.name}`
+                  : `Marcar ${product.name} como urgente`
+              }
+              title={isUrgent ? "Remover urgência" : "Marcar como urgente"}
+              data-testid={`shopping-item-urgent-${item.id}`}
+              className={`btn btn-xs p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0 font-bold ${
+                isUrgent
+                  ? "border border-error bg-error/10 text-error hover:bg-error/20 inline-flex"
+                  : "btn-ghost text-base-content/50 hover:text-error hidden sm:inline-flex"
+              }`}
+            >
+              !
+            </button>
+          )}
 
           {onConfigureAlarm && !listBulk && (
             <button
@@ -644,6 +692,27 @@ export const ShoppingListItem = memo(({
             <span className="text-[10px] text-base-content/70">
               (rende {product.packSize} {baseUnit})
             </span>
+          </div>
+        )}
+
+        {onToggleUrgent && !listBulk && isExpanded && (
+          <div className="sm:hidden mt-2 ml-6">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleUrgent(item.id);
+              }}
+              aria-pressed={isUrgent}
+              data-testid={`shopping-item-urgent-mobile-${item.id}`}
+              className={`btn btn-sm w-full min-h-11 h-11 justify-start text-xs font-semibold ${
+                isUrgent
+                  ? "border border-error bg-error/10 text-error hover:bg-error/20"
+                  : "btn-ghost border border-base-300 text-base-content/80"
+              }`}
+            >
+              {isUrgent ? "! Urgente ativado (toque para remover)" : "! Marcar como urgente"}
+            </button>
           </div>
         )}
       </CardBody>

@@ -7,6 +7,7 @@ export interface SmartShoppingDraft {
   hasQuantity: boolean;
   packSize: number | null;
   packUnit: Unit | null;
+  urgente: boolean;
 }
 
 const parseLocalizedNumber = (raw: string): number | null => {
@@ -80,12 +81,26 @@ const splitSmartFields = (raw: string): string[] => {
  * Parses the quick-add shopping list input supporting both:
  * - Comma/semicolon separated fields: "Pao, 2, 8,50", "Banana, 1,5, 6,90", "Leite, 2x1L, 11,90"
  * - Natural input with BRL currency: "Arroz Integral 5kg R$ 28,90"
+ * - Urgent flag via leading "!" or keyword "urgente": "! Leite, 2, 11,90", "Leite urgente"
  */
 export const parseQuickShoppingInput = (
   rawInput: string,
   defaultUnit: Unit = "Un",
 ): SmartShoppingDraft => {
-  const parts = splitSmartFields(rawInput);
+  let workingInput = rawInput.trim();
+  let urgente = false;
+
+  if (workingInput.startsWith("!")) {
+    urgente = true;
+    workingInput = workingInput.replace(/^!+\s*/, "");
+  }
+
+  if (/\burgente\b/i.test(workingInput)) {
+    urgente = true;
+    workingInput = workingInput.replace(/\burgente\b/gi, "").replace(/\s{2,}/g, " ").trim();
+  }
+
+  const parts = splitSmartFields(workingInput);
 
   if (parts.length === 0) {
     return {
@@ -95,6 +110,7 @@ export const parseQuickShoppingInput = (
       hasQuantity: false,
       packSize: null,
       packUnit: null,
+      urgente,
     };
   }
 
@@ -144,5 +160,6 @@ export const parseQuickShoppingInput = (
     hasQuantity,
     packSize,
     packUnit,
+    urgente,
   };
 };
