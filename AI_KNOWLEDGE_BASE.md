@@ -43,6 +43,85 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (23/12/2026) Novidades do App — Modal/Bottom Sheet Responsivo e Card Sobre o App (GH #122 / APE-2355)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[ComprasWebShell] --> B[useAppUpdatesStore]
+    B --> C[localStorage fallback]
+    B --> D[(public.profiles.last_seen_app_version)]
+    A --> E[AppUpdatesModal - Bottom Sheet / Modal]
+    F[ProfilePage - Sobre o App] --> B
+    F --> E
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/stores/appUpdatesStore.ts` | Store Zustand com verificação de `profiles.last_seen_app_version`, fallback em `localStorage`, estado de erro/sincronização e reabertura manual |
+| `src/utils/changelogText.tsx` | Helpers compartilhados `renderChangelogText` e `formatReleaseDate` |
+| `src/components/AppUpdatesModal/AppUpdatesModal.tsx` | Bottom sheet em mobile (`modal-bottom`) e modal centralizado em tablet/desktop (`md:modal-middle`) com corpo rolável e rodapé fixo `Entendi` (`min-h-11`) |
+| `src/ComprasWebShell.tsx` | Dispara `checkUnreadUpdates` após autenticação e renderiza `AppUpdatesModal` + `Toast` de confirmação |
+| `src/pages/ProfilePage.tsx` | Atualiza card `Sobre o App` com badge `Atualizado`, destaque da release atual, histórico rolável e botão `Reabrir resumo da versão atual` |
+| `src/stores/appUpdatesStore.test.ts` | Testes unitários de leitura/escrita em Supabase e fallback em `localStorage` |
+| `src/components/AppUpdatesModal/AppUpdatesModal.test.tsx` | Testes do modal nos estados normal, loading, empty, erro de sincronização e fechamento |
+| `src/pages/ProfilePage.test.tsx` | Teste do card `Sobre o App` e reabertura do modal |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Ao autenticar em ComprasWebShell, se localStorage já contém currentVersion, não exibe o modal; caso contrário consulta public.profiles.last_seen_app_version.
+REGRA 2: Se remoto === currentVersion, sincroniza localStorage e mantém fechado; se diferente/nulo (ou erro com localStorage desatualizado), exibe AppUpdatesModal.
+REGRA 3: Ao clicar em Entendi, grava imediatamente em localStorage e tenta atualizar public.profiles.last_seen_app_version; se falhar, mantém localmente e exibe banner de erro com Tentar novamente.
+```
+
+#### Comportamento
+- Mobile (`< 768px`, incluindo `360×680` e `375×812`): bottom sheet com drag handle, corpo rolável e rodapé fixo (`sticky footer`) com botão `Entendi` (`min-h-11`).
+- Tablet/Desktop (`>= 768px`): modal centralizado (`max-w-lg`) com scrim.
+- `/profile`: card `Sobre o App` exibe versão atual, badge `Atualizado`, histórico rolável e botão `Reabrir resumo da versão atual`.
+
+#### Checklist de Aceite
+- [x] `npm run lint`, `npm run typecheck`, `npm test` e `npm run build` passando
+- [x] Cobertura de testes para `appUpdatesStore`, `AppUpdatesModal` e `ProfilePage`
+
+### 📝 (23/12/2026) Flag Urgente (/list) — Parser (!/urgente), ordenação, filtros e ShoppingListItem (GH #121 / APE-2354)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[quickShoppingParser.ts - ! / urgente] --> B[ShoppingListView.tsx - smart-draft-preview & Toggle]
+    B --> C[ListPageNew.tsx - handleSmartAdd / handleToggleItemUrgent]
+    C --> D[webData.ts - addListItem / toggleListItemUrgent]
+    B --> E[Ordenacao URGENTES -> DEMAIS ITENS -> NO CARRINHO]
+    E --> F[ShoppingListItem.tsx - border-l-error + Badge Urgente]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/quickShoppingParser.ts` | Suporte ao prefixo `!` e palavra-chave `urgente` retornando `urgente: boolean` em `SmartShoppingDraft` |
+| `src/lib/webData.ts` | Adicionado `toggleListItemUrgent(itemId, urgente)` |
+| `src/pages/ListPageNew.tsx` | Mapeia `urgente`, envia `urgente` no `handleSmartAdd` e implementa `handleToggleItemUrgent` com update otimista e rollback |
+| `src/features/inventory/components/shoppingListView/ShoppingListView.tsx` | Toggle `! Urgente` (`aria-pressed`, `min-h-11`), pílula `! Urgente` no `smart-draft-preview`, contador `· N urgente(s)`, chip `Urgentes (N)` com empty state e ordenação `URGENTES (N)` ➔ `DEMAIS ITENS` ➔ `NO CARRINHO (N)` |
+| `src/features/inventory/components/shoppingListItem/ShoppingListItem.tsx` | Destaque `border-l-4 border-l-error bg-error/5`, `Badge variant="error"` `Urgente` (preservada no carrinho), toggle `!` na linha 1 (desktop e mobile quando já urgente) e botão `! Marcar como urgente` (`min-h-11`) na área expandida mobile |
+| `src/domain/quickShoppingParser.test.ts` | Testes do atalho `!` e palavra-chave `urgente` |
+| `src/features/inventory/components/shoppingListItem/ShoppingListItem.test.tsx` | Testes das variantes urgente pendente, urgente comprado e área expandida mobile |
+| `src/features/inventory/components/shoppingListView/ShoppingListView.test.tsx` | Testes de ordenação, contador, filtro `Urgentes (N)`, empty state e preview do parser |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Prefixo "!" ou termo isolado "urgente" no input rápido ativa parsedDraft.urgente sem poluir o nome do item.
+REGRA 2: Ordenação em /list sempre agrupa em URGENTES (N) -> DEMAIS ITENS -> NO CARRINHO (N); itens urgentes comprados descem mantendo a badge "Urgente" sem fundo vermelho intenso.
+REGRA 3: No mobile (< sm), o botão "!" na linha 1 só aparece quando o item já é urgente; itens normais exibem "! Marcar como urgente" (min-h-11) na área expandida para preservar espaço do título.
+```
+
+#### Comportamento
+- Usuário pode priorizar itens digitando `! Nome` / `Nome urgente` ou usando o botão `! Urgente`.
+- Subtítulo exibe `· N urgente(s)` em `text-error font-semibold` e chip `Urgentes (N)` filtra apenas pendentes urgentes.
+
+#### Checklist de Aceite
+- [x] `npm run lint`, `npm run typecheck`, `npm test` e `npm run build` passando
+
 ### 📝 (23/12/2026) Novidades do App — Parser Edge-safe, profiles.last_seen_*_version e MCP (GH #122 / APE-2353)
 
 #### Arquitetura

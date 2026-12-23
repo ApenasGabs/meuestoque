@@ -247,3 +247,66 @@ describe("ShoppingListItem - Contraste WCAG AA em itens comprados", () => {
     expect(onConfigureAlarm).toHaveBeenCalledWith(mockItem, mockProduct);
   });
 });
+
+describe("ShoppingListItem - Flag Urgente (GH #121)", () => {
+  it("exibe badge Urgente e botao toggle na linha 1 quando urgente e pendente", () => {
+    const onToggleUrgent = vi.fn();
+
+    render(
+      <ShoppingListItem
+        item={{ ...mockItem, urgente: true }}
+        product={mockProduct}
+        onToggle={vi.fn()}
+        onToggleUrgent={onToggleUrgent}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId(`shopping-item-urgent-badge-${mockItem.id}`)).toHaveTextContent(
+      "Urgente",
+    );
+    const urgentButton = screen.getByTestId(`shopping-item-urgent-${mockItem.id}`);
+    expect(urgentButton).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(urgentButton);
+    expect(onToggleUrgent).toHaveBeenCalledWith(mockItem.id);
+  });
+
+  it("mantem badge Urgente quando item urgente e marcado como comprado", () => {
+    render(
+      <ShoppingListItem
+        item={{ ...mockItem, urgente: true, checked: true }}
+        product={mockProduct}
+        onToggle={vi.fn()}
+        onToggleUrgent={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("No carrinho")).toBeInTheDocument();
+    expect(screen.getByTestId(`shopping-item-urgent-badge-${mockItem.id}`)).toHaveTextContent(
+      "Urgente",
+    );
+  });
+
+  it("exibe botao de urgencia na area expandida mobile com min-h-11", () => {
+    const onToggleUrgent = vi.fn();
+
+    render(
+      <ShoppingListItem
+        item={{ ...mockItem, urgente: false }}
+        product={mockProduct}
+        onToggle={vi.fn()}
+        onToggleUrgent={onToggleUrgent}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Expandir/i }));
+
+    const mobileUrgentBtn = screen.getByTestId(`shopping-item-urgent-mobile-${mockItem.id}`);
+    expect(mobileUrgentBtn).toHaveClass("min-h-11");
+    expect(mobileUrgentBtn).toHaveTextContent("! Marcar como urgente");
+    fireEvent.click(mobileUrgentBtn);
+    expect(onToggleUrgent).toHaveBeenCalledWith(mockItem.id);
+  });
+});

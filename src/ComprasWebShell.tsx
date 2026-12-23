@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { AppUpdatesModal } from "./components/AppUpdatesModal/AppUpdatesModal";
 import { Button } from "./components/Button/Button";
 import { Footer } from "./components/Footer/Footer";
 import { Navbar } from "./components/Navbar/Navbar";
@@ -22,6 +23,11 @@ import { supabase } from "./lib/supabase";
 import { usePriceAlarmStore } from "./stores/priceAlarmStore";
 import { useSessionStore } from "./stores/sessionStore";
 import { useStockStore } from "./stores/stockStore";
+import {
+  resolveAppChangelogEntries,
+  resolveCurrentAppVersion,
+  useAppUpdatesStore,
+} from "./stores/appUpdatesStore";
 import { ProfilePage } from "./pages/ProfilePage";
 import {
   AppstoreOutlined,
@@ -79,6 +85,16 @@ export const ComprasWebShell = () => {
   const priceAlarmNotifications = usePriceAlarmStore((state) => state.notifications);
   const activeAlarmToastMessage = usePriceAlarmStore((state) => state.activeToastMessage);
   const dismissAlarmToast = usePriceAlarmStore((state) => state.dismissToast);
+  const isUpdatesModalOpen = useAppUpdatesStore((state) => state.isModalOpen);
+  const updatesLoading = useAppUpdatesStore((state) => state.loading);
+  const updatesSaving = useAppUpdatesStore((state) => state.saving);
+  const updatesSyncError = useAppUpdatesStore((state) => state.syncError);
+  const updatesSuccessToast = useAppUpdatesStore((state) => state.successToastMessage);
+  const checkUnreadUpdates = useAppUpdatesStore((state) => state.checkUnreadUpdates);
+  const markCurrentVersionSeen = useAppUpdatesStore((state) => state.markCurrentVersionSeen);
+  const closeUpdatesModal = useAppUpdatesStore((state) => state.closeModal);
+  const dismissUpdatesSuccessToast = useAppUpdatesStore((state) => state.dismissSuccessToast);
+  const resetAppUpdates = useAppUpdatesStore((state) => state.reset);
   const unreadAlarmCount = groupId
     ? priceAlarmNotifications.filter((n) => n.groupId === groupId && !n.read).length
     : 0;
@@ -158,6 +174,19 @@ export const ComprasWebShell = () => {
   ];
 
   const showPrivateActions = ready && Boolean(userId);
+  const currentAppVersion = resolveCurrentAppVersion();
+  const changelogEntries = resolveAppChangelogEntries();
+  const latestReleaseEntry =
+    changelogEntries.find((entry) => entry.version === currentAppVersion) ?? changelogEntries[0] ?? null;
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!userId) {
+      resetAppUpdates();
+      return;
+    }
+    void checkUnreadUpdates(userId);
+  }, [ready, userId, checkUnreadUpdates, resetAppUpdates]);
   const activePath = location.pathname;
 
   const isRouteActive = (path: string): boolean =>
@@ -246,7 +275,29 @@ export const ComprasWebShell = () => {
         {activeAlarmToastMessage}
       </Toast>
 
+      <Toast
+        visible={Boolean(updatesSuccessToast)}
+        type="success"
+        autoDismissMs={4000}
+        onDismiss={dismissUpdatesSuccessToast}
+        testId="app-updates-success-toast"
+      >
+        {updatesSuccessToast}
+      </Toast>
+
       <PriceAlarmsDrawer />
+
+      <AppUpdatesModal
+        open={isUpdatesModalOpen}
+        version={currentAppVersion}
+        entry={latestReleaseEntry}
+        loading={updatesLoading}
+        saving={updatesSaving}
+        syncError={updatesSyncError}
+        onConfirm={() => void markCurrentVersionSeen(userId)}
+        onRetrySync={() => void markCurrentVersionSeen(userId)}
+        onClose={closeUpdatesModal}
+      />
 
       <main className="flex-1">
         <Routes>

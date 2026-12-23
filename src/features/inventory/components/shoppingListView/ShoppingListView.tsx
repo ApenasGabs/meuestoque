@@ -29,6 +29,7 @@ interface SmartShoppingDraft {
   packSize: number | null;
   /** Pack unit parsed from '2x5kg' format (e.g., 'Kg') */
   packUnit: Unit | null;
+  urgente: boolean;
 }
 
 interface ShoppingListViewProps {
@@ -40,6 +41,7 @@ interface ShoppingListViewProps {
   finalizeDisabled?: boolean;
   onSmartAdd: (draft: SmartShoppingDraft) => void;
   onToggle: (id: string) => void;
+  onToggleUrgent?: (id: string) => void;
   onRemove: (id: string) => void;
   onGenerateSmartList: () => void;
   onFinalizeShopping?: () => void;
@@ -107,6 +109,7 @@ export const ShoppingListView = ({
   finalizeDisabled = false,
   onSmartAdd,
   onToggle,
+  onToggleUrgent,
   onRemove,
   onGenerateSmartList,
   onFinalizeShopping,
@@ -143,6 +146,7 @@ export const ShoppingListView = ({
   const [selectedUnit, setSelectedUnit] = useState<Unit>("Un");
   const [selectedCategoryForDraft, setSelectedCategoryForDraft] = useState<string>("Outros");
   const [selectedCategory, setSelectedCategory] = useState<string>("Todos");
+  const [urgentDraftToggle, setUrgentDraftToggle] = useState<boolean>(false);
   const [moreActionsOpen, setMoreActionsOpen] = useState<boolean>(false);
 
   const categories = [
@@ -162,8 +166,9 @@ export const ShoppingListView = ({
       ...parsed,
       unit: selectedUnit,
       category: selectedCategoryForDraft,
+      urgente: urgentDraftToggle || parsed.urgente,
     };
-  }, [selectedCategoryForDraft, selectedUnit, smartInput]);
+  }, [selectedCategoryForDraft, selectedUnit, smartInput, urgentDraftToggle]);
 
   const handleSmartSubmit = (): void => {
     if (!parsedDraft.name.trim()) {
@@ -174,6 +179,7 @@ export const ShoppingListView = ({
     onSmartInputChange("");
     setSelectedUnit("Un");
     setSelectedCategoryForDraft("Outros");
+    setUrgentDraftToggle(false);
   };
 
   const handleSmartKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
@@ -191,14 +197,69 @@ export const ShoppingListView = ({
     return shoppingList.reduce((sum, item) => sum + (item.checked ? item.price || 0 : 0), 0);
   }, [shoppingList]);
 
+  const urgentPendingCount = useMemo(() => {
+    return shoppingList.filter((item) => Boolean(item.urgente) && !item.checked).length;
+  }, [shoppingList]);
+
   const filteredList = useMemo(() => {
     if (selectedCategory === "Todos") return shoppingList;
+    if (selectedCategory === "Urgentes") {
+      return shoppingList.filter((item) => Boolean(item.urgente) && !item.checked);
+    }
     return shoppingList.filter((item) => {
       const product = products.find((p) => p.id === item.productId);
       const isOther = selectedCategory === "🍪 Outros";
       return product?.categoryId === selectedCategory || (isOther && !product?.categoryId);
     });
   }, [shoppingList, products, selectedCategory]);
+
+  const urgentPendingItems = useMemo(
+    () => filteredList.filter((item) => !item.checked && Boolean(item.urgente)),
+    [filteredList],
+  );
+
+  const normalPendingItems = useMemo(
+    () => filteredList.filter((item) => !item.checked && !item.urgente),
+    [filteredList],
+  );
+
+  const checkedItems = useMemo(
+    () => filteredList.filter((item) => item.checked),
+    [filteredList],
+  );
+
+  const renderShoppingItem = (item: InventoryShoppingListItem): ReactElement | null => {
+    const product = products.find((currentProduct) => currentProduct.id === item.productId);
+    if (!product) {
+      return null;
+    }
+
+    const matchingAlarm = findMatchingAlarmForItem(priceAlarms, {
+      sourceType: "list",
+      sourceItemId: item.id,
+      itemName: product.name,
+    });
+
+    return (
+      <ShoppingListItem
+        key={item.id}
+        item={item}
+        product={product}
+        onToggle={onToggle}
+        onToggleUrgent={onToggleUrgent}
+        onRemove={onRemove}
+        onUpdatePrice={onUpdateItemPrice}
+        onUpdateUnitPrice={onUpdateItemUnitPrice}
+        onUpdateQuantity={onUpdateItemQuantity}
+        onUpdateUnit={onUpdateItemUnit}
+        onUpdateName={onUpdateItemName}
+        onUpdateValidityDate={onUpdateValidityDate}
+        onUpdatePackSize={onUpdatePackSize}
+        priceAlarm={matchingAlarm}
+        onConfigureAlarm={onConfigureAlarm}
+      />
+    );
+  };
 
   // ----- Bulk action bar derivations -----
   const selectedListItems = useMemo(
@@ -324,8 +385,17 @@ export const ShoppingListView = ({
                 >
                   Lista de Compras
                 </h1>
-                <p className="text-xs text-base-content/70 tabular-nums">
-                  {uncheckedCount} {uncheckedCount === 1 ? "pendente" : "pendentes"} ·{" "}
+                <p className="text-xs text-base-content/70 tabular-nums" data-testid="shopping-list-subtitle">
+                  {uncheckedCount} {uncheckedCount === 1 ? "pendente" : "pendentes"}
+                  {urgentPendingCount > 0 && (
+                    <>
+                      {" · "}
+                      <span className="text-error font-semibold" data-testid="urgent-pending-count">
+                        {urgentPendingCount} {urgentPendingCount === 1 ? "urgente" : "urgentes"}
+                      </span>
+                    </>
+                  )}
+                  {" · "}
                   {checkedCount} {checkedCount === 1 ? "comprado" : "comprados"}
                   {totalValue > 0 && ` · ${formatBrl(totalValue)}`}
                 </p>
@@ -466,10 +536,24 @@ export const ShoppingListView = ({
                       value={smartInput}
                       onChange={(event) => onSmartInputChange(event.target.value)}
                       onKeyDown={handleSmartKeyDown}
-                      placeholder="Ex: Café, 2, 18,90"
+                      placeholder="Ex: ! Café, 2, 18,90"
                       data-testid="smart-shopping-input"
                       className="flex-1 min-h-11 h-11"
                     />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-pressed={parsedDraft.urgente}
+                      onClick={() => setUrgentDraftToggle((previous) => !previous)}
+                      data-testid="smart-urgent-toggle"
+                      className={`min-h-11 h-11 px-3 shrink-0 text-xs font-semibold ${
+                        parsedDraft.urgente
+                          ? "border border-error bg-error/10 text-error hover:bg-error/20"
+                          : "border border-base-300 text-base-content/80 hover:border-error/60 hover:text-error"
+                      }`}
+                    >
+                      ! Urgente
+                    </Button>
                     {canUseScanner && onScannerOpen && (
                       <Button
                         variant="ghost"
@@ -489,7 +573,7 @@ export const ShoppingListView = ({
                     onClick={handleSmartSubmit}
                     data-testid="add-item-button"
                   >
-                    Adicionar
+                    {parsedDraft.urgente ? "Adicionar Item Urgente" : "Adicionar"}
                   </Button>
                 </div>
               </div>
@@ -499,6 +583,11 @@ export const ShoppingListView = ({
                   className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-base-content/70"
                   data-testid="smart-draft-preview"
                 >
+                  {parsedDraft.urgente && (
+                    <Badge variant="error" size="sm" data-testid="smart-draft-urgent-badge">
+                      ! Urgente
+                    </Badge>
+                  )}
                   <Badge
                     variant={parsedDraft.name ? "info" : "default"}
                     size="sm"
@@ -558,17 +647,43 @@ export const ShoppingListView = ({
             </div>
 
             <div className="flex overflow-x-auto gap-2 pb-1 -mx-2 px-2">
-              {categories.map((cat) => (
-                <Button
-                  key={cat}
-                  variant={selectedCategory === cat ? "primary" : "ghost"}
-                  size="sm"
-                  className="whitespace-nowrap rounded-full font-medium min-h-11 sm:min-h-8 px-3.5"
-                  onClick={() => setSelectedCategory(cat)}
-                >
-                  {cat}
-                </Button>
-              ))}
+              <Button
+                key="Todos"
+                variant={selectedCategory === "Todos" ? "primary" : "ghost"}
+                size="sm"
+                className="whitespace-nowrap rounded-full font-medium min-h-11 sm:min-h-8 px-3.5"
+                onClick={() => setSelectedCategory("Todos")}
+              >
+                Todos
+              </Button>
+              <Button
+                key="Urgentes"
+                variant="ghost"
+                size="sm"
+                aria-pressed={selectedCategory === "Urgentes"}
+                data-testid="filter-urgent-chip"
+                className={`whitespace-nowrap rounded-full font-medium min-h-11 sm:min-h-8 px-3.5 ${
+                  selectedCategory === "Urgentes"
+                    ? "bg-error text-error-content border border-error hover:bg-error/90"
+                    : "border border-error/50 text-error hover:bg-error/10"
+                }`}
+                onClick={() => setSelectedCategory("Urgentes")}
+              >
+                {`Urgentes (${urgentPendingCount})`}
+              </Button>
+              {categories
+                .filter((cat) => cat !== "Todos")
+                .map((cat) => (
+                  <Button
+                    key={cat}
+                    variant={selectedCategory === cat ? "primary" : "ghost"}
+                    size="sm"
+                    className="whitespace-nowrap rounded-full font-medium min-h-11 sm:min-h-8 px-3.5"
+                    onClick={() => setSelectedCategory(cat)}
+                  >
+                    {cat}
+                  </Button>
+                ))}
             </div>
           </>
         )}
@@ -579,42 +694,54 @@ export const ShoppingListView = ({
         data-testid="shopping-list-items-container"
       >
         {filteredList.length === 0 ? (
-          <div className="text-center text-sm text-base-content/60 py-12">
-            Nenhum item encontrado.
-          </div>
+          selectedCategory === "Urgentes" ? (
+            <div
+              className="rounded-xl border border-base-300 bg-base-100 text-center py-10 px-4 space-y-1.5"
+              data-testid="urgent-empty-state"
+            >
+              <p className="text-sm font-semibold text-base-content">
+                Nenhum item urgente no momento.
+              </p>
+              <p className="text-xs text-base-content/60">
+                Use o botão &apos;! Urgente&apos; ou digite &apos;! Nome&apos; para priorizar.
+              </p>
+            </div>
+          ) : (
+            <div className="text-center text-sm text-base-content/60 py-12">
+              Nenhum item encontrado.
+            </div>
+          )
         ) : (
-          filteredList.map((item) => {
-            const product = products.find((currentProduct) => currentProduct.id === item.productId);
+          <div className="space-y-4">
+            {urgentPendingItems.length > 0 && (
+              <section className="space-y-2" data-testid="section-urgent-items">
+                <h2 className="text-[11px] font-bold uppercase tracking-wider text-error">
+                  {`URGENTES (${urgentPendingItems.length})`}
+                </h2>
+                <div className="space-y-2">{urgentPendingItems.map(renderShoppingItem)}</div>
+              </section>
+            )}
 
-            if (!product) {
-              return null;
-            }
+            {normalPendingItems.length > 0 && (
+              <section className="space-y-2" data-testid="section-normal-items">
+                {(urgentPendingItems.length > 0 || checkedItems.length > 0) && (
+                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-base-content/60">
+                    DEMAIS ITENS
+                  </h2>
+                )}
+                <div className="space-y-2">{normalPendingItems.map(renderShoppingItem)}</div>
+              </section>
+            )}
 
-            const matchingAlarm = findMatchingAlarmForItem(priceAlarms, {
-              sourceType: "list",
-              sourceItemId: item.id,
-              itemName: product.name,
-            });
-
-            return (
-              <ShoppingListItem
-                key={item.id}
-                item={item}
-                product={product}
-                onToggle={onToggle}
-                onRemove={onRemove}
-                onUpdatePrice={onUpdateItemPrice}
-                onUpdateUnitPrice={onUpdateItemUnitPrice}
-                onUpdateQuantity={onUpdateItemQuantity}
-                onUpdateUnit={onUpdateItemUnit}
-                onUpdateName={onUpdateItemName}
-                onUpdateValidityDate={onUpdateValidityDate}
-                onUpdatePackSize={onUpdatePackSize}
-                priceAlarm={matchingAlarm}
-                onConfigureAlarm={onConfigureAlarm}
-              />
-            );
-          })
+            {checkedItems.length > 0 && (
+              <section className="space-y-2" data-testid="section-checked-items">
+                <h2 className="text-[11px] font-bold uppercase tracking-wider text-success">
+                  {`NO CARRINHO (${checkedItems.length})`}
+                </h2>
+                <div className="space-y-2">{checkedItems.map(renderShoppingItem)}</div>
+              </section>
+            )}
+          </div>
         )}
       </div>
 

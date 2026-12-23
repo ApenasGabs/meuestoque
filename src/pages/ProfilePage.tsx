@@ -26,26 +26,12 @@ import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
 import { useFreezerStore } from "../stores/freezerStore";
 import { useStockStore } from "../stores/stockStore";
-import { parseInlineMarkdown } from "../utils/inlineMarkdown";
-
-const renderChangelogText = (line: string): ReactElement[] =>
-  parseInlineMarkdown(line).map((token, index) => {
-    if (token.type === "bold") {
-      return (
-        <strong key={index} className="font-semibold text-base-content">
-          {token.value}
-        </strong>
-      );
-    }
-    if (token.type === "code") {
-      return (
-        <code key={index} className="rounded bg-base-200 px-1 py-0.5 text-xs font-mono break-all">
-          {token.value}
-        </code>
-      );
-    }
-    return <span key={index}>{token.value}</span>;
-  });
+import {
+  resolveAppChangelogEntries,
+  resolveCurrentAppVersion,
+  useAppUpdatesStore,
+} from "../stores/appUpdatesStore";
+import { renderChangelogText } from "../utils/changelogText";
 
 export const ProfilePage = (): ReactElement => {
   const navigate = useNavigate();
@@ -67,6 +53,9 @@ export const ProfilePage = (): ReactElement => {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { isShared } = useAppMode();
+  const openUpdatesModal = useAppUpdatesStore((state) => state.openModal);
+  const currentAppVersion = resolveCurrentAppVersion();
+  const changelogEntries = resolveAppChangelogEntries();
   const appTitle = isShared ? "NossoEstoque" : "MeuEstoque";
   const appName = appTitle.toLowerCase();
 
@@ -331,60 +320,102 @@ export const ProfilePage = (): ReactElement => {
         </CardBody>
       </Card>
 
-      <Card className="card form overflow-hidden">
+      <Card className="card form overflow-hidden" testId="profile-about-app-card">
         <CardBody className="min-w-0 py-2">
           <div className="flex items-center justify-between mb-3 gap-2">
             <h2 className="text-lg font-semibold text-base-content !mb-0">Sobre o App</h2>
-            <Badge variant="accent" className="font-mono text-xs shrink-0">
-              v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "1.7.0"}
-            </Badge>
+            <div className="flex items-center gap-2 shrink-0">
+              <Badge
+                variant="success"
+                className="text-xs font-semibold shrink-0"
+                data-testid="profile-app-updated-badge"
+              >
+                Atualizado
+              </Badge>
+              <Badge
+                variant="accent"
+                className="font-mono text-xs shrink-0"
+                data-testid="profile-app-version-badge"
+              >
+                v{currentAppVersion}
+              </Badge>
+            </div>
           </div>
 
-          <div className="space-y-4 min-w-0">
+          <div className="space-y-3 min-w-0">
             <h3 className="text-sm font-semibold text-base-content/80">Últimas Atualizações</h3>
-            <div className="stack-list max-h-64 overflow-y-auto overflow-x-hidden pr-1 min-w-0">
-              {(typeof __APP_CHANGELOG__ !== "undefined" ? __APP_CHANGELOG__ : []).map((entry) => (
-                <article
-                  key={entry.version}
-                  className="border border-base-300 p-3 rounded-lg bg-base-200/40 min-w-0 overflow-hidden"
-                >
-                  <div className="flex justify-between items-center gap-2 mb-2 min-w-0">
-                    <strong className="text-base-content font-mono text-sm">v{entry.version}</strong>
-                    <span className="text-xs text-base-content/70 shrink-0">{entry.date}</span>
-                  </div>
-
-                  {entry.features && entry.features.length > 0 && (
-                    <div className="mb-2 min-w-0">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-base-content/80 mb-1 block">
-                        Novidades
-                      </span>
-                      <ul className="list-disc pl-5 text-sm text-base-content/85 space-y-1 min-w-0">
-                        {entry.features.map((feature: string, idx: number) => (
-                          <li key={idx} className="leading-snug break-words [overflow-wrap:anywhere]">
-                            {renderChangelogText(feature)}
-                          </li>
-                        ))}
-                      </ul>
+            <div
+              className="stack-list max-h-64 overflow-y-auto overflow-x-hidden pr-1 min-w-0 space-y-3"
+              data-testid="profile-changelog-list"
+            >
+              {changelogEntries.length === 0 ? (
+                <p className="text-sm text-base-content/70 py-2">
+                  Versão v{currentAppVersion} instalada.
+                </p>
+              ) : (
+                changelogEntries.map((entry, entryIndex) => (
+                  <article
+                    key={entry.version}
+                    className={`border p-3 rounded-lg bg-base-200/40 min-w-0 overflow-hidden ${
+                      entryIndex === 0 ? "border-primary/40" : "border-base-300"
+                    }`.trim()}
+                  >
+                    <div className="flex justify-between items-center gap-2 mb-2 min-w-0">
+                      <strong className="text-base-content font-mono text-sm">
+                        v{entry.version}
+                      </strong>
+                      <span className="text-xs text-base-content/70 shrink-0">{entry.date}</span>
                     </div>
-                  )}
 
-                  {entry.fixes && entry.fixes.length > 0 && (
-                    <div className="min-w-0">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-base-content/80 mb-1 block">
-                        Correções
-                      </span>
-                      <ul className="list-disc pl-5 text-sm text-base-content/85 space-y-1 min-w-0">
-                        {entry.fixes.map((fix: string, idx: number) => (
-                          <li key={idx} className="leading-snug break-words [overflow-wrap:anywhere]">
-                            {renderChangelogText(fix)}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </article>
-              ))}
+                    {entry.features && entry.features.length > 0 && (
+                      <div className="mb-2 min-w-0">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-base-content/80 mb-1 block">
+                          Novidades
+                        </span>
+                        <ul className="list-disc pl-5 text-sm text-base-content/85 space-y-1 min-w-0">
+                          {entry.features.map((feature: string, idx: number) => (
+                            <li
+                              key={idx}
+                              className="leading-snug break-words [overflow-wrap:anywhere]"
+                            >
+                              {renderChangelogText(feature)}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {entry.fixes && entry.fixes.length > 0 && (
+                      <div className="min-w-0">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-base-content/80 mb-1 block">
+                          Correções
+                        </span>
+                        <ul className="list-disc pl-5 text-sm text-base-content/85 space-y-1 min-w-0">
+                          {entry.fixes.map((fix: string, idx: number) => (
+                            <li
+                              key={idx}
+                              className="leading-snug break-words [overflow-wrap:anywhere]"
+                            >
+                              {renderChangelogText(fix)}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </article>
+                ))
+              )}
             </div>
+
+            <Button
+              type="button"
+              variant="ghost"
+              className="btn-outline border-base-300 w-full min-h-11"
+              onClick={openUpdatesModal}
+              data-testid="profile-reopen-updates-button"
+            >
+              Reabrir resumo da versão atual
+            </Button>
           </div>
         </CardBody>
       </Card>

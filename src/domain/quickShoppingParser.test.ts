@@ -55,5 +55,26 @@ describe("parseQuickShoppingInput", () => {
     expect(draft.name).toBe("Carne");
     expect(draft.quantity).toBe(2);
     expect(draft.price).toBe(1250.9);
+    expect(draft.urgente).toBe(false);
+  });
+
+  it("ativa flag urgente com prefixo ! e limpa o nome", () => {
+    const draft = parseQuickShoppingInput("! Leite, 2, 11,90");
+    expect(draft.name).toBe("Leite");
+    expect(draft.quantity).toBe(2);
+    expect(draft.price).toBe(11.9);
+    expect(draft.urgente).toBe(true);
+  });
+
+  it("ativa flag urgente com palavra-chave urgente sem afetar palavras parecidas", () => {
+    const urgentDraft = parseQuickShoppingInput("Cafe urgente, 2, 18,90");
+    expect(urgentDraft.name).toBe("Cafe");
+    expect(urgentDraft.quantity).toBe(2);
+    expect(urgentDraft.price).toBe(18.9);
+    expect(urgentDraft.urgente).toBe(true);
+
+    const normalDraft = parseQuickShoppingInput("Detergente Neutro");
+    expect(normalDraft.name).toBe("Detergente Neutro");
+    expect(normalDraft.urgente).toBe(false);
   });
 });
