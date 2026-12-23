@@ -5,6 +5,20 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.45.0](https://github.com/ApenasGabs/meuestoque/compare/v1.44.0...v1.45.0) (2026-12-23)
+
+### ✨ Features
+
+* **mcp:** ✨ parser Edge-safe de CHANGELOG, profiles.last_seen_*_version e tools de novidades (Refs [#122](https://github.com/ApenasGabs/meuestoque/issues/122)) ([0b7ddf7](https://github.com/ApenasGabs/meuestoque/commit/0b7ddf727512d7de21f24b65157fde7bd51cc571))
+
+### 🧱 CI/CD
+
+* 🧱 adicionar workflow de CI para PRs (lint, typecheck, test, build, gitleaks) ([857cd88](https://github.com/ApenasGabs/meuestoque/commit/857cd88e252e80f14bf70fd65961b8aa39591e84))
+
+### 🔧 Chores
+
+* merge origin/main into PR [#130](https://github.com/ApenasGabs/meuestoque/issues/130) branch ([e5de02a](https://github.com/ApenasGabs/meuestoque/commit/e5de02a4b32624d80e3d5e9e280ea00197ded219))
+
 ## [1.44.0](https://github.com/ApenasGabs/meuestoque/compare/v1.43.1...v1.44.0) (2026-12-23)
 
 ### ✨ Features
