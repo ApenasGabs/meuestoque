@@ -43,6 +43,49 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (23/12/2026) Flag Urgente (/list) — Migration items.urgente, RPC finalize/refazer e MCP (GH #121 / APE-2352)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[public.items.urgente] --> B[rpc_finalize_shopping_list]
+    A --> C[webData.ts fallback finishShoppingList]
+    A --> D[duplicateShoppingListToActive - Refazer lista]
+    A --> E[MCP get_shopping_list / add_item_to_list]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261223_01_add_urgente_to_items.sql` | Migration idempotente que adiciona `urgente boolean NOT NULL DEFAULT false` em `public.items` e atualiza `public.rpc_finalize_shopping_list` para preservar `urgente` em itens pendentes (`comprado = false`). |
+| `src/features/inventory/types.ts` | Adiciona `urgente?: boolean` em `InventoryShoppingListItem`. |
+| `src/lib/webData.ts` | Inclui `urgente` em `ItemRecord`, `AddListItemInput`, `loadListItems`, `addListItem`, preserva `urgente` no fallback de `finishShoppingList` e força `urgente: false` em `duplicateShoppingListToActive` (Refazer lista). |
+| `src/mcp/tools/list.ts` | Retorna `urgente` em `get_shopping_list` e aceita `urgente?: boolean` (default `false`) em `add_item_to_list`. |
+| `src/lib/webData.test.ts` | Testes unitários de preservação de `urgente` no fallback de `finishShoppingList` e reset para `false` em `duplicateShoppingListToActive`. |
+| `src/mcp/__tests__/context-search-pacote2.test.ts` | Testes unitários de `get_shopping_list` (retorno de `urgente`) e `add_item_to_list` (`urgente` explícito e default `false`). |
+
+#### Lógica de Decisão
+```text
+1. Finalização de compra (rpc_finalize_shopping_list e fallback finishShoppingList):
+   - Itens com comprado = false são movidos para a próxima lista ativa preservando coalesce(urgente, false).
+2. Refazer lista (duplicateShoppingListToActive):
+   - Itens copiados de uma lista fechada para a nova lista ativa sempre iniciam com urgente = false.
+3. MCP list tools:
+   - get_shopping_list seleciona e retorna a coluna urgente.
+   - add_item_to_list aceita urgente?: boolean com default false.
+```
+
+#### Comportamento
+- Itens pendentes marcados como urgentes mantêm a flag `urgente = true` ao finalizar a lista atual.
+- Ao refazer uma lista fechada, todos os itens copiados voltam com `urgente = false`.
+- Agentes MCP conseguem consultar `urgente` via `get_shopping_list` e criar itens urgentes via `add_item_to_list`.
+
+#### Checklist de Aceite
+- [x] Migration idempotente `20261223_01_add_urgente_to_items.sql` criada (aplicação remota no Supabase pendente por ausência de conexão MCP autenticada no ambiente).
+- [x] `rpc_finalize_shopping_list` e fallback em `src/lib/webData.ts` preservam `urgente`; "Refazer lista" reseta `urgente = false`.
+- [x] `get_shopping_list` retorna `urgente` e `add_item_to_list` aceita `urgente?: boolean`.
+- [x] `npm run lint`, `npm run typecheck`, `npm test` e `npm run build` verdes.
+
 ### 📝 (22/12/2026) Aba Perdas e Incidentes na HistoryPage, Resumo Mensal e ConsumptionHistoryDrawer (GH #115 / APE-2338)
 
 #### Arquitetura
