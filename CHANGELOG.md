@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.46.6](https://github.com/ApenasGabs/meuestoque/compare/v1.46.5...v1.46.6) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* **e2e:** aguardar transição de validade antes de remover produto ([be10f56](https://github.com/ApenasGabs/meuestoque/commit/be10f562ec02a3995232618e9e3da204a27b95d4))
+
 ## [1.46.5](https://github.com/ApenasGabs/meuestoque/compare/v1.46.4...v1.46.5) (2026-12-23)
 
 ### 🐛 Bug Fixes
