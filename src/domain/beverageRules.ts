@@ -52,6 +52,38 @@ export type BeverageThermalState = "ambiente" | "gelando" | "gelada";
 
 export type BeverageStatus = "fechada" | "aberta" | "consumida" | "descartada";
 
+export type BeverageFilterChip =
+  | "todas"
+  | "alcoolicas"
+  | "nao_alcoolicas"
+  | "geladas"
+  | "abertas"
+  | "vencendo"
+  | "por_local"
+  | "historico";
+
+export interface BeverageItemInput {
+  id?: string;
+  nome: string;
+  marca: string | null;
+  classificacao: BeverageClassification;
+  tipo_bebida: BeverageType;
+  teor_alcoolico: number | null;
+  quantidade: number;
+  volume_ml: number;
+  volume_restante_ml?: number;
+  dose_padrao_ml: number;
+  tipo_embalagem: BeveragePackaging;
+  local_armazenamento: BeverageStorageLocation;
+  estado_termico: BeverageThermalState;
+  status?: BeverageStatus;
+  data_validade: string | null;
+  validade_nao_aplica: boolean;
+  dias_validade_aberta: number | null;
+  tags: string[];
+  observacoes: string | null;
+}
+
 export interface BeverageItem {
   id: string;
   group_id: string;
@@ -795,4 +827,163 @@ export const formatVolumeMl = (volumeMl: number): string => {
     return `${formatted} L`;
   }
   return `${Math.round(volumeMl)} ml`;
+};
+
+const normalizeBeverageSearchText = (value: string): string =>
+  value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+/**
+ * Returns the next thermal state in the quick-toggle cycle (ambiente -> gelando -> gelada -> ambiente).
+ */
+export const getNextThermalState = (current: BeverageThermalState): BeverageThermalState => {
+  switch (current) {
+    case "ambiente":
+      return "gelando";
+    case "gelando":
+      return "gelada";
+    case "gelada":
+    default:
+      return "ambiente";
+  }
+};
+
+/**
+ * Returns a localized pluralized unit label for a beverage packaging type.
+ */
+export const formatBeveragePackagingPlural = (
+  packaging: BeveragePackaging,
+  quantity: number,
+): string => {
+  const plural = quantity !== 1;
+  switch (packaging) {
+    case "garrafa_vidro":
+    case "garrafa_pet":
+      return plural ? "garrafas" : "garrafa";
+    case "lata":
+      return plural ? "latas" : "lata";
+    case "long_neck":
+      return plural ? "long necks" : "long neck";
+    case "caixa":
+      return plural ? "caixas" : "caixa";
+    case "barril":
+      return plural ? "barris" : "barril";
+    case "outro":
+    default:
+      return plural ? "unidades" : "unidade";
+  }
+};
+
+/**
+ * Parses a comma-separated tags string into deduplicated clean tags.
+ */
+export const parseBeverageTagsInput = (raw: string): string[] => {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const part of raw.split(",")) {
+    const clean = part.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+  }
+
+  return result;
+};
+
+/**
+ * Filters and sorts beverage items by search text, operational chip, and optional storage location.
+ */
+export const filterBeverageItems = (
+  items: readonly BeverageItem[],
+  options: {
+    search: string;
+    chip: BeverageFilterChip;
+    location?: BeverageStorageLocation | null;
+  },
+  now: Date = new Date(),
+): BeverageItem[] => {
+  const query = normalizeBeverageSearchText(options.search);
+
+  return items
+    .filter((item) => {
+      const isHistorical = item.status === "consumida" || item.status === "descartada";
+
+      if (options.chip === "historico") {
+        if (!isHistorical) return false;
+      } else if (!isBeverageActive(item)) {
+        return false;
+      }
+
+      if (query.length > 0) {
+        const typeLabel = BEVERAGE_TYPE_PRESETS[item.tipo_bebida]?.label ?? item.tipo_bebida;
+        const storageLabel =
+          BEVERAGE_STORAGE_LABELS[item.local_armazenamento] ?? item.local_armazenamento;
+        const haystack = [
+          item.nome,
+          item.marca ?? "",
+          item.tipo_bebida,
+          typeLabel,
+          storageLabel,
+          item.observacoes ?? "",
+          ...item.tags,
+        ]
+          .map(normalizeBeverageSearchText)
+          .join(" ");
+
+        if (!haystack.includes(query)) {
+          return false;
+        }
+      }
+
+      if (options.chip === "alcoolicas") {
+        return item.classificacao === "alcoolica";
+      }
+
+      if (options.chip === "nao_alcoolicas") {
+        return item.classificacao === "nao_alcoolica";
+      }
+
+      if (options.chip === "geladas") {
+        return item.estado_termico === "gelada";
+      }
+
+      if (options.chip === "abertas") {
+        return item.status === "aberta";
+      }
+
+      if (options.chip === "vencendo") {
+        return getBeverageAlert(item, now).level !== "ok";
+      }
+
+      if (options.chip === "por_local" && options.location) {
+        return item.local_armazenamento === options.location;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      const priority = (item: BeverageItem): number => {
+        const alert = getBeverageAlert(item, now);
+        if (alert.level === "error") return 0;
+        if (alert.level === "warning") return 1;
+        if (item.status === "aberta") return 2;
+        return 3;
+      };
+
+      const diff = priority(a) - priority(b);
+      if (diff !== 0) return diff;
+
+      const dateA = a.validade_nao_aplica || !a.data_validade ? "9999-12-31" : a.data_validade;
+      const dateB = b.validade_nao_aplica || !b.data_validade ? "9999-12-31" : b.data_validade;
+      const dateDiff = dateA.localeCompare(dateB);
+      if (dateDiff !== 0) return dateDiff;
+
+      return a.nome.localeCompare(b.nome, "pt-BR");
+    });
 };

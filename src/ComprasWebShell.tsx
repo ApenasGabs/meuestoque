@@ -38,9 +38,13 @@ import {
 } from "@ant-design/icons";
 import type { ReactElement } from "react";
 import { SnowflakeIcon } from "./components/Icons/SnowflakeIcon";
+import { WineGlassIcon } from "./components/Icons/WineGlassIcon";
+import { computeBeverageSummary } from "./domain/beverageRules";
 import { computeFreezerSummary } from "./domain/freezerRules";
 import { useIsDesktop } from "./hooks/useIsDesktop";
+import { AdegaPage } from "./pages/AdegaPage";
 import { FreezerPage } from "./pages/FreezerPage";
+import { useBeverageStore } from "./stores/beverageStore";
 import { useFreezerStore } from "./stores/freezerStore";
 import { useSuggestionsStore } from "./stores/suggestionsStore";
 import type { UserSuggestion } from "./domain/suggestions";
@@ -66,6 +70,8 @@ export const ComprasWebShell = () => {
   const stockItems = useStockStore((state) => state.items);
   const freezerItems = useFreezerStore((state) => state.items);
   const fetchFreezerItems = useFreezerStore((state) => state.fetchItems);
+  const beverageItems = useBeverageStore((state) => state.items);
+  const fetchBeverageItems = useBeverageStore((state) => state.fetchItems);
   const ready = useSessionStore((state) => state.ready);
   const isDesktop = useIsDesktop();
 
@@ -117,11 +123,15 @@ export const ComprasWebShell = () => {
   const freezerAlertCount = groupId
     ? computeFreezerSummary(freezerItems.filter((item) => item.group_id === groupId)).alertCount
     : 0;
+  const beverageAlertCount = groupId
+    ? computeBeverageSummary(beverageItems.filter((item) => item.group_id === groupId)).alertCount
+    : 0;
 
   useEffect(() => {
     if (!ready || !userId || !groupId) return;
     void fetchFreezerItems(groupId);
-  }, [ready, userId, groupId, fetchFreezerItems]);
+    void fetchBeverageItems(groupId);
+  }, [ready, userId, groupId, fetchFreezerItems, fetchBeverageItems]);
 
   useEffect(() => {
     if (!listId) {
@@ -179,6 +189,14 @@ export const ComprasWebShell = () => {
       testId: "nav-freezer",
       badgeCount: freezerAlertCount,
       ariaLabel: "Congelados",
+    },
+    {
+      label: "Adega",
+      icon: <WineGlassIcon className="w-[18px] h-[18px] shrink-0" />,
+      path: "/adega",
+      testId: "nav-adega",
+      badgeCount: beverageAlertCount,
+      ariaLabel: "Adega",
     },
     {
       label: "Perfil",
@@ -458,6 +476,16 @@ export const ComprasWebShell = () => {
             }
           />
           <Route
+            path="/adega"
+            element={
+              <RequireAuth>
+                <RequireGroup>
+                  <AdegaPage />
+                </RequireGroup>
+              </RequireAuth>
+            }
+          />
+          <Route
             path="/oauth/authorize"
             element={
               <Suspense
@@ -483,7 +511,7 @@ export const ComprasWebShell = () => {
       {showPrivateActions && !isDesktop && (
         <nav
           aria-label="Navegação principal"
-          className="fixed bottom-0 left-0 right-0 bg-base-100 border-t border-base-300 grid grid-cols-4 z-30 pb-[env(safe-area-inset-bottom)]"
+          className="fixed bottom-0 left-0 right-0 bg-base-100 border-t border-base-300 grid grid-cols-5 z-30 pb-[env(safe-area-inset-bottom)]"
         >
           {navigationItems.map((item) => {
             const isActive = isRouteActive(item.path);
@@ -492,7 +520,7 @@ export const ComprasWebShell = () => {
               <button
                 key={item.path}
                 type="button"
-                className={`relative flex flex-col items-center justify-center gap-1 h-16 px-1 transition-colors cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center gap-1 h-16 min-h-11 px-0.5 transition-colors cursor-pointer ${
                   isActive
                     ? "text-base-content bg-primary/15 font-semibold"
                     : "text-base-content/70 hover:text-base-content hover:bg-base-200/60"
@@ -504,7 +532,7 @@ export const ComprasWebShell = () => {
               >
                 {isActive && (
                   <span
-                    className="absolute left-3 right-3 top-0 h-[3px] rounded-b-full bg-primary"
+                    className="absolute left-2 right-2 top-0 h-[3px] rounded-b-full bg-primary"
                     aria-hidden="true"
                   />
                 )}
@@ -516,7 +544,7 @@ export const ComprasWebShell = () => {
                     </span>
                   )}
                 </span>
-                <span className="text-[11px] leading-tight truncate max-w-full">
+                <span className="text-[11px] leading-tight whitespace-nowrap">
                   {item.label}
                 </span>
               </button>

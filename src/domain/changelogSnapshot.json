@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.47.0",
+    "date": "2026-12-24",
+    "features": [
+      "✨ sistema de sugestões, melhorias e bugs com notificação (Refs [#142](https://github.com/ApenasGabs/meuestoque/issues/142))"
+    ],
+    "fixes": [
+      "🐛 aplica ajustes da revisão pré-portão (Refs [#142](https://github.com/ApenasGabs/meuestoque/issues/142))"
+    ]
+  },
+  {
     "version": "1.46.6",
     "date": "2026-12-23",
     "features": [],
@@ -161,14 +171,6 @@
     "features": [],
     "fixes": [
       "**e2e:** disambiguate Data de validade textbox locator in auth-and-core-flow spec"
-    ]
-  },
-  {
-    "version": "1.37.2",
-    "date": "2026-12-17",
-    "features": [],
-    "fixes": [
-      "**e2e:** use smart-shopping-input testid in auth-and-core-flow spec"
     ]
   }
 ]
