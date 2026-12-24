@@ -43,6 +43,51 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (24/12/2026) Aba Adega (/adega), beverageService, beverageStore e Navegação 5 Abas (GH #112 / APE-2542)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[ComprasWebShell - 5 abas: Lista, Estoque, Congelados, Adega, Perfil] --> B[AdegaPage /adega]
+    B --> C[BeverageItemCard & BeverageItemModal & BeverageConsumeModal & BeverageDiscardModal]
+    C --> D[useBeverageStore - Zustand]
+    D --> E[beverageService.ts]
+    E --> F[(Supabase public.beverage_items)]
+    C -->|+ Lista| G[(public.items - categoria Bebidas)]
+    D --> H[beverageRules.ts]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/beverageRules.ts` + `.test.ts` | Adiciona `BeverageFilterChip`, `BeverageItemInput`, `filterBeverageItems`, `getNextThermalState`, `formatBeveragePackagingPlural` e `parseBeverageTagsInput` |
+| `src/lib/webData.ts` | Adiciona parâmetro opcional `category` em `autoAddToShoppingList` para enviar bebidas à lista na categoria `Bebidas` |
+| `src/services/beverageService.ts` + `.test.ts` | CRUD tipado em `public.beverage_items`, `openBeverage`, `consumeBeverage`, `updateBeverageThermalState` e `sendBeverageToShoppingList` |
+| `src/stores/beverageStore.ts` + `.test.ts` | Store Zustand espelhando `freezerStore.ts` com persistência local, fila de reconciliação offline e estado de erro |
+| `src/components/Icons/WineGlassIcon.tsx` | Ícone vetorial dedicado da aba Adega |
+| `src/features/beverages/components/BeverageItemCard.tsx` | Card com badge `% ABV`, barras de volume restante/doses, validade em destaque e ações rápidas (`Gelar`/`Gelada`/`Ambiente`, `Abrir`, `-50 ml`, `Dose/ml`, `Consumir -1`, `+ Lista`, `Editar`, `Descartar/Excluir`) |
+| `src/features/beverages/components/BeverageItemModal.tsx` | Modal responsivo com toggle `Alcoólica` / `Não alcoólica`, 24 tipos específicos, `% ABV` dinâmico, validade em destaque + `Validade não se aplica`, sem campo `safra` e rodapé fixo |
+| `src/features/beverages/components/BeverageConsumeModal.tsx` & `BeverageDiscardModal.tsx` | Modais para consumo customizado (`ml`, `doses`, `unidades`) e confirmação de descarte ou exclusão |
+| `src/pages/AdegaPage.tsx` + `.test.tsx` | Página `/adega` com 4 KPIs clicáveis, busca, chips de filtro (`Por local`, `Vencendo`, `Histórico`, etc.) e estados Loading/Error/Empty |
+| `src/ComprasWebShell.tsx` + `.test.tsx` | Evolução da navegação principal para 5 abas com `nav-adega` único via `useIsDesktop()`, badge de alertas e rota `/adega` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Consumo rápido (-50 ml ou customizado) usa computeBeverageConsumption: abre automaticamente garrafa fechada, registra data_abertura/limite_consumo_aberta e faz virada automática para a próxima unidade quando volume_restante_ml zera.
+REGRA 2: Classificação 'nao_alcoolica' oculta o campo % ABV na UI e limpa teor_alcoolico antes de persistir no Supabase para respeitar chk_beverage_abv_classification.
+REGRA 3: Barra inferior mobile (grid-cols-5) e header desktop compartilham navigationItems via useIsDesktop(), garantindo data-testid="nav-adega" único no DOM e alvos >= 44x44px em 360x680.
+```
+
+#### Comportamento
+- Usuário navega para `/adega` pela 5ª aba `Adega`, visualiza os 4 KPIs clicáveis e filtra por classificação, temperatura, abertas, vencendo, por local ou histórico.
+- Permite cadastrar/editar bebidas sem campo `safra`, controlar volume restante em `ml` e doses de `50 ml`, alternar temperatura (`Ambiente` -> `Gelando` -> `Gelada`), enviar para a lista de compras e descartar/excluir com confirmação.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` verde (unitários de domínio, serviço, store, página e shell)
+- [x] `npm run build` sem erros
+
+
 ### 📝 (24/12/2026) Corrigir `prebuild` / `semantic-release` para não sujar `changelogSnapshot.json` em `bind-build` (APE-2547)
 
 #### Arquitetura

@@ -6,11 +6,15 @@ import {
   computeBeverageSummary,
   computeOpenDeadlineIso,
   DEFAULT_BEVERAGE_DOSE_ML,
+  filterBeverageItems,
+  formatBeveragePackagingPlural,
   formatVolumeMl,
   getBeverageAlert,
+  getNextThermalState,
   getRemainingDosesInCurrentUnit,
   getTotalAvailableVolumeMl,
   getTotalRemainingDoses,
+  parseBeverageTagsInput,
   type BeverageItem,
 } from "./beverageRules";
 
@@ -207,5 +211,36 @@ describe("beverageRules", () => {
     const zeroVolPlan = computeBeverageConsumption(makeBeverage({ volume_ml: 0 }), 50);
     expect(zeroVolPlan.volumeConsumedMl).toBe(0);
     expect(zeroVolPlan.nextQuantity).toBe(1);
+  });
+
+  it("filters beverages by chip, accent-insensitive search, and storage location", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    const items: BeverageItem[] = [
+      makeBeverage({ id: "1", nome: "José Cuervo Ouro", tipo_bebida: "tequila", estado_termico: "ambiente" }),
+      makeBeverage({
+        id: "2",
+        nome: "Água Tônica Zero",
+        marca: "Schweppes",
+        classificacao: "nao_alcoolica",
+        tipo_bebida: "agua_tonica",
+        teor_alcoolico: null,
+        estado_termico: "gelada",
+        local_armazenamento: "geladeira",
+        validade_nao_aplica: false,
+        data_validade: "2026-12-25",
+      }),
+      makeBeverage({ id: "3", nome: "Vinho Antigo", status: "descartada", quantidade: 0 }),
+    ];
+
+    expect(filterBeverageItems(items, { search: "tequila", chip: "todas" }, now)).toHaveLength(1);
+    expect(filterBeverageItems(items, { search: "agua tonica", chip: "geladas" }, now)).toHaveLength(1);
+    expect(filterBeverageItems(items, { search: "", chip: "vencendo" }, now).map((i) => i.id)).toEqual(["2"]);
+    expect(filterBeverageItems(items, { search: "", chip: "historico" }, now).map((i) => i.id)).toEqual(["3"]);
+    expect(getNextThermalState("ambiente")).toBe("gelando");
+    expect(getNextThermalState("gelando")).toBe("gelada");
+    expect(getNextThermalState("gelada")).toBe("ambiente");
+    expect(formatBeveragePackagingPlural("lata", 6)).toBe("latas");
+    expect(formatBeveragePackagingPlural("garrafa_vidro", 1)).toBe("garrafa");
+    expect(parseBeverageTagsInput("tinto, Tinto, reserva")).toEqual(["tinto", "reserva"]);
   });
 });

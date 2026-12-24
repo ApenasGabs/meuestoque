@@ -1439,6 +1439,7 @@ const toPositiveNumber = (value: number, fallback = 0): number => {
 export const autoAddToShoppingList = async (
   groupId: string,
   itemName: string,
+  category = "Outros",
 ): Promise<boolean> => {
   const list = await ensureActiveListForGroup(groupId);
   const normalizedName = normalizeStockText(itemName);
@@ -1463,7 +1464,7 @@ export const autoAddToShoppingList = async (
     list_id: list.id,
     nome: normalizedName,
     quantidade: "1 un",
-    categoria: "Outros",
+    categoria: category,
     comprado: false,
   });
 
