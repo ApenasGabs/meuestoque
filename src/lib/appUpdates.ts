@@ -34,21 +34,41 @@ const INTERNAL_SCOPES = new Set([
   "style",
   "infra",
   "perf",
+  "db",
+  "migration",
+  "migrations",
+  "schema",
 ]);
 
-const TECHNICAL_PREFIX_REGEX = /^\*\*([a-z0-9_-]+):\*\*\s*/i;
+const TECHNICAL_PREFIX_REGEX =
+  /^(?:[^\p{L}\p{N}]+\s*)?(?:\*\*([a-z0-9_/-]+):\*\*|([a-z0-9_/-]+):)\s+/iu;
 const ISSUE_LINK_SUFFIX_REGEX =
-  /\s*\((?:Closes|Refs|Fixes|GH)\s+(?:\[#\d+\]\([^)]+\)|#\d+)(?:,\s*(?:Closes|Refs|Fixes|GH)?\s*(?:\[#\d+\]\([^)]+\)|#\d+))*\)\s*$/i;
+  /\s*\((?:(?:Closes|Refs|Fixes|GH)\s+)?(?:\[#\d+\]\([^)]+\)|#\d+)(?:,\s*(?:(?:Closes|Refs|Fixes|GH)\s+)?(?:\[#\d+\]\([^)]+\)|#\d+))*\)\s*$/i;
 const LEADING_SYMBOL_REGEX = /^[^\p{L}\p{N}]+/u;
 
-const parseSemver = (version: string): [number, number, number] | null => {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/i.exec(version.trim());
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+}
+
+const parseSemver = (version: string): ParsedSemver | null => {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/i.exec(
+    version.trim(),
+  );
   if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split(".") : [],
+  };
 };
 
 /**
- * Compares two semantic version strings (`a > b => 1`, `a < b => -1`, `a === b => 0`).
+ * Compares two semantic version strings (`a > b => 1`, `a < b => -1`, `a === b => 0`),
+ * following SemVer 2.0.0 precedence including pre-release identifiers.
  *
  * @param a - First semver string.
  * @param b - Second semver string.
@@ -58,16 +78,44 @@ export const compareSemver = (a: string, b: string): number => {
   const pa = parseSemver(a);
   const pb = parseSemver(b);
   if (!pa || !pb) return a.localeCompare(b);
-  for (let i = 0; i < 3; i += 1) {
-    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+
+  if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
+  if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
+  if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
+
+  const aHasPre = pa.prerelease.length > 0;
+  const bHasPre = pb.prerelease.length > 0;
+  if (!aHasPre && !bHasPre) return 0;
+  if (!aHasPre && bHasPre) return 1;
+  if (aHasPre && !bHasPre) return -1;
+
+  const maxLen = Math.max(pa.prerelease.length, pb.prerelease.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    const idA = pa.prerelease[i];
+    const idB = pb.prerelease[i];
+    if (idA === undefined) return -1;
+    if (idB === undefined) return 1;
+    if (idA === idB) continue;
+
+    const aNum = /^\d+$/.test(idA);
+    const bNum = /^\d+$/.test(idB);
+    if (aNum && bNum) {
+      return Number(idA) > Number(idB) ? 1 : -1;
+    }
+    if (aNum !== bNum) {
+      return aNum ? -1 : 1;
+    }
+    return idA > idB ? 1 : -1;
   }
+
   return 0;
 };
 
 const isInternalFeatureItem = (raw: string): boolean => {
   const trimmed = raw.trim();
   const scopeMatch = TECHNICAL_PREFIX_REGEX.exec(trimmed);
-  if (scopeMatch && INTERNAL_SCOPES.has(scopeMatch[1].toLowerCase())) {
+  const scope = (scopeMatch?.[1] ?? scopeMatch?.[2])?.toLowerCase();
+  if (scope && INTERNAL_SCOPES.has(scope)) {
     return true;
   }
   return false;
@@ -166,17 +214,21 @@ export const buildAppUpdatesPayload = (
       : null;
 
   const allReleases = options.releases ?? (changelogSnapshot as ChangelogEntry[]);
-  const isDifferentVersion = normalizedLastSeen !== currentVersion;
+  const hasNewerVersion =
+    normalizedLastSeen === null || compareSemver(currentVersion, normalizedLastSeen) > 0;
 
-  const unreadReleases =
-    isDifferentVersion && normalizedLastSeen
-      ? allReleases.filter((entry) => compareSemver(entry.version, normalizedLastSeen) > 0)
-      : isDifferentVersion
-        ? allReleases
-        : [];
+  const unreadReleases = !hasNewerVersion
+    ? []
+    : normalizedLastSeen !== null
+      ? allReleases.filter(
+          (entry) =>
+            compareSemver(entry.version, normalizedLastSeen) > 0 &&
+            compareSemver(entry.version, currentVersion) <= 0,
+        )
+      : allReleases.filter((entry) => compareSemver(entry.version, currentVersion) <= 0);
 
   const unreadHighlights = buildUserFacingHighlights(unreadReleases, limit);
-  const hasUnreadUpdates = isDifferentVersion && unreadHighlights.length > 0;
+  const hasUnreadUpdates = hasNewerVersion && unreadHighlights.length > 0;
   const highlights = hasUnreadUpdates
     ? unreadHighlights
     : buildUserFacingHighlights(allReleases, limit);

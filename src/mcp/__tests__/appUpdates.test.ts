@@ -3,6 +3,7 @@ import { MCP_SERVER_INSTRUCTIONS } from "../../../api/mcp";
 import {
   buildAppUpdatesPayload,
   buildUserFacingHighlights,
+  compareSemver,
   getCurrentAppVersion,
 } from "../../lib/appUpdates";
 import { CORE_PROFILE_TOOLS } from "../profiles";
@@ -58,6 +59,9 @@ describe("MCP App Updates (GH #122 / APE-2353)", () => {
         date: "2026-12-24",
         features: [
           "implementa UI da aba Adega (/adega) (Closes [#112](https://github.com/ApenasGabs/meuestoque/issues/112))",
+          "mcp: nova tool de bebidas ([#147](https://github.com/ApenasGabs/meuestoque/pull/147))",
+          "**db:** add stock_incidents table and loss RPC (#130)",
+          "test: cobrir fluxo de bebidas (#131)",
           "**release:** automatizar sync de changelog",
           "**e2e:** adicionar spec de smoke",
           "**scripts:** ajustar helper de build",
@@ -79,6 +83,11 @@ describe("MCP App Updates (GH #122 / APE-2353)", () => {
         date: "2026-12-24",
         resumo: "Implementa UI da aba Adega (/adega)",
       },
+      {
+        version: "1.48.0",
+        date: "2026-12-24",
+        resumo: "Nova tool de bebidas",
+      },
     ]);
 
     const fixOnlyPayload = buildAppUpdatesPayload("1.47.0", 5, {
@@ -87,6 +96,47 @@ describe("MCP App Updates (GH #122 / APE-2353)", () => {
     });
     expect(fixOnlyPayload.has_unread_updates).toBe(false);
     expect(fixOnlyPayload.destaques_para_usuario).toEqual([]);
+  });
+
+  it("handles semver pre-releases, v-prefix, newer lastSeenVersion, null lastSeenVersion, and invalid limits", () => {
+    expect(compareSemver("1.48.0", "1.48.0-beta.1")).toBe(1);
+    expect(compareSemver("1.48.0-beta.1", "1.48.0")).toBe(-1);
+    expect(compareSemver("1.48.0-beta.2", "1.48.0-beta.1")).toBe(1);
+    expect(compareSemver("v1.48.0", "1.48.0")).toBe(0);
+
+    const sampleReleases = [
+      {
+        version: "1.48.0",
+        date: "2026-12-24",
+        features: ["Nova aba Adega (#112)"],
+        fixes: [],
+      },
+    ];
+
+    const fromPrerelease = buildAppUpdatesPayload("1.48.0-beta.1", 5, {
+      releases: sampleReleases,
+      currentVersion: "1.48.0",
+    });
+    expect(fromPrerelease.has_unread_updates).toBe(true);
+
+    const rollbackOrStaging = buildAppUpdatesPayload("1.49.0", 5, {
+      releases: sampleReleases,
+      currentVersion: "1.48.0",
+    });
+    expect(rollbackOrStaging.has_unread_updates).toBe(false);
+
+    const vPrefixedSame = buildAppUpdatesPayload("v1.48.0", 5, {
+      releases: sampleReleases,
+      currentVersion: "1.48.0",
+    });
+    expect(vPrefixedSame.has_unread_updates).toBe(false);
+
+    const firstTimeUser = buildAppUpdatesPayload(null, 0, {
+      releases: sampleReleases,
+      currentVersion: "1.48.0",
+    });
+    expect(firstTimeUser.has_unread_updates).toBe(true);
+    expect(firstTimeUser.destaques_para_usuario).toHaveLength(1);
   });
 
   it("get_context includes neutral app_updates with destaques_para_usuario and no assistant_hint", async () => {
