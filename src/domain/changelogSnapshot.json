@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.47.1",
+    "date": "2026-12-24",
+    "features": [],
+    "fixes": [
+      "**release:** sync changelogSnapshot in semantic-release and avoid mutating tracked files in prebuild"
+    ]
+  },
+  {
     "version": "1.47.0",
     "date": "2026-12-24",
     "features": [
@@ -163,14 +171,6 @@
     "fixes": [
       "🐛 corrigir constraints de stock_movements, adicionar logging estruturado e aumentar heap (Refs [#108](https://github.com/ApenasGabs/meuestoque/issues/108))",
       "🐛 endereçar apontamentos de code review no logger e servidor (Refs [#108](https://github.com/ApenasGabs/meuestoque/issues/108))"
-    ]
-  },
-  {
-    "version": "1.37.3",
-    "date": "2026-12-17",
-    "features": [],
-    "fixes": [
-      "**e2e:** disambiguate Data de validade textbox locator in auth-and-core-flow spec"
     ]
   }
 ]
