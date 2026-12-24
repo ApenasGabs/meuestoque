@@ -44,8 +44,13 @@ export const REQUIRED_SCHEMA_CHECKS = [
   },
   {
     table: "profiles",
-    select: "id,last_seen_app_version,last_seen_mcp_version",
-    migration: "20261223_01_profiles_last_seen_versions.sql",
+    select: "id,last_seen_app_version,last_seen_mcp_version,is_admin",
+    migration: "20261224_01_create_user_suggestions.sql",
+  },
+  {
+    table: "user_suggestions",
+    select: "id,user_id,type,title,status,notified_seen_at",
+    migration: "20261224_01_create_user_suggestions.sql",
   },
   {
     table: "stock_incidents",

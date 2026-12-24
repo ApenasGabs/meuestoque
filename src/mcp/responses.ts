@@ -4,6 +4,7 @@ import { logServerError } from "../lib/serverLogger";
 export type McpErrorCode =
   | "GROUP_ACCESS_DENIED"
   | "GROUP_AMBIGUOUS"
+  | "FORBIDDEN"
   | "INVALID_INPUT"
   | "NOT_FOUND"
   | "CONFLICT"

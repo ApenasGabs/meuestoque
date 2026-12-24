@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.46.6",
+    "date": "2026-12-23",
+    "features": [],
+    "fixes": [
+      "**e2e:** aguardar transição de validade antes de remover produto"
+    ]
+  },
+  {
+    "version": "1.46.5",
+    "date": "2026-12-23",
+    "features": [],
+    "fixes": [
+      "**release:** automatizar sync de changelogSnapshot.json e guard de schema (Refs [#139](https://github.com/ApenasGabs/meuestoque/issues/139))",
+      "**scripts:** enderecar apontamentos de code review (Refs [#139](https://github.com/ApenasGabs/meuestoque/issues/139))"
+    ]
+  },
+  {
     "version": "1.46.4",
     "date": "2026-12-23",
     "features": [],
@@ -152,28 +169,6 @@
     "features": [],
     "fixes": [
       "**e2e:** use smart-shopping-input testid in auth-and-core-flow spec"
-    ]
-  },
-  {
-    "version": "1.37.1",
-    "date": "2026-12-17",
-    "features": [],
-    "fixes": [
-      "**mcp:** replace per-request createClient with PostgrestClient to eliminate heap leak",
-      "**test:** replace function expression with class in PostgrestClient mock"
-    ]
-  },
-  {
-    "version": "1.37.0",
-    "date": "2026-12-09",
-    "features": [
-      "**auth,group,profile:** ✨ auth centralizado com toggle senha, Sair destrutivo e useAppMode (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**list:** ✨ enxuga acoes do topo, oculta pills vazios e usa icones lineares (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))"
-    ],
-    "fixes": [
-      "**freezer,history:** 🐛 contraste de Descartar, mt-auto, datas DD/MM/YYYY e edicao colapsavel (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**ux:** 🐛 ajusta respiro de cards, microcopy contextual e alinhamentos finais (Refs [#94](https://github.com/ApenasGabs/meuestoque/issues/94))",
-      "**ux:** 🐛 polimento visual, respiro de cards e microcopy contextual (Closes [#94](https://github.com/ApenasGabs/meuestoque/issues/94))"
     ]
   }
 ]

@@ -43,6 +43,50 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (24/12/2026) Sistema de Sugestões, Melhorias e Bugs com Notificação ao Usuário (Issue #142)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[ProfilePage / Footer] --> B[SuggestionsSection]
+    B --> C[useSuggestionsStore]
+    C --> D[suggestionsService.ts]
+    D --> E[(Supabase public.user_suggestions)]
+    E -->|Realtime UPDATE / checkUnreadAttended| F[ComprasWebShell]
+    F --> G[SuggestionNotificationModal + Toast + Web Notification]
+    H[MCP Tools: suggestions.ts / contextTools.ts] --> E
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261224_01_create_user_suggestions.sql` | Adiciona `profiles.is_admin` (com trigger contra auto-promoção), cria tabela `public.user_suggestions` com RLS, índices parciais, triggers de auditoria e publicação no Supabase Realtime |
+| `scripts/verify-supabase-schema.mjs` | Adiciona checagem de `profiles.is_admin` e `user_suggestions` na validação pré-release |
+| `src/domain/suggestions.ts` + `.test.ts` | Tipos, labels, validação pura, filtro de atendidas não vistas, formatação de notificação e payload MCP `attended_suggestions` |
+| `src/services/suggestionsService.ts` | Operações Supabase para usuário e admin + disparo de Web Notification nativa |
+| `src/stores/suggestionsStore.ts` + `.test.ts` | Store Zustand com verificação ao autenticar, upsert Realtime, ações de envio/admin e confirmação de leitura |
+| `src/components/SuggestionNotificationModal/SuggestionNotificationModal.tsx` + `.test.tsx` | Modal/bottom-sheet responsivo exibido quando sugestões são atendidas |
+| `src/components/SuggestionsSection/SuggestionsSection.tsx` + `.test.tsx` | Formulário (`Sugestão`, `Melhoria`, `Correção de bug`), histórico "Minhas sugestões" e painel administrativo condicional (`is_admin`) |
+| `src/pages/ProfilePage.tsx`, `src/ComprasWebShell.tsx`, `src/components/Footer/Footer.tsx` | Integração da seção no Perfil, atalho no rodapé, badge na aba Perfil, Realtime e modal global |
+| `src/mcp/tools/suggestions.ts`, `src/mcp/tools/contextTools.ts`, `src/mcp/profiles.ts`, `api/mcp.ts`, `src/mcp/__tests__/suggestions.test.ts` | Tools `create_suggestion`, `list_my_suggestions`, `mark_suggestion_notification_seen`, `manage_suggestions` e resumo `attended_suggestions` no `get_context` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: profiles.is_admin so pode ser alterado via service_role/SQL; trigger bloqueia escalacao por clientes autenticados.
+REGRA 2: Usuario comum so insere sugestoes com status='aberta' e so atualiza notified_seen_at nas proprias sugestoes com status='atendida'.
+REGRA 3: Ao marcar como 'atendida' (via Painel Admin ou MCP manage_suggestions), o trigger preenche resolved_at/resolved_by e zera notified_seen_at; o usuario e notificado em tempo real (Realtime + Modal + Toast + Notification API) ou no proximo acesso (UI e MCP get_context) ate confirmar leitura.
+```
+
+#### Comportamento
+- Usuários registram sugestões, melhorias e correções de bugs no Perfil (`/profile#suggestions-section`), via atalho no rodapé ou pelo MCP (`create_suggestion`).
+- Administradores (`profiles.is_admin = true`) filtram, respondem e marcam sugestões como atendidas no painel admin do Perfil ou via MCP (`manage_suggestions`).
+- Quando atendida, o autor recebe badge na aba Perfil, modal responsivo com nota de retorno e versão entregue, toast e notificação nativa do navegador (se permitida).
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` passando
+- [x] `npm test` passando (incluindo testes unitários de domínio, store, componentes e MCP)
+- [x] `npm run build` e `npm run build:server` sem erros
+
 ### 📝 (23/12/2026) Automação de `changelogSnapshot.json` no Build e Guard de Schema Supabase no Release (Issue #139)
 
 #### Arquitetura
