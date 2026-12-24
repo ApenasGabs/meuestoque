@@ -5,6 +5,17 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.48.0](https://github.com/ApenasGabs/meuestoque/compare/v1.47.1...v1.48.0) (2026-12-24)
+
+### ✨ Features
+
+* ✨ implementa UI da aba Adega (/adega), beverageService, beverageStore e navegação 5 abas (Closes [#112](https://github.com/ApenasGabs/meuestoque/issues/112)) ([d5ec2a4](https://github.com/ApenasGabs/meuestoque/commit/d5ec2a4f85a3ae206c75a13ec05a9c18e3e752e8))
+
+### 🐛 Bug Fixes
+
+* 🐛 corrige contraste dark mode, grid mobile do modal e header sticky da Adega ([897c20b](https://github.com/ApenasGabs/meuestoque/commit/897c20bb5102c36961357f4bdcc117e821877961))
+* 🐛 corrige contraste WCAG no tema Light da Adega ([cb0eea6](https://github.com/ApenasGabs/meuestoque/commit/cb0eea616b22b3c4660bb7b9acf09268ed413c0b))
+
 ## [1.47.1](https://github.com/ApenasGabs/meuestoque/compare/v1.47.0...v1.47.1) (2026-12-24)
 
 ### 🐛 Bug Fixes

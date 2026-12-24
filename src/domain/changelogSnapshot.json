@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.48.0",
+    "date": "2026-12-24",
+    "features": [
+      "✨ implementa UI da aba Adega (/adega), beverageService, beverageStore e navegação 5 abas (Closes [#112](https://github.com/ApenasGabs/meuestoque/issues/112))"
+    ],
+    "fixes": [
+      "🐛 corrige contraste dark mode, grid mobile do modal e header sticky da Adega",
+      "🐛 corrige contraste WCAG no tema Light da Adega"
+    ]
+  },
+  {
     "version": "1.47.1",
     "date": "2026-12-24",
     "features": [],
@@ -163,14 +174,5 @@
       "✨ clarificar fluxo de entrada (Lista vs. Estoque Direto) nas tools MCP (Refs [#110](https://github.com/ApenasGabs/meuestoque/issues/110))"
     ],
     "fixes": []
-  },
-  {
-    "version": "1.37.4",
-    "date": "2026-12-21",
-    "features": [],
-    "fixes": [
-      "🐛 corrigir constraints de stock_movements, adicionar logging estruturado e aumentar heap (Refs [#108](https://github.com/ApenasGabs/meuestoque/issues/108))",
-      "🐛 endereçar apontamentos de code review no logger e servidor (Refs [#108](https://github.com/ApenasGabs/meuestoque/issues/108))"
-    ]
   }
 ]
