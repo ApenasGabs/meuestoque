@@ -131,7 +131,7 @@ export const registerContextTools = (server: unknown): void => {
     {
       title: "Get Context",
       description:
-        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas, enums válidos de estoque, freezer e bebidas (Adega), além de novidades do aplicativo (app_updates).",
+        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas, enums válidos de estoque, freezer e bebidas (Adega), novidades do aplicativo (app_updates) e sugestões atendidas pendentes de leitura (attended_suggestions).",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),

@@ -171,14 +171,17 @@ export const useSuggestionsStore = create<SuggestionsState>((set, get) => ({
     try {
       const updated = await updateSuggestionStatusForAdmin(suggestionId, input);
       set((state) => {
-        const nextMy = state.mySuggestions.some((item) => item.id === updated.id)
+        const isOwnSuggestion = state.mySuggestions.some((item) => item.id === updated.id);
+        const nextMy = isOwnSuggestion
           ? upsertSuggestionById(state.mySuggestions, updated)
           : state.mySuggestions;
         return {
           submitting: false,
           adminSuggestions: upsertSuggestionById(state.adminSuggestions, updated),
           mySuggestions: nextMy,
-          unreadAttended: filterUnreadAttendedSuggestions(nextMy),
+          unreadAttended: isOwnSuggestion
+            ? filterUnreadAttendedSuggestions(nextMy)
+            : state.unreadAttended,
           toastMessage:
             updated.status === "atendida"
               ? "Sugestão marcada como atendida. O usuário será notificado!"

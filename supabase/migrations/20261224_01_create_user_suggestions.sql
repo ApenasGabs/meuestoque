@@ -19,7 +19,9 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF NEW.is_admin IS DISTINCT FROM OLD.is_admin THEN
+  IF (TG_OP = 'INSERT' AND NEW.is_admin IS TRUE)
+     OR (TG_OP = 'UPDATE' AND NEW.is_admin IS DISTINCT FROM OLD.is_admin)
+  THEN
     IF auth.uid() IS NOT NULL AND current_setting('role', true) IS DISTINCT FROM 'service_role' THEN
       RAISE EXCEPTION 'Only service_role can change profiles.is_admin'
         USING ERRCODE = '42501';
@@ -31,7 +33,7 @@ $$;
 
 DROP TRIGGER IF EXISTS trg_prevent_profile_is_admin_escalation ON public.profiles;
 CREATE TRIGGER trg_prevent_profile_is_admin_escalation
-  BEFORE UPDATE ON public.profiles
+  BEFORE INSERT OR UPDATE ON public.profiles
   FOR EACH ROW
   EXECUTE FUNCTION public.prevent_profile_is_admin_escalation();
 
@@ -121,6 +123,7 @@ BEGIN
        OR NEW.app_version IS DISTINCT FROM OLD.app_version
        OR NEW.resolved_at IS DISTINCT FROM OLD.resolved_at
        OR NEW.resolved_by IS DISTINCT FROM OLD.resolved_by
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at
     THEN
       RAISE EXCEPTION 'Only administrators can modify suggestion fields other than notified_seen_at'
         USING ERRCODE = '42501';
@@ -177,6 +180,7 @@ CREATE POLICY user_suggestions_insert_own
     user_id = (SELECT auth.uid())
     AND status = 'aberta'
     AND resolution_note IS NULL
+    AND resolved_in_version IS NULL
     AND resolved_at IS NULL
     AND resolved_by IS NULL
     AND notified_seen_at IS NULL

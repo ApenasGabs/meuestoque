@@ -97,14 +97,14 @@ export const SuggestionNotificationModal = ({
   return createPortal(
     <dialog
       ref={dialogRef}
-      className="modal modal-bottom md:modal-middle backdrop-blur-sm"
+      className="modal modal-bottom md:modal-middle"
       data-testid="suggestion-notification-modal"
       aria-labelledby="suggestion-notification-modal-title"
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className="modal-box w-full max-w-full md:max-w-lg p-0 flex flex-col max-h-[85dvh] md:max-h-[80vh] rounded-t-2xl rounded-b-none md:rounded-2xl bg-base-100 border border-base-300 shadow-2xl overflow-hidden">
+      <div className="modal-box w-full max-w-full md:max-w-lg p-0 flex flex-col max-h-[85dvh] md:max-h-[80vh] rounded-t-2xl rounded-b-none md:rounded-2xl bg-base-100 border border-base-300 shadow-lg overflow-hidden">
         <div className="flex justify-center pt-2.5 pb-1 md:hidden shrink-0" aria-hidden="true">
           <span className="w-10 h-1 rounded-full bg-base-300" />
         </div>

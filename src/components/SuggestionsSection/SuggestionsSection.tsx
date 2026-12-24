@@ -79,6 +79,7 @@ export const SuggestionsSection = ({ userId }: SuggestionsSectionProps): ReactEl
   const [description, setDescription] = useState<string>("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [adminStatusFilter, setAdminStatusFilter] = useState<SuggestionStatus | "todas">("todas");
+  const [adminTypeFilter, setAdminTypeFilter] = useState<SuggestionType | "todos">("todos");
   const [adminDrafts, setAdminDrafts] = useState<Record<string, AdminDraft>>({});
 
   const currentAppVersion = resolveCurrentAppVersion();
@@ -90,15 +91,18 @@ export const SuggestionsSection = ({ userId }: SuggestionsSectionProps): ReactEl
   }, [userId, loadMySuggestions, loadAdminContext]);
 
   const filteredAdminSuggestions = useMemo(() => {
-    if (adminStatusFilter === "todas") return adminSuggestions;
-    return adminSuggestions.filter((item) => item.status === adminStatusFilter);
-  }, [adminSuggestions, adminStatusFilter]);
+    return adminSuggestions.filter((item) => {
+      const matchesStatus = adminStatusFilter === "todas" || item.status === adminStatusFilter;
+      const matchesType = adminTypeFilter === "todos" || item.type === adminTypeFilter;
+      return matchesStatus && matchesType;
+    });
+  }, [adminSuggestions, adminStatusFilter, adminTypeFilter]);
 
   const getAdminDraft = (item: UserSuggestion): AdminDraft =>
     adminDrafts[item.id] ?? {
       status: item.status,
       resolutionNote: item.resolution_note ?? "",
-      resolvedInVersion: item.resolved_in_version ?? currentAppVersion,
+      resolvedInVersion: item.resolved_in_version ?? "",
     };
 
   const updateDraftField = (
@@ -151,7 +155,7 @@ export const SuggestionsSection = ({ userId }: SuggestionsSectionProps): ReactEl
       resolved_in_version:
         targetStatus === "atendida"
           ? draft.resolvedInVersion.trim() || currentAppVersion
-          : draft.resolvedInVersion.trim() || null,
+          : null,
     });
 
     if (updated) {
@@ -376,6 +380,25 @@ export const SuggestionsSection = ({ userId }: SuggestionsSectionProps): ReactEl
                     data-testid={`admin-filter-${statusOption}`}
                   >
                     {statusOption === "todas" ? "Todas" : SUGGESTION_STATUS_LABELS[statusOption]}
+                  </Button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por tipo">
+              {(["todos", ...SUGGESTION_TYPES] as const).map((typeOption) => {
+                const active = adminTypeFilter === typeOption;
+                return (
+                  <Button
+                    key={typeOption}
+                    type="button"
+                    variant={active ? "secondary" : "ghost"}
+                    size="sm"
+                    className={`min-h-10 ${active ? "" : "border border-base-300"}`}
+                    onClick={() => setAdminTypeFilter(typeOption)}
+                    data-testid={`admin-type-filter-${typeOption}`}
+                  >
+                    {typeOption === "todos" ? "Todos os tipos" : SUGGESTION_TYPE_LABELS[typeOption]}
                   </Button>
                 );
               })}

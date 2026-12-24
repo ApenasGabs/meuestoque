@@ -361,16 +361,20 @@ export const registerSuggestionTools = (server: unknown): void => {
         );
       }
 
+      const updatePayload: Record<string, unknown> = {
+        status,
+        resolved_in_version:
+          status === "atendida"
+            ? resolved_in_version?.trim() || getCurrentAppVersion()
+            : null,
+      };
+      if (resolution_note !== undefined) {
+        updatePayload.resolution_note = resolution_note.trim() || null;
+      }
+
       const { data, error } = await context.supabase
         .from("user_suggestions")
-        .update({
-          status,
-          resolution_note: resolution_note?.trim() || null,
-          resolved_in_version:
-            status === "atendida"
-              ? resolved_in_version?.trim() || getCurrentAppVersion()
-              : resolved_in_version?.trim() || null,
-        })
+        .update(updatePayload)
         .eq("id", suggestion_id)
         .select(SUGGESTION_SELECT)
         .single();

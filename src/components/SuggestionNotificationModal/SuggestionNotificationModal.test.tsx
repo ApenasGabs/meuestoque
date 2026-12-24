@@ -4,11 +4,15 @@ import type { UserSuggestion } from "../../domain/suggestions";
 import { SuggestionNotificationModal } from "./SuggestionNotificationModal";
 
 beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
-    this.setAttribute("open", "");
+  HTMLDialogElement.prototype.showModal = vi.fn(() => {
+    document.querySelectorAll("dialog").forEach((dialog) => {
+      dialog.setAttribute("open", "");
+    });
   });
-  HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
-    this.removeAttribute("open");
+  HTMLDialogElement.prototype.close = vi.fn(() => {
+    document.querySelectorAll("dialog").forEach((dialog) => {
+      dialog.removeAttribute("open");
+    });
   });
 });
 
