@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.47.0](https://github.com/ApenasGabs/meuestoque/compare/v1.46.6...v1.47.0) (2026-12-24)
+
+### ✨ Features
+
+* ✨ sistema de sugestões, melhorias e bugs com notificação (Refs [#142](https://github.com/ApenasGabs/meuestoque/issues/142)) ([4208340](https://github.com/ApenasGabs/meuestoque/commit/42083409c2c6b2c039b49381720dbf023f186471))
+
+### 🐛 Bug Fixes
+
+* 🐛 aplica ajustes da revisão pré-portão (Refs [#142](https://github.com/ApenasGabs/meuestoque/issues/142)) ([b870405](https://github.com/ApenasGabs/meuestoque/commit/b870405db6909d39a0f5ac492fb5921844570dca))
+
 ## [1.46.6](https://github.com/ApenasGabs/meuestoque/compare/v1.46.5...v1.46.6) (2026-12-23)
 
 ### 🐛 Bug Fixes
