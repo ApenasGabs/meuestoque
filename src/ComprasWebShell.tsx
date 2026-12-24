@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { AppUpdatesModal } from "./components/AppUpdatesModal/AppUpdatesModal";
+import { SuggestionNotificationModal } from "./components/SuggestionNotificationModal/SuggestionNotificationModal";
 import { Button } from "./components/Button/Button";
 import { Footer } from "./components/Footer/Footer";
 import { Navbar } from "./components/Navbar/Navbar";
@@ -41,6 +42,8 @@ import { computeFreezerSummary } from "./domain/freezerRules";
 import { useIsDesktop } from "./hooks/useIsDesktop";
 import { FreezerPage } from "./pages/FreezerPage";
 import { useFreezerStore } from "./stores/freezerStore";
+import { useSuggestionsStore } from "./stores/suggestionsStore";
+import type { UserSuggestion } from "./domain/suggestions";
 import { countStockAlerts } from "./utils/stockStatus";
 
 const OAuthAuthorizePage = lazy(() =>
@@ -95,6 +98,19 @@ export const ComprasWebShell = () => {
   const closeUpdatesModal = useAppUpdatesStore((state) => state.closeModal);
   const dismissUpdatesSuccessToast = useAppUpdatesStore((state) => state.dismissSuccessToast);
   const resetAppUpdates = useAppUpdatesStore((state) => state.reset);
+  const unreadAttendedSuggestions = useSuggestionsStore((state) => state.unreadAttended);
+  const isSuggestionModalOpen = useSuggestionsStore((state) => state.isModalOpen);
+  const acknowledgingSuggestions = useSuggestionsStore((state) => state.acknowledging);
+  const suggestionSyncError = useSuggestionsStore((state) => state.syncError);
+  const suggestionToastMessage = useSuggestionsStore((state) => state.toastMessage);
+  const checkUnreadAttendedSuggestions = useSuggestionsStore((state) => state.checkUnreadAttended);
+  const acknowledgeUnreadAttended = useSuggestionsStore((state) => state.acknowledgeUnreadAttended);
+  const handleRealtimeSuggestionUpdate = useSuggestionsStore(
+    (state) => state.handleRealtimeSuggestionUpdate,
+  );
+  const closeSuggestionModal = useSuggestionsStore((state) => state.closeModal);
+  const dismissSuggestionToast = useSuggestionsStore((state) => state.dismissToast);
+  const resetSuggestions = useSuggestionsStore((state) => state.reset);
   const unreadAlarmCount = groupId
     ? priceAlarmNotifications.filter((n) => n.groupId === groupId && !n.read).length
     : 0;
@@ -169,6 +185,7 @@ export const ComprasWebShell = () => {
       icon: <SettingOutlined className="text-lg leading-none" aria-hidden="true" />,
       path: "/profile",
       testId: "nav-config",
+      badgeCount: unreadAttendedSuggestions.length,
       ariaLabel: "Perfil",
     },
   ];
@@ -183,10 +200,46 @@ export const ComprasWebShell = () => {
     if (!ready) return;
     if (!userId) {
       resetAppUpdates();
+      resetSuggestions();
       return;
     }
     void checkUnreadUpdates(userId);
-  }, [ready, userId, checkUnreadUpdates, resetAppUpdates]);
+    void checkUnreadAttendedSuggestions(userId);
+  }, [
+    ready,
+    userId,
+    checkUnreadUpdates,
+    resetAppUpdates,
+    checkUnreadAttendedSuggestions,
+    resetSuggestions,
+  ]);
+
+  useEffect(() => {
+    if (!ready || !userId) return;
+
+    const channel = supabase
+      .channel(`user-suggestions-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "user_suggestions",
+          filter: `user_id=eq.${userId}`,
+        },
+        (payload) => {
+          const updated = payload.new as UserSuggestion | undefined;
+          if (updated && updated.id) {
+            handleRealtimeSuggestionUpdate(updated);
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [ready, userId, handleRealtimeSuggestionUpdate]);
   const activePath = location.pathname;
 
   const isRouteActive = (path: string): boolean =>
@@ -285,6 +338,16 @@ export const ComprasWebShell = () => {
         {updatesSuccessToast}
       </Toast>
 
+      <Toast
+        visible={Boolean(suggestionToastMessage)}
+        type="success"
+        autoDismissMs={5000}
+        onDismiss={dismissSuggestionToast}
+        testId="suggestion-toast"
+      >
+        {suggestionToastMessage}
+      </Toast>
+
       <PriceAlarmsDrawer />
 
       <AppUpdatesModal
@@ -297,6 +360,16 @@ export const ComprasWebShell = () => {
         onConfirm={() => void markCurrentVersionSeen(userId)}
         onRetrySync={() => void markCurrentVersionSeen(userId)}
         onClose={closeUpdatesModal}
+      />
+
+      <SuggestionNotificationModal
+        open={isSuggestionModalOpen && !isUpdatesModalOpen && unreadAttendedSuggestions.length > 0}
+        suggestions={unreadAttendedSuggestions}
+        saving={acknowledgingSuggestions}
+        syncError={suggestionSyncError}
+        onConfirm={() => void acknowledgeUnreadAttended(userId)}
+        onRetrySync={() => void acknowledgeUnreadAttended(userId)}
+        onClose={closeSuggestionModal}
       />
 
       <main className="flex-1">
@@ -402,7 +475,10 @@ export const ComprasWebShell = () => {
         </Routes>
       </main>
 
-      <Footer />
+      <Footer
+        showSuggestionsShortcut={showPrivateActions}
+        onOpenSuggestions={() => navigate("/profile#suggestions-section")}
+      />
 
       {showPrivateActions && !isDesktop && (
         <nav

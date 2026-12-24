@@ -11,6 +11,9 @@ export const CORE_PROFILE_TOOLS: readonly string[] = [
   "get_context",
   "get_app_updates",
   "mark_app_updates_seen",
+  "create_suggestion",
+  "list_my_suggestions",
+  "mark_suggestion_notification_seen",
   "get_shopping_list",
   "add_item_to_list",
   "remove_item_from_list",
@@ -51,6 +54,7 @@ export const ADMIN_PROFILE_TOOLS: readonly string[] = [
   "delete_stock_item",
   "find_duplicate_stock_items",
   "merge_stock_items",
+  "manage_suggestions",
 ];
 
 const PROFILE_TOOL_MAP: Record<Exclude<McpProfile, "full">, readonly string[]> = {

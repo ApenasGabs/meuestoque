@@ -10,6 +10,10 @@ import {
   FREEZER_UNIT_OPTIONS,
 } from "../../domain/freezerRules";
 import { buildAppUpdatesPayload, getCurrentAppVersion } from "../../lib/appUpdates";
+import {
+  buildAttendedSuggestionsContextPayload,
+  type UserSuggestion,
+} from "../../domain/suggestions";
 import { UNITS } from "../../types/inventory.types";
 import { BEVERAGE_ENUMS_CONTEXT } from "./beverages";
 import { type AuthenticatedContext } from "../auth";
@@ -70,6 +74,34 @@ const fetchLastSeenMcpVersion = async (
   }
 };
 
+const fetchUnreadAttendedSuggestions = async (
+  context: AuthenticatedContext,
+): Promise<UserSuggestion[]> => {
+  if (!context.userId || typeof context.supabase?.from !== "function") {
+    return [];
+  }
+
+  try {
+    const query = context.supabase
+      .from("user_suggestions")
+      .select(
+        "id, user_id, type, title, description, status, resolution_note, resolved_in_version, app_version, resolved_at, resolved_by, notified_seen_at, created_at, updated_at",
+      )
+      .eq("user_id", context.userId)
+      .eq("status", "atendida")
+      .is("notified_seen_at", null);
+
+    const { data, error } = await query;
+    if (error) {
+      return [];
+    }
+
+    return (Array.isArray(data) ? data : []) as UserSuggestion[];
+  } catch {
+    return [];
+  }
+};
+
 const buildSortedUniqueStrings = (values: Array<string | null | undefined>): string[] => {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -99,7 +131,7 @@ export const registerContextTools = (server: unknown): void => {
     {
       title: "Get Context",
       description:
-        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas, enums válidos de estoque, freezer e bebidas (Adega), além de novidades do aplicativo (app_updates).",
+        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas, enums válidos de estoque, freezer e bebidas (Adega), novidades do aplicativo (app_updates) e sugestões atendidas pendentes de leitura (attended_suggestions).",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
@@ -154,7 +186,10 @@ export const registerContextTools = (server: unknown): void => {
         unidadesUsadas = buildSortedUniqueStrings(rows.map((r) => r.unidade));
       }
 
-      const lastSeenMcpVersion = await fetchLastSeenMcpVersion(context);
+      const [lastSeenMcpVersion, unreadAttendedSuggestions] = await Promise.all([
+        fetchLastSeenMcpVersion(context),
+        fetchUnreadAttendedSuggestions(context),
+      ]);
 
       return mcpJsonResult({
         grupos_acessiveis: gruposAcessiveis,
@@ -194,6 +229,7 @@ export const registerContextTools = (server: unknown): void => {
         },
         bebidas: BEVERAGE_ENUMS_CONTEXT,
         app_updates: buildAppUpdatesPayload(lastSeenMcpVersion),
+        attended_suggestions: buildAttendedSuggestionsContextPayload(unreadAttendedSuggestions),
       });
     },
   );

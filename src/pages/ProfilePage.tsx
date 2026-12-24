@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeftOutlined } from "@ant-design/icons";
 import { Alert } from "../components/Alert/Alert";
 import { Badge } from "../components/Badge/Badge";
@@ -8,6 +8,7 @@ import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
 import { Fieldset } from "../components/Fieldset/Fieldset";
 import { McpKeysSection } from "../components/McpKeysSection/McpKeysSection";
+import { SuggestionsSection } from "../components/SuggestionsSection/SuggestionsSection";
 import ThemeSelector from "../components/ThemeSelector/ThemeSelector";
 import { useAppMode } from "../hooks/useAppMode";
 import {
@@ -35,6 +36,7 @@ import { renderChangelogText } from "../utils/changelogText";
 
 export const ProfilePage = (): ReactElement => {
   const navigate = useNavigate();
+  const location = useLocation();
   const userName = useAuthStore((state) => state.userName);
   const userId = useAuthStore((state) => state.userId);
   const groupId = useGroupStore((state) => state.groupId);
@@ -80,6 +82,14 @@ export const ProfilePage = (): ReactElement => {
 
     void loadProfileData();
   }, [groupId, setAllGroups, userId, userName]);
+
+  useEffect(() => {
+    if (location.hash !== "#suggestions-section") return;
+    const section = document.getElementById("suggestions-section");
+    if (section && typeof section.scrollIntoView === "function") {
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [location.hash]);
 
   const handleSwitchGroup = async (targetGroupId: string): Promise<void> => {
     const targetGroup = allGroups.find((group) => group.id === targetGroupId);
@@ -319,6 +329,8 @@ export const ProfilePage = (): ReactElement => {
           <McpKeysSection appName={appName} appTitle={appTitle} />
         </CardBody>
       </Card>
+
+      <SuggestionsSection userId={userId} />
 
       <Card className="card form overflow-hidden" testId="profile-about-app-card">
         <CardBody className="min-w-0 py-2">

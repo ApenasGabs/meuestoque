@@ -14,6 +14,7 @@ import { registerFreezerTools } from "../tools/freezer";
 import { registerInsightTools } from "../tools/insights";
 import { registerListTools } from "../tools/list";
 import { registerStockTools } from "../tools/stock";
+import { registerSuggestionTools } from "../tools/suggestions";
 import * as authModule from "../auth";
 import mcpHandler from "../../../api/mcp";
 
@@ -39,6 +40,7 @@ const collectRegisteredToolNames = (allowedTools: Set<string> | null): string[] 
   registerInsightTools(scoped);
   registerFreezerTools(scoped);
   registerBeverageTools(scoped);
+  registerSuggestionTools(scoped);
   return names;
 };
 
@@ -94,13 +96,13 @@ describe("MCP Pacote 3/3 — Profiles & structuredContent (Issue #88)", () => {
     expect(emptyTokens.ok).toBe(false);
   });
 
-  it("covers all 37 tools across core, analytics and admin without orphans", () => {
+  it("covers all 41 tools across core, analytics and admin without orphans", () => {
     const allTools = collectRegisteredToolNames(null);
-    expect(allTools).toHaveLength(37);
+    expect(allTools).toHaveLength(41);
 
-    expect(CORE_PROFILE_TOOLS).toHaveLength(24);
+    expect(CORE_PROFILE_TOOLS).toHaveLength(27);
     expect(ANALYTICS_PROFILE_TOOLS).toHaveLength(8);
-    expect(ADMIN_PROFILE_TOOLS).toHaveLength(5);
+    expect(ADMIN_PROFILE_TOOLS).toHaveLength(6);
 
     const union = new Set([
       ...CORE_PROFILE_TOOLS,
@@ -147,14 +149,14 @@ describe("MCP Pacote 3/3 — Profiles & structuredContent (Issue #88)", () => {
     const fullBody = await parseSseOrJsonBody(fullRes);
     const fullTools = (fullBody.result as { tools: Array<{ name: string; outputSchema?: unknown }> })
       .tools;
-    expect(fullTools).toHaveLength(37);
+    expect(fullTools).toHaveLength(41);
     expect(fullTools.every((t) => t.outputSchema === undefined)).toBe(true);
 
     const coreRes = await mcpHandler(makeListRequest("?profile=core"));
     expect(coreRes.status).toBe(200);
     const coreBody = await parseSseOrJsonBody(coreRes);
     const coreTools = (coreBody.result as { tools: Array<{ name: string }> }).tools;
-    expect(coreTools).toHaveLength(24);
+    expect(coreTools).toHaveLength(27);
     expect(new Set(coreTools.map((t) => t.name))).toEqual(new Set(CORE_PROFILE_TOOLS));
 
     const encoder = new TextEncoder();
@@ -166,7 +168,7 @@ describe("MCP Pacote 3/3 — Profiles & structuredContent (Issue #88)", () => {
     expect(combinedRes.status).toBe(200);
     const combinedBody = await parseSseOrJsonBody(combinedRes);
     const combinedTools = (combinedBody.result as { tools: Array<{ name: string }> }).tools;
-    expect(combinedTools).toHaveLength(32);
+    expect(combinedTools).toHaveLength(35);
 
     // Sequential profile switching (core -> admin -> core) must not bleed mcpHandlerCache entries
     const seqCore1 = await mcpHandler(makeListRequest("?profile=core"));
