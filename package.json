@@ -1,12 +1,14 @@
 {
   "name": "meuestoque",
   "private": true,
-  "version": "1.47.0",
+  "version": "1.47.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "sync:changelog": "node scripts/sync-changelog-snapshot.mjs",
-    "prebuild": "npm run sync:changelog",
+    "sync:changelog:check": "node scripts/sync-changelog-snapshot.mjs --check",
+    "version": "npm run sync:changelog",
+    "prebuild": "npm run sync:changelog:check",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "typecheck": "tsc -b",
@@ -38,7 +40,7 @@
     "inspect:supabase": "node scripts/inspect-supabase.js",
     "verify:schema": "node scripts/verify-supabase-schema.mjs",
     "add-skills": "npx -y skills add supabase/agent-skills",
-    "prebuild:server": "npm run sync:changelog",
+    "prebuild:server": "npm run sync:changelog:check",
     "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/index.mjs",
     "start": "node --max-old-space-size=512 dist-server/index.mjs"
   },

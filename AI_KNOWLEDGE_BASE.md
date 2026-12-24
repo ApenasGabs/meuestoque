@@ -87,6 +87,41 @@ REGRA 3: Barra inferior mobile (grid-cols-5) e header desktop compartilham navig
 - [x] `npm test` verde (unitários de domínio, serviço, store, página e shell)
 - [x] `npm run build` sem erros
 
+
+### 📝 (24/12/2026) Corrigir `prebuild` / `semantic-release` para não sujar `changelogSnapshot.json` em `bind-build` (APE-2547)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["@semantic-release/changelog"] -->|atualiza CHANGELOG.md| B["@semantic-release/npm (npm version)"]
+    B -->|hook script version| C["npm run sync:changelog"]
+    C -->|atualiza| D["src/domain/changelogSnapshot.json"]
+    D --> E["@semantic-release/git (commit [skip ci])"]
+    E -->|pull --ff-only em bind-build| F["prebuild / prebuild:server -> sync:changelog:check"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `package.json` | Adiciona `sync:changelog:check` (`--check`), hook `version` (`npm run sync:changelog`) para o `semantic-release` e altera `prebuild` / `prebuild:server` para modo read-only (`--check`) |
+| `.releaserc.json` | Inclui `src/domain/changelogSnapshot.json` nos `assets` commitados pelo `@semantic-release/git` |
+| `src/domain/changelogSnapshot.json` | Sincronizado até a release `v1.47.0` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: prebuild e prebuild:server executam apenas --check (somente leitura) para nunca sujar arquivos rastreados no workDir de deploy contínuo (bind-build).
+REGRA 2: semantic-release sincroniza src/domain/changelogSnapshot.json via lifecycle "version" do @semantic-release/npm e commita o snapshot junto ao CHANGELOG.md.
+```
+
+#### Comportamento
+- Deploys com `bind-build` executam `npm run build` e `npm run build:server` sem modificar `src/domain/changelogSnapshot.json`.
+- PRs que alterem `CHANGELOG.md` sem rodar `npm run sync:changelog` falham no CI antes do merge.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck`
+- [x] `npm test`
+- [x] `npm run build` e `npm run build:server` mantendo `git status` limpo
+
 ### 📝 (24/12/2026) Sistema de Sugestões, Melhorias e Bugs com Notificação ao Usuário (Issue #142)
 
 #### Arquitetura

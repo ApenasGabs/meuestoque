@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.47.1](https://github.com/ApenasGabs/meuestoque/compare/v1.47.0...v1.47.1) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* **release:** sync changelogSnapshot in semantic-release and avoid mutating tracked files in prebuild ([ea53bc1](https://github.com/ApenasGabs/meuestoque/commit/ea53bc1c50700ae61cf4aaefef27d5be61a9ecdd))
+
 ## [1.47.0](https://github.com/ApenasGabs/meuestoque/compare/v1.46.6...v1.47.0) (2026-12-24)
 
 ### ✨ Features
