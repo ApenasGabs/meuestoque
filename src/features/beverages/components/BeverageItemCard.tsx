@@ -127,7 +127,7 @@ export const BeverageItemCard = memo(({
     alert.reason === "expired"
       ? "text-error font-semibold"
       : alert.reason === "expiring"
-        ? "text-warning font-semibold"
+        ? "text-amber-800 [[data-theme=dark]_&]:text-warning font-semibold"
         : item.data_validade && !item.validade_nao_aplica
           ? "text-success font-medium"
           : "text-base-content/70";
@@ -246,7 +246,7 @@ export const BeverageItemCard = memo(({
             className={`text-xs font-medium px-2.5 py-1.5 rounded-md border ${
               alert.level === "error"
                 ? "bg-error/10 border-error/40 text-error"
-                : "bg-warning/15 border-warning/40 text-warning-content"
+                : "bg-warning/15 border-warning/50 text-base-content"
             }`}
             role="status"
             data-testid={`beverage-alert-badge-${item.id}`}

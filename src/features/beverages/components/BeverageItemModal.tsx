@@ -357,7 +357,7 @@ export const BeverageItemModal = ({
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <Input
               type="number"
               min="0"
@@ -366,16 +366,6 @@ export const BeverageItemModal = ({
               value={quantidade}
               onChange={(e) => setQuantidade(e.target.value)}
               data-testid="beverage-input-quantidade"
-            />
-            <Select
-              label="Embalagem"
-              value={tipoEmbalagem}
-              onChange={(e) => setTipoEmbalagem(e.target.value as BeveragePackaging)}
-              options={Object.entries(BEVERAGE_PACKAGING_LABELS).map(([value, label]) => ({
-                value,
-                label,
-              }))}
-              data-testid="beverage-select-embalagem"
             />
             <Input
               type="number"
@@ -386,6 +376,18 @@ export const BeverageItemModal = ({
               onChange={(e) => setVolumeMl(e.target.value)}
               data-testid="beverage-input-volume"
             />
+            <div className="col-span-2 sm:col-span-1">
+              <Select
+                label="Embalagem"
+                value={tipoEmbalagem}
+                onChange={(e) => setTipoEmbalagem(e.target.value as BeveragePackaging)}
+                options={Object.entries(BEVERAGE_PACKAGING_LABELS).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+                data-testid="beverage-select-embalagem"
+              />
+            </div>
           </div>
 
           {item && (

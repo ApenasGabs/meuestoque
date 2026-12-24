@@ -86,7 +86,7 @@ export const BeverageDiscardModal = ({
               disabled={submitting}
               onClick={() => void handleAction("discard")}
               data-testid="beverage-confirm-discard-btn"
-              className="border border-warning bg-warning/15 text-warning-content hover:bg-warning min-h-11 sm:min-h-9"
+              className="bg-warning text-warning-content hover:bg-warning/90 font-semibold min-h-11 sm:min-h-9"
             >
               Descartar
             </Button>
