@@ -239,7 +239,7 @@ export const registerContextTools = (server: unknown): void => {
     {
       title: "Get App Updates",
       description:
-        "Consulta as novidades recentes do MeuEstoque (CHANGELOG) e informa se há atualizações ainda não vistas pelo usuário no MCP.",
+        "Use quando o usuário perguntar o que há de novo no MeuEstoque ou para consultar destaques relevantes não lidos (destaques_para_usuario). Se houver novidades não lidas, comente em uma linha, de forma descontraída, apenas o que muda o uso do app.",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         limit: z
@@ -248,16 +248,24 @@ export const registerContextTools = (server: unknown): void => {
           .min(1)
           .max(20)
           .optional()
-          .describe("Quantidade máxima de versões recentes a retornar (padrão: 5, máximo: 20)."),
+          .describe("Quantidade máxima de destaques/versões recentes a retornar (padrão: 5, máximo: 20)."),
+        include_technical: z
+          .boolean()
+          .optional()
+          .describe("Se true, inclui também recent_releases completo com fixes técnicos (padrão: false)."),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
-      const rawLimit = (args as { limit?: number }).limit;
-      const limit = typeof rawLimit === "number" ? rawLimit : DEFAULT_CHANGELOG_LIMIT;
+      const typed = args as { limit?: number; include_technical?: boolean };
+      const limit = typeof typed.limit === "number" ? typed.limit : DEFAULT_CHANGELOG_LIMIT;
       const lastSeenMcpVersion = await fetchLastSeenMcpVersion(context);
 
-      return mcpJsonResult(buildAppUpdatesPayload(lastSeenMcpVersion, limit));
+      return mcpJsonResult(
+        buildAppUpdatesPayload(lastSeenMcpVersion, limit, {
+          includeTechnical: typed.include_technical === true,
+        }),
+      );
     },
   );
 

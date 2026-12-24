@@ -104,16 +104,16 @@ describe("domain/suggestions", () => {
     expect(formatSuggestionNotificationMessage(withoutNote)).toContain("foi atendida");
   });
 
-  it("monta payload MCP de sugestoes atendidas pendentes com assistant_hint", () => {
+  it("monta payload MCP neutro de sugestoes atendidas pendentes sem assistant_hint", () => {
     const payload = buildAttendedSuggestionsContextPayload([baseSuggestion]);
     expect(payload.has_unread_attended).toBe(true);
     expect(payload.unread_count).toBe(1);
     expect(payload.items).toHaveLength(1);
-    expect(payload.assistant_hint).toContain("mark_suggestion_notification_seen");
+    expect("assistant_hint" in payload).toBe(false);
 
     const emptyPayload = buildAttendedSuggestionsContextPayload([]);
     expect(emptyPayload.has_unread_attended).toBe(false);
     expect(emptyPayload.unread_count).toBe(0);
-    expect(emptyPayload.assistant_hint).toBeNull();
+    expect("assistant_hint" in emptyPayload).toBe(false);
   });
 });

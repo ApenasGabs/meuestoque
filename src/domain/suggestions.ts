@@ -81,7 +81,6 @@ export interface AttendedSuggestionsContextPayload {
   has_unread_attended: boolean;
   unread_count: number;
   items: AttendedSuggestionSummaryItem[];
-  assistant_hint: string | null;
 }
 
 const isSuggestionType = (value: string): value is SuggestionType =>
@@ -174,10 +173,10 @@ export const formatSuggestionNotificationMessage = (
 };
 
 /**
- * Builds the `attended_suggestions` payload exposed by MCP `get_context`.
+ * Builds the neutral `attended_suggestions` payload exposed by MCP `get_context`.
  *
  * @param unreadAttended - Unread attended suggestions for the authenticated user.
- * @returns Structured notification payload with optional assistant hint.
+ * @returns Structured notification payload with facts only (no imperative instructions).
  */
 export const buildAttendedSuggestionsContextPayload = (
   unreadAttended: readonly UserSuggestion[],
@@ -196,8 +195,5 @@ export const buildAttendedSuggestionsContextPayload = (
     has_unread_attended: hasUnread,
     unread_count: items.length,
     items,
-    assistant_hint: hasUnread
-      ? "O usuário possui sugestões/melhorias/bugs recém-atendidos. Avise-o de forma amigável sobre cada item atendido e, após informar, chame mark_suggestion_notification_seen com os IDs exibidos."
-      : null,
   };
 };

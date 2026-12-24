@@ -43,6 +43,44 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (24/12/2026) MCP Server Instructions e Filtro de Destaques para o Usuário em `app_updates` (Issue #146)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Handshake MCP (initialize)"] --> B["api/mcp.ts: MCP_SERVER_INSTRUCTIONS"]
+    C["get_context / get_app_updates"] --> D["src/lib/appUpdates.ts: buildUserFacingHighlights"]
+    D --> E["Payload neutro: has_unread_updates + destaques_para_usuario (sem assistant_hint, sem fixes/e2e/release/scripts)"]
+    C --> F["src/domain/suggestions.ts: attended_suggestions neutro (sem assistant_hint)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `api/mcp.ts` | Adiciona `MCP_SERVER_INSTRUCTIONS` nas opções `instructions` de `createMcpHandler` orientando o cliente MCP a mencionar novidades relevantes em uma linha descontraída e avisar sugestões atendidas |
+| `src/lib/appUpdates.ts` | Remove `assistant_hint`, adiciona `buildUserFacingHighlights` e `compareSemver`, expõe `destaques_para_usuario` filtrando `fixes` e escopos internos (`release`, `e2e`, `scripts`, `ci`, `chore`, `test`, `docs`, etc.) e só marca `has_unread_updates: true` quando há destaque relevante desde `last_seen_version` |
+| `src/domain/suggestions.ts` | Remove `assistant_hint` de `buildAttendedSuggestionsContextPayload`, mantendo apenas dados estruturados neutros |
+| `src/mcp/tools/contextTools.ts` | Aprimora descrição de `get_app_updates` e adiciona flag opcional `include_technical` (padrão `false`) |
+| `src/mcp/__tests__/appUpdates.test.ts`, `src/domain/suggestions.test.ts` | Atualiza testes para validar `MCP_SERVER_INSTRUCTIONS`, payload neutro sem `assistant_hint`, filtro de `destaques_para_usuario` e `include_technical` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Instruções de comportamento para o assistente vivem em server.instructions e nas descrições de tools, nunca como texto imperativo dentro de payloads de dados (evita falso-positivo de prompt injection).
+REGRA 2: destaques_para_usuario inclui apenas features voltadas ao uso do app, descartando fixes e escopos técnicos (release, e2e, scripts, ci, chore, test, docs, build, deps, refactor, lint, style) e limpando sufixos de issue/PR.
+REGRA 3: has_unread_updates só é true quando a versão mudou E existe ao menos 1 destaque relevante posterior a last_seen_version.
+```
+
+#### Comportamento
+- Clientes MCP recebem no `initialize` a orientação oficial do servidor sobre como anunciar novidades em 1 linha descontraída.
+- Respostas de `get_context` e `get_app_updates` trazem apenas fatos neutros (`destaques_para_usuario`), sem ruído de correções de bugs ou commits internos.
+- Releases contendo apenas fixes/manutenção (ex.: `1.47.1`) não disparam notificação de novidade não lida.
+
+#### Checklist de Aceite
+- [x] `npm run lint`
+- [x] `npm run typecheck`
+- [x] `npm test`
+- [x] `npm run build`
+
 ### 📝 (24/12/2026) Aba Adega (/adega), beverageService, beverageStore e Navegação 5 Abas (GH #112 / APE-2542)
 
 #### Arquitetura

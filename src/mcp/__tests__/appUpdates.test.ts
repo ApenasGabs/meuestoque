@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { getCurrentAppVersion } from "../../lib/appUpdates";
+import { MCP_SERVER_INSTRUCTIONS } from "../../../api/mcp";
+import {
+  buildAppUpdatesPayload,
+  buildUserFacingHighlights,
+  getCurrentAppVersion,
+} from "../../lib/appUpdates";
 import { CORE_PROFILE_TOOLS } from "../profiles";
 import { registerContextTools } from "../tools/contextTools";
 
@@ -39,7 +44,52 @@ describe("MCP App Updates (GH #122 / APE-2353)", () => {
     expect(CORE_PROFILE_TOOLS).toContain("mark_app_updates_seen");
   });
 
-  it("get_context includes app_updates with unread status and assistant_hint when version differs", async () => {
+  it("exposes user-facing updates guidance in MCP server instructions instead of data payload", () => {
+    expect(MCP_SERVER_INSTRUCTIONS).toContain("app_updates.has_unread_updates");
+    expect(MCP_SERVER_INSTRUCTIONS).toContain("destaques_para_usuario");
+    expect(MCP_SERVER_INSTRUCTIONS).toContain("de forma descontraída");
+    expect(MCP_SERVER_INSTRUCTIONS).toContain("attended_suggestions.has_unread_attended");
+  });
+
+  it("filters out fixes and internal/technical scopes in buildUserFacingHighlights", () => {
+    const releases = [
+      {
+        version: "1.48.0",
+        date: "2026-12-24",
+        features: [
+          "implementa UI da aba Adega (/adega) (Closes [#112](https://github.com/ApenasGabs/meuestoque/issues/112))",
+          "**release:** automatizar sync de changelog",
+          "**e2e:** adicionar spec de smoke",
+          "**scripts:** ajustar helper de build",
+        ],
+        fixes: ["corrige contraste dark mode", "**e2e:** aguardar transicao"],
+      },
+      {
+        version: "1.47.1",
+        date: "2026-12-24",
+        features: [],
+        fixes: ["**release:** sync changelogSnapshot"],
+      },
+    ];
+
+    const highlights = buildUserFacingHighlights(releases);
+    expect(highlights).toEqual([
+      {
+        version: "1.48.0",
+        date: "2026-12-24",
+        resumo: "Implementa UI da aba Adega (/adega)",
+      },
+    ]);
+
+    const fixOnlyPayload = buildAppUpdatesPayload("1.47.0", 5, {
+      releases: [releases[1]],
+      currentVersion: "1.47.1",
+    });
+    expect(fixOnlyPayload.has_unread_updates).toBe(false);
+    expect(fixOnlyPayload.destaques_para_usuario).toEqual([]);
+  });
+
+  it("get_context includes neutral app_updates with destaques_para_usuario and no assistant_hint", async () => {
     const tools = collectContextTools();
     const getContext = tools.get("get_context")!;
     const currentVersion = getCurrentAppVersion();
@@ -79,11 +129,13 @@ describe("MCP App Updates (GH #122 / APE-2353)", () => {
     expect(parsed.app_updates.current_version).toBe(currentVersion);
     expect(parsed.app_updates.last_seen_version).toBe("1.0.0");
     expect(parsed.app_updates.has_unread_updates).toBe(true);
-    expect(parsed.app_updates.recent_releases.length).toBeGreaterThan(0);
-    expect(parsed.app_updates.assistant_hint).toContain(`v${currentVersion}`);
+    expect(parsed.app_updates.destaques_para_usuario.length).toBeGreaterThan(0);
+    expect(parsed.app_updates.assistant_hint).toBeUndefined();
+    expect(parsed.app_updates.recent_releases).toBeUndefined();
+    expect(parsed.attended_suggestions.assistant_hint).toBeUndefined();
   });
 
-  it("get_app_updates returns has_unread_updates=false and null assistant_hint when already seen", async () => {
+  it("get_app_updates returns neutral payload and optionally includes technical releases", async () => {
     const tools = collectContextTools();
     const getAppUpdates = tools.get("get_app_updates")!;
     const currentVersion = getCurrentAppVersion();
@@ -115,8 +167,23 @@ describe("MCP App Updates (GH #122 / APE-2353)", () => {
     expect(parsed.current_version).toBe(currentVersion);
     expect(parsed.last_seen_version).toBe(currentVersion);
     expect(parsed.has_unread_updates).toBe(false);
-    expect(parsed.assistant_hint).toBeNull();
-    expect(parsed.recent_releases).toHaveLength(2);
+    expect(parsed.assistant_hint).toBeUndefined();
+    expect(parsed.recent_releases).toBeUndefined();
+    expect(parsed.destaques_para_usuario.length).toBeLessThanOrEqual(2);
+
+    const techRes = await getAppUpdates.handler(
+      { limit: 2, include_technical: true },
+      {
+        authInfo: {
+          userId: "user-1",
+          groups: [],
+          scopes: ["read"],
+          supabase: fakeSupabase,
+        },
+      },
+    );
+    const parsedTech = JSON.parse(techRes.content[0].text);
+    expect(parsedTech.recent_releases).toHaveLength(2);
   });
 
   it("mark_app_updates_seen updates profiles.last_seen_mcp_version and enforces write scope", async () => {
