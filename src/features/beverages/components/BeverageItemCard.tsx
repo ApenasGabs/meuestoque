@@ -125,11 +125,11 @@ export const BeverageItemCard = memo(({
 
   const validityClass =
     alert.reason === "expired"
-      ? "text-error font-semibold"
+      ? "text-red-800 [[data-theme=dark]_&]:text-error font-semibold"
       : alert.reason === "expiring"
         ? "text-amber-800 [[data-theme=dark]_&]:text-warning font-semibold"
         : item.data_validade && !item.validade_nao_aplica
-          ? "text-success font-medium"
+          ? "text-emerald-800 [[data-theme=dark]_&]:text-success font-medium"
           : "text-base-content/70";
 
   return (
@@ -169,9 +169,14 @@ export const BeverageItemCard = memo(({
 
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge
-            variant={item.classificacao === "alcoolica" ? "primary" : "success"}
+            variant={item.classificacao === "alcoolica" ? "primary" : "default"}
             size="sm"
-            className="badge-outline"
+            className={
+              item.classificacao === "alcoolica"
+                ? "badge-outline"
+                : "bg-emerald-100 text-emerald-900 border-emerald-300 [[data-theme=dark]_&]:bg-transparent [[data-theme=dark]_&]:text-success [[data-theme=dark]_&]:border-success/60 font-medium"
+            }
+            data-testid={`beverage-classification-badge-${item.id}`}
           >
             {item.classificacao === "alcoolica"
               ? BEVERAGE_CLASSIFICATION_LABELS.alcoolica
@@ -245,7 +250,7 @@ export const BeverageItemCard = memo(({
           <div
             className={`text-xs font-medium px-2.5 py-1.5 rounded-md border ${
               alert.level === "error"
-                ? "bg-error/10 border-error/40 text-error"
+                ? "bg-error/10 border-error/40 text-red-800 [[data-theme=dark]_&]:text-error"
                 : "bg-warning/15 border-warning/50 text-base-content"
             }`}
             role="status"

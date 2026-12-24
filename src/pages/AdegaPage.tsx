@@ -376,7 +376,9 @@ export const AdegaPage = (): ReactElement => {
               </span>
               <span
                 className={`text-sm sm:text-base font-bold tabular-nums ${
-                  summary.alertCount > 0 ? "text-error" : "text-base-content"
+                  summary.alertCount > 0
+                    ? "text-red-800 [[data-theme=dark]_&]:text-error"
+                    : "text-base-content"
                 }`}
               >
                 {summary.alertCount > 0
@@ -436,7 +438,7 @@ export const AdegaPage = (): ReactElement => {
               className="rounded-xl border border-error/50 bg-error/10 p-3"
               data-testid="adega-alerts-banner"
             >
-              <p className="text-sm font-semibold text-error">
+              <p className="text-sm font-semibold text-red-800 [[data-theme=dark]_&]:text-error">
                 {summary.alertCount}{" "}
                 {summary.alertCount === 1
                   ? "bebida precisa de atenção"

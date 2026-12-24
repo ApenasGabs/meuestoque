@@ -170,4 +170,65 @@ describe("AdegaPage", () => {
 
     expect(await screen.findByTestId("adega-empty-state")).toBeInTheDocument();
   });
+
+  it("aplica classes de alto contraste no tema Light para badge Não alc., validade normal e alerta vencido", async () => {
+    const nonAlcoholic = await useBeverageStore.getState().saveItem(
+      {
+        nome: "Água Tônica Zero",
+        marca: "Schweppes",
+        classificacao: "nao_alcoolica",
+        tipo_bebida: "agua_tonica",
+        teor_alcoolico: null,
+        quantidade: 6,
+        volume_ml: 350,
+        dose_padrao_ml: 350,
+        tipo_embalagem: "lata",
+        local_armazenamento: "geladeira",
+        estado_termico: "gelada",
+        data_validade: "2028-04-18",
+        validade_nao_aplica: false,
+        dias_validade_aberta: null,
+        tags: [],
+        observacoes: null,
+      },
+      "group-1",
+    );
+
+    const expiredItem = await useBeverageStore.getState().saveItem(
+      {
+        nome: "Cerveja Vencida",
+        marca: null,
+        classificacao: "alcoolica",
+        tipo_bebida: "cerveja",
+        teor_alcoolico: 5.0,
+        quantidade: 1,
+        volume_ml: 355,
+        dose_padrao_ml: 355,
+        tipo_embalagem: "garrafa_vidro",
+        local_armazenamento: "geladeira",
+        estado_termico: "gelada",
+        data_validade: "2020-01-01",
+        validade_nao_aplica: false,
+        dias_validade_aberta: null,
+        tags: [],
+        observacoes: null,
+      },
+      "group-1",
+    );
+
+    renderPage();
+
+    const nonAlcBadge = screen.getByTestId(`beverage-classification-badge-${nonAlcoholic.id}`);
+    expect(nonAlcBadge).toHaveTextContent("Não alc.");
+    expect(nonAlcBadge).toHaveClass("bg-emerald-100", "text-emerald-900", "border-emerald-300");
+
+    const normalValidity = screen.getByTestId(`beverage-validity-${nonAlcoholic.id}`);
+    expect(normalValidity).toHaveClass("text-emerald-800");
+
+    const expiredValidity = screen.getByTestId(`beverage-validity-${expiredItem.id}`);
+    expect(expiredValidity).toHaveClass("text-red-800");
+
+    const expiredAlert = screen.getByTestId(`beverage-alert-badge-${expiredItem.id}`);
+    expect(expiredAlert).toHaveClass("text-red-800");
+  });
 });
