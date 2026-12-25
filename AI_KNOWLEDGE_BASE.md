@@ -43,6 +43,46 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (25/12/2026) Correção de Vazamento de Memória e Streaming HTTP no Servidor MCP/Node (GH #148)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[HTTP Request] --> B[toWebRequest: limite 10 MiB + AbortController em res.close]
+    B --> C[api/mcp.ts: authenticateRequest + mcp.fetch sem req.clone]
+    C --> D[compileToolDefinitions + filterCompiledTools cacheado por perfil]
+    D --> E[McpServer per-request usando schemas Zod e handlers cacheados]
+    E --> F[sendWebResponse: streaming ReadableStream + reader.cancel em close]
+    A -->|Estáticos| G[pipeFileStreamSafely: destroy em res.close]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/mcp/profiles.ts` | Adiciona `compileToolDefinitions` e `filterCompiledTools` para compilar as 41 definições de tools e schemas Zod uma única vez em memória |
+| `api/mcp.ts` | Substitui wrapper `mcp-handler` (`req.clone().json()` + `Object.assign`) por `createMcpHandler` de `@modelcontextprotocol/server`, reutiliza tools pré-compiladas por perfil e compartilha `InMemoryServerEventBus` |
+| `package.json` | Remove dependência não utilizada `mcp-handler` após migração direta para `@modelcontextprotocol/server` |
+| `server/httpAdapter.ts` + `.test.ts` | Extrai adaptador HTTP com `MAX_REQUEST_BODY_BYTES` (10 MiB), propagação de desconexão via `AbortController`, resposta `413` segura via `sendPayloadTooLargeResponse` (`Connection: close` antes de encerrar `req`), streaming incremental em `sendWebResponse` com cancelamento em `close` e `pipeFileStreamSafely` para arquivos estáticos |
+| `server/index.ts` | Passa a utilizar `toWebRequest`, `sendWebResponse`, `sendPayloadTooLargeResponse`, `pipeFileStreamSafely` e tratamento HTTP `413` para `PayloadTooLargeError` |
+| `src/mcp/__tests__/memory-regression.test.ts` | Teste de regressão garantindo 0 alocações novas no `globalRegistry` do Zod, ausência de mutação `req.auth` e propagação de `authInfo` em `tools/call` (`get_context`) ao longo de múltiplas requisições |
+
+#### Lógica de Decisão
+```text
+REGRA 1: As 41 definições de tools MCP (schemas Zod e handlers) são coletadas uma única vez via compileToolDefinitions() e filtradas por perfil em mcpHandlerCache, evitando recriação de ~182 schemas por requisição no globalRegistry do Zod.
+REGRA 2: sendWebResponse realiza streaming de webRes.body via reader e cancela o ReadableStream quando res fecha prematuramente (evitando bloqueio infinito de arrayBuffer() e retenção de streams SSE/subscriptions).
+REGRA 3: toWebRequest propaga res.close (!res.writableEnded) para req.signal (AbortController) e limita o corpo da requisição a 10 MiB (HTTP 413).
+```
+
+#### Comportamento
+- Elimina alocação contínua de schemas Zod no `globalThis.__zod_globalRegistry` e clonagem de `Request` (`req.clone()`) por requisição em `/api/mcp`.
+- Cancela streams SSE, transportes MCP e `fs.ReadStream` imediatamente quando o cliente desconecta antes da conclusão da resposta.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` passando sem erros
+- [x] `npm test` passando (77 arquivos, 556 testes, incluindo regressão de memória e adaptador HTTP)
+- [x] `npm run build` e `npm run build:server` concluídos sem erros
+
+
 ### 📝 (24/12/2026) Aba Adega (/adega), beverageService, beverageStore e Navegação 5 Abas (GH #112 / APE-2542)
 
 #### Arquitetura
