@@ -5,6 +5,13 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.48.1](https://github.com/ApenasGabs/meuestoque/compare/v1.48.0...v1.48.1) (2026-12-25)
+
+### 🐛 Bug Fixes
+
+* **server:** 🐛 corrigir empty catches, resposta 413 em chunked streaming e apontamentos do review (Refs [#148](https://github.com/ApenasGabs/meuestoque/issues/148)) ([d7949c0](https://github.com/ApenasGabs/meuestoque/commit/d7949c0194f66b056015ce0dbfdc922c2b2aa9d4))
+* **server:** 🐛 eliminar retenção de memória e streaming bloqueante no servidor MCP (Refs [#148](https://github.com/ApenasGabs/meuestoque/issues/148)) ([1c4516d](https://github.com/ApenasGabs/meuestoque/commit/1c4516d99197a19b8b3e0677a022ea6fae42dae8))
+
 ## [1.48.0](https://github.com/ApenasGabs/meuestoque/compare/v1.47.1...v1.48.0) (2026-12-24)
 
 ### ✨ Features
