@@ -61,9 +61,10 @@ graph TD
 |---|---|
 | `src/mcp/profiles.ts` | Adiciona `compileToolDefinitions` e `filterCompiledTools` para compilar as 41 definições de tools e schemas Zod uma única vez em memória |
 | `api/mcp.ts` | Substitui wrapper `mcp-handler` (`req.clone().json()` + `Object.assign`) por `createMcpHandler` de `@modelcontextprotocol/server`, reutiliza tools pré-compiladas por perfil e compartilha `InMemoryServerEventBus` |
-| `server/httpAdapter.ts` + `.test.ts` | Extrai adaptador HTTP com `MAX_REQUEST_BODY_BYTES` (10 MiB), propagação de desconexão via `AbortController`, streaming incremental em `sendWebResponse` com `reader.cancel()` no `close` e `pipeFileStreamSafely` para arquivos estáticos |
-| `server/index.ts` | Passa a utilizar `toWebRequest`, `sendWebResponse`, `pipeFileStreamSafely` e tratamento HTTP `413` para `PayloadTooLargeError` |
-| `src/mcp/__tests__/memory-regression.test.ts` | Teste de regressão garantindo 0 alocações novas no `globalRegistry` do Zod e ausência de mutação `req.auth` ao longo de múltiplas requisições |
+| `package.json` | Remove dependência não utilizada `mcp-handler` após migração direta para `@modelcontextprotocol/server` |
+| `server/httpAdapter.ts` + `.test.ts` | Extrai adaptador HTTP com `MAX_REQUEST_BODY_BYTES` (10 MiB), propagação de desconexão via `AbortController`, resposta `413` segura via `sendPayloadTooLargeResponse` (`Connection: close` antes de encerrar `req`), streaming incremental em `sendWebResponse` com cancelamento em `close` e `pipeFileStreamSafely` para arquivos estáticos |
+| `server/index.ts` | Passa a utilizar `toWebRequest`, `sendWebResponse`, `sendPayloadTooLargeResponse`, `pipeFileStreamSafely` e tratamento HTTP `413` para `PayloadTooLargeError` |
+| `src/mcp/__tests__/memory-regression.test.ts` | Teste de regressão garantindo 0 alocações novas no `globalRegistry` do Zod, ausência de mutação `req.auth` e propagação de `authInfo` em `tools/call` (`get_context`) ao longo de múltiplas requisições |
 
 #### Lógica de Decisão
 ```text
@@ -78,7 +79,7 @@ REGRA 3: toWebRequest propaga res.close (!res.writableEnded) para req.signal (Ab
 
 #### Checklist de Aceite
 - [x] `npm run lint` e `npm run typecheck` passando sem erros
-- [x] `npm test` passando (77 arquivos, 554 testes, incluindo regressão de memória e adaptador HTTP)
+- [x] `npm test` passando (77 arquivos, 556 testes, incluindo regressão de memória e adaptador HTTP)
 - [x] `npm run build` e `npm run build:server` concluídos sem erros
 
 

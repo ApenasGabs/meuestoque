@@ -98,7 +98,11 @@ const getMcpHandlerForProfiles = (
  * @returns Promise resolved once active handlers are closed.
  */
 export const resetMcpHandlerCacheForTests = async (): Promise<void> => {
-  const closing = Array.from(mcpHandlerCache.values()).map((h) => h.close().catch(() => {}));
+  const closing = Array.from(mcpHandlerCache.values()).map((h) =>
+    h.close().catch((err: unknown) => {
+      logServerError("mcp.handler.close", err, { path: "/api/mcp" });
+    }),
+  );
   mcpHandlerCache.clear();
   compiledToolsCache = null;
   sharedEventBus = null;

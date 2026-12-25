@@ -35,20 +35,59 @@ describe("MCP per-request memory stability regression (GH #148)", () => {
       groups: [{ id: "group-mem-1", nome: "Casa" }],
       authMethod: "api_key",
       supabase: {
-        from: () => ({
-          select: () => ({
-            eq: () => ({
-              is: async () => ({ data: [], error: null }),
-              order: () => ({ limit: async () => ({ data: [], error: null }) }),
-            }),
-          }),
-        }),
+        from: () => {
+          const emptyResult = Promise.resolve({ data: [], error: null });
+          const builder = {
+            select: () => builder,
+            eq: () => builder,
+            is: () => emptyResult,
+            order: () => ({ limit: () => emptyResult }),
+            then: emptyResult.then.bind(emptyResult),
+          };
+          return builder;
+        },
       } as unknown as authModule.AuthenticatedContext["supabase"],
     });
   });
 
-  it("does not allocate new Zod schemas into globalRegistry across repeated requests", async () => {
-    const makeListReq = (id: number): Request =>
+  it(
+    "does not allocate new Zod schemas into globalRegistry across repeated requests",
+    async () => {
+      const makeListReq = (id: number): Request =>
+        new Request("https://meuestoque.test/api/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer mest_pat_test",
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list", params: {} }),
+        });
+
+      // Warm up compiled tool registry and handler cache
+      const firstReq = makeListReq(0);
+      const warmup = await mcpHandler(firstReq);
+      expect(warmup.status).toBe(200);
+      await warmup.text();
+      expect("auth" in firstReq).toBe(false);
+
+      const addSpy = vi.spyOn(globalRegistry, "add");
+      try {
+        for (let i = 1; i <= 100; i += 1) {
+          const res = await mcpHandler(makeListReq(i));
+          expect(res.status).toBe(200);
+          await res.text();
+        }
+        expect(addSpy).not.toHaveBeenCalled();
+      } finally {
+        addSpy.mockRestore();
+      }
+    },
+    15_000,
+  );
+
+  it("propagates authInfo on tools/call (get_context) without leaking Zod schemas", async () => {
+    const makeCallReq = (id: number): Request =>
       new Request("https://meuestoque.test/api/mcp", {
         method: "POST",
         headers: {
@@ -56,22 +95,49 @@ describe("MCP per-request memory stability regression (GH #148)", () => {
           "Content-Type": "application/json",
           Accept: "application/json, text/event-stream",
         },
-        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list", params: {} }),
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: {
+            name: "get_context",
+            arguments: {},
+          },
+        }),
       });
 
-    // Warm up compiled tool registry and handler cache
-    const firstReq = makeListReq(0);
-    const warmup = await mcpHandler(firstReq);
+    const parseJsonRpcPayload = (rawBody: string): { result?: { isError?: boolean; content?: Array<{ text?: string }> } } => {
+      const trimmed = rawBody.trim();
+      if (trimmed.startsWith("data:") || trimmed.includes("\ndata:")) {
+        const dataLine = trimmed
+          .split("\n")
+          .find((line) => line.startsWith("data:"))
+          ?.slice("data:".length)
+          .trim();
+        return JSON.parse(dataLine || "{}") as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
+      }
+      return JSON.parse(trimmed) as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
+    };
+
+    // Warm up handler cache
+    const warmup = await mcpHandler(makeCallReq(0));
     expect(warmup.status).toBe(200);
-    await warmup.text();
-    expect("auth" in firstReq).toBe(false);
+    const warmupPayload = parseJsonRpcPayload(await warmup.text());
+    expect(warmupPayload.result?.isError).not.toBe(true);
+    const warmupContext = JSON.parse(warmupPayload.result?.content?.[0]?.text || "{}") as {
+      grupo_ativo_id?: string;
+      grupo_ativo_nome?: string;
+    };
+    expect(warmupContext.grupo_ativo_id).toBe("group-mem-1");
+    expect(warmupContext.grupo_ativo_nome).toBe("Casa");
 
     const addSpy = vi.spyOn(globalRegistry, "add");
     try {
-      for (let i = 1; i <= 100; i += 1) {
-        const res = await mcpHandler(makeListReq(i));
+      for (let i = 1; i <= 25; i += 1) {
+        const res = await mcpHandler(makeCallReq(i));
         expect(res.status).toBe(200);
-        await res.text();
+        const payload = parseJsonRpcPayload(await res.text());
+        expect(payload.result?.isError).not.toBe(true);
       }
       expect(addSpy).not.toHaveBeenCalled();
     } finally {

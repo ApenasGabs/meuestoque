@@ -19,6 +19,7 @@ import {
 import {
   PayloadTooLargeError,
   pipeFileStreamSafely,
+  sendPayloadTooLargeResponse,
   sendWebResponse,
   toWebRequest,
 } from "./httpAdapter";
@@ -154,10 +155,7 @@ const server = http.createServer(async (req, res) => {
         await sendWebResponse(res, webRes);
       } catch (err) {
         if (err instanceof PayloadTooLargeError) {
-          if (!res.headersSent) {
-            res.writeHead(413, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: "Payload too large" }));
-          }
+          sendPayloadTooLargeResponse(req, res);
           return;
         }
         throw err;

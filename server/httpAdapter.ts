@@ -1,5 +1,6 @@
 import type fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { logServerError } from "../src/lib/serverLogger";
 
 export const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024;
 
@@ -100,7 +101,7 @@ export const toWebRequest = async (
     if (typeof declaredLengthRaw === "string") {
       const declaredLength = Number(declaredLengthRaw);
       if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) {
-        req.resume();
+        req.pause();
         throw new PayloadTooLargeError(maxBodyBytes);
       }
     }
@@ -111,7 +112,7 @@ export const toWebRequest = async (
       const buf = typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer);
       totalBytes += buf.byteLength;
       if (totalBytes > maxBodyBytes) {
-        req.destroy();
+        req.pause();
         throw new PayloadTooLargeError(maxBodyBytes);
       }
       chunks.push(buf);
@@ -130,6 +131,37 @@ export const toWebRequest = async (
   } catch (err) {
     cleanup();
     throw err;
+  }
+};
+
+const cancelReaderSafely = (reader: ReadableStreamDefaultReader<Uint8Array>): void => {
+  void reader.cancel().catch((err: unknown) => {
+    if (err instanceof Error && err.name === "AbortError") {
+      return;
+    }
+    logServerError("server.httpAdapter.streamCancel", err);
+  });
+};
+
+/**
+ * Sends a bounded HTTP `413 Payload Too Large` response with `Connection: close`
+ * and destroys the incoming request stream only after the response has flushed.
+ *
+ * @param req - Node HTTP incoming message
+ * @param res - Node HTTP server response
+ * @returns Nothing
+ */
+export const sendPayloadTooLargeResponse = (req: IncomingMessage, res: ServerResponse): void => {
+  if (!res.headersSent && !res.destroyed && !res.writableEnded) {
+    res.writeHead(413, {
+      "Content-Type": "application/json",
+      Connection: "close",
+    });
+    res.end(JSON.stringify({ error: "Payload too large" }), () => {
+      if (!req.destroyed) {
+        req.destroy();
+      }
+    });
   }
 };
 
@@ -158,7 +190,7 @@ export const sendWebResponse = async (res: ServerResponse, webRes: Response): Pr
   let clientClosed = res.destroyed || res.writableEnded;
   const onClose = (): void => {
     clientClosed = true;
-    void reader.cancel().catch(() => {});
+    cancelReaderSafely(reader);
   };
   res.once("close", onClose);
 
@@ -173,7 +205,7 @@ export const sendWebResponse = async (res: ServerResponse, webRes: Response): Pr
         if (!canContinue) {
           const drained = await waitForDrain(res);
           if (!drained) {
-            void reader.cancel().catch(() => {});
+            cancelReaderSafely(reader);
             break;
           }
         }

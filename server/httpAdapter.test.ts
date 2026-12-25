@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   PayloadTooLargeError,
   pipeFileStreamSafely,
+  sendPayloadTooLargeResponse,
   sendWebResponse,
   toWebRequest,
 } from "./httpAdapter";
@@ -73,7 +74,11 @@ describe("server/httpAdapter", () => {
       expect(decoded).toContain('"ok":1');
 
       ac.abort();
-      await reader?.cancel().catch(() => {});
+      try {
+        await reader?.cancel();
+      } catch (err: unknown) {
+        expect(err).toBeInstanceOf(Error);
+      }
 
       await new Promise((r) => setTimeout(r, 80));
       expect(streamCancelled).toBe(true);
@@ -113,12 +118,15 @@ describe("server/httpAdapter", () => {
 
     try {
       const ac = new AbortController();
+      let fetchError: unknown = null;
       const fetchPromise = fetch(`http://127.0.0.1:${port}/api/mcp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
         signal: ac.signal,
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        fetchError = err;
+      });
 
       await new Promise((r) => setTimeout(r, 30));
       ac.abort();
@@ -126,6 +134,7 @@ describe("server/httpAdapter", () => {
       await Promise.race([done, new Promise((r) => setTimeout(r, 500))]);
 
       expect(signalAborted).toBe(true);
+      expect(fetchError).toBeInstanceOf(Error);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -141,8 +150,12 @@ describe("server/httpAdapter", () => {
         res.end("ok");
       } catch (err) {
         caughtError = err;
-        res.statusCode = err instanceof PayloadTooLargeError ? 413 : 500;
-        res.end("too large");
+        if (err instanceof PayloadTooLargeError) {
+          sendPayloadTooLargeResponse(req, res);
+        } else {
+          res.statusCode = 500;
+          res.end("unexpected error");
+        }
       }
     });
 
@@ -153,6 +166,53 @@ describe("server/httpAdapter", () => {
         body: "x".repeat(256),
       });
       expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({ error: "Payload too large" });
+      expect(caughtError).toBeInstanceOf(PayloadTooLargeError);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("delivers HTTP 413 for chunked streaming bodies without Content-Length exceeding maxBodyBytes", async () => {
+    let caughtError: unknown = null;
+
+    const { server, port } = await listenServer(async (req, res) => {
+      try {
+        await toWebRequest(req, res, 64);
+        res.statusCode = 200;
+        res.end("ok");
+      } catch (err) {
+        caughtError = err;
+        if (err instanceof PayloadTooLargeError) {
+          sendPayloadTooLargeResponse(req, res);
+        } else {
+          res.statusCode = 500;
+          res.end("unexpected error");
+        }
+      }
+    });
+
+    try {
+      const bodyStream = new ReadableStream<Uint8Array>({
+        start: async (controller) => {
+          const encoder = new TextEncoder();
+          for (let i = 0; i < 8; i += 1) {
+            controller.enqueue(encoder.encode("y".repeat(32)));
+            await new Promise((r) => setTimeout(r, 2));
+          }
+          controller.close();
+        },
+      });
+
+      const res = await fetch(`http://127.0.0.1:${port}/api/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStream,
+        duplex: "half",
+      } as RequestInit & { duplex: "half" });
+
+      expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({ error: "Payload too large" });
       expect(caughtError).toBeInstanceOf(PayloadTooLargeError);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
