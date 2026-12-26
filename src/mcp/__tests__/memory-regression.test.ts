@@ -15,7 +15,32 @@ import { registerInsightTools } from "../tools/insights";
 import { registerListTools } from "../tools/list";
 import { registerStockTools } from "../tools/stock";
 import { registerSuggestionTools } from "../tools/suggestions";
-import mcpHandler, { resetMcpHandlerCacheForTests } from "../../../api/mcp";
+import mcpHandler, {
+  MCP_SERVER_INSTRUCTIONS,
+  resetMcpHandlerCacheForTests,
+} from "../../../api/mcp";
+
+interface JsonRpcTestPayload {
+  result?: {
+    isError?: boolean;
+    instructions?: string;
+    serverInfo?: { name?: string; version?: string };
+    content?: Array<{ text?: string }>;
+  };
+}
+
+const parseJsonRpcPayload = (rawBody: string): JsonRpcTestPayload => {
+  const trimmed = rawBody.trim();
+  if (trimmed.startsWith("data:") || trimmed.includes("\ndata:")) {
+    const dataLine = trimmed
+      .split("\n")
+      .find((line) => line.startsWith("data:"))
+      ?.slice("data:".length)
+      .trim();
+    return JSON.parse(dataLine || "{}") as JsonRpcTestPayload;
+  }
+  return JSON.parse(trimmed) as JsonRpcTestPayload;
+};
 
 vi.mock("../auth", async (importOriginal) => {
   const actual = await importOriginal<typeof authModule>();
@@ -86,6 +111,36 @@ describe("MCP per-request memory stability regression (GH #148)", () => {
     15_000,
   );
 
+  it("returns MCP_SERVER_INSTRUCTIONS in initialize handshake response", async () => {
+    const req = new Request("https://meuestoque.test/api/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer mest_pat_test",
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "vitest-client", version: "1.0.0" },
+        },
+      }),
+    });
+
+    const res = await mcpHandler(req);
+    expect(res.status).toBe(200);
+    const payload = parseJsonRpcPayload(await res.text());
+    expect(payload.result?.serverInfo).toEqual({
+      name: "meuestoque-mcp",
+      version: "1.0.0",
+    });
+    expect(payload.result?.instructions).toBe(MCP_SERVER_INSTRUCTIONS);
+  });
+
   it("propagates authInfo on tools/call (get_context) without leaking Zod schemas", async () => {
     const makeCallReq = (id: number): Request =>
       new Request("https://meuestoque.test/api/mcp", {
@@ -105,19 +160,6 @@ describe("MCP per-request memory stability regression (GH #148)", () => {
           },
         }),
       });
-
-    const parseJsonRpcPayload = (rawBody: string): { result?: { isError?: boolean; content?: Array<{ text?: string }> } } => {
-      const trimmed = rawBody.trim();
-      if (trimmed.startsWith("data:") || trimmed.includes("\ndata:")) {
-        const dataLine = trimmed
-          .split("\n")
-          .find((line) => line.startsWith("data:"))
-          ?.slice("data:".length)
-          .trim();
-        return JSON.parse(dataLine || "{}") as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
-      }
-      return JSON.parse(trimmed) as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
-    };
 
     // Warm up handler cache
     const warmup = await mcpHandler(makeCallReq(0));

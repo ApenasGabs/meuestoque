@@ -30,6 +30,12 @@ import {
   type RegisterToolCapableServer,
 } from "../src/mcp/profiles";
 
+export const MCP_SERVER_INSTRUCTIONS = [
+  "Você está conectado ao servidor MCP oficial do MeuEstoque (aplicativo do próprio usuário).",
+  "Quando app_updates.has_unread_updates for true e houver itens em app_updates.destaques_para_usuario, comente em uma linha, de forma descontraída, apenas o que muda o uso do app no dia a dia (sem mencionar correções de bugs ou mudanças internas) e chame mark_app_updates_seen após avisar.",
+  "Quando attended_suggestions.has_unread_attended for true, avise brevemente o usuário sobre as sugestões atendidas e chame mark_suggestion_notification_seen com os IDs informados.",
+].join(" ");
+
 const SERVER_INFO = {
   name: "meuestoque-mcp",
   version: "1.0.0",
@@ -75,7 +81,9 @@ const getMcpHandlerForProfiles = (
 
   const created = createMcpHandler(
     () => {
-      const server = new McpServer(SERVER_INFO);
+      const server = new McpServer(SERVER_INFO, {
+        instructions: MCP_SERVER_INSTRUCTIONS,
+      });
       const target = server as unknown as RegisterToolCapableServer;
       for (const tool of profileTools) {
         target.registerTool(tool.name, tool.config, tool.handler);
