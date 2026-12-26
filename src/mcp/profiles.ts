@@ -143,6 +143,64 @@ export interface RegisterToolCapableServer {
   registerTool(name: string, config: unknown, handler: unknown): unknown;
 }
 
+export interface CompiledToolDefinition {
+  name: string;
+  config: unknown;
+  handler: unknown;
+}
+
+export type ToolRegistrar = (server: RegisterToolCapableServer) => void;
+
+/**
+ * Collects tool definitions once from the given registrars so Zod input schemas,
+ * metadata configs, and handler closures are allocated at startup instead of on
+ * every stateless MCP HTTP request.
+ *
+ * @param registrars - Module registration functions (`registerContextTools`, etc.).
+ * @returns Immutable list of compiled tool definitions ready to bind to an `McpServer`.
+ * @example
+ * const allTools = compileToolDefinitions([registerContextTools, registerListTools]);
+ */
+export const compileToolDefinitions = (
+  registrars: readonly ToolRegistrar[],
+): readonly CompiledToolDefinition[] => {
+  const compiled: CompiledToolDefinition[] = [];
+  const collector: RegisterToolCapableServer = {
+    registerTool: (name: string, config: unknown, handler: unknown): undefined => {
+      compiled.push({ name, config, handler });
+      return undefined;
+    },
+  };
+
+  for (const register of registrars) {
+    register(collector);
+  }
+
+  return compiled;
+};
+
+/**
+ * Filters pre-compiled tool definitions according to the active profile whitelist.
+ * When `allowedTools` is `null`, returns all compiled tools unchanged.
+ *
+ * @param compiledTools - Tool definitions collected via {@link compileToolDefinitions}.
+ * @param allowedTools - Allowed tool names for the requested profile, or `null` for `full`.
+ * @returns Filtered list of tool definitions to register on each per-request `McpServer`.
+ * @example
+ * const coreTools = filterCompiledTools(allTools, getAllowedToolsForProfiles(["core"]));
+ */
+export const filterCompiledTools = (
+  compiledTools: readonly CompiledToolDefinition[],
+  allowedTools: Set<string> | null,
+): readonly CompiledToolDefinition[] => {
+  if (allowedTools === null) {
+    return compiledTools;
+  }
+  return compiledTools.filter((tool: CompiledToolDefinition): boolean =>
+    allowedTools.has(tool.name),
+  );
+};
+
 /**
  * Wraps an MCP server instance so only tools present in `allowedTools` are registered.
  * When `allowedTools` is `null`, returns the original server unchanged.

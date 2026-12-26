@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.48.1",
+    "date": "2026-12-25",
+    "features": [],
+    "fixes": [
+      "**server:** 🐛 corrigir empty catches, resposta 413 em chunked streaming e apontamentos do review (Refs [#148](https://github.com/ApenasGabs/meuestoque/issues/148))",
+      "**server:** 🐛 eliminar retenção de memória e streaming bloqueante no servidor MCP (Refs [#148](https://github.com/ApenasGabs/meuestoque/issues/148))"
+    ]
+  },
+  {
     "version": "1.48.0",
     "date": "2026-12-24",
     "features": [
@@ -164,14 +173,6 @@
     "date": "2026-12-22",
     "features": [
       "**db:** add stock_incidents table, loss RPC and domain helpers"
-    ],
-    "fixes": []
-  },
-  {
-    "version": "1.38.0",
-    "date": "2026-12-21",
-    "features": [
-      "✨ clarificar fluxo de entrada (Lista vs. Estoque Direto) nas tools MCP (Refs [#110](https://github.com/ApenasGabs/meuestoque/issues/110))"
     ],
     "fixes": []
   }

@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,6 +16,13 @@ import {
   safeJsonStringify,
   type ServerLogEntry,
 } from "../src/lib/serverLogger";
+import {
+  PayloadTooLargeError,
+  pipeFileStreamSafely,
+  sendPayloadTooLargeResponse,
+  sendWebResponse,
+  toWebRequest,
+} from "./httpAdapter";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,52 +93,6 @@ const MIME_TYPES: Record<string, string> = {
 
 type FetchHandler = (req: Request) => Promise<Response> | Response;
 
-const toWebRequest = async (req: IncomingMessage): Promise<Request> => {
-  const proto = (req.headers["x-forwarded-proto"] as string) || "http";
-  const host = (req.headers["x-forwarded-host"] as string) || req.headers.host || "localhost:3007";
-  const url = `${proto}://${host}${req.url || "/"}`;
-
-  const headers = new Headers();
-  for (const [key, value] of Object.entries(req.headers)) {
-    if (Array.isArray(value)) {
-      for (const v of value) headers.append(key, v);
-    } else if (typeof value === "string") {
-      headers.set(key, value);
-    }
-  }
-
-  const method = req.method || "GET";
-  if (method === "GET" || method === "HEAD") {
-    return new Request(url, { method, headers });
-  }
-
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-  }
-  const body = Buffer.concat(chunks);
-  return new Request(url, {
-    method,
-    headers,
-    body: body.length > 0 ? body : undefined,
-  });
-}
-
-const sendWebResponse = async (res: ServerResponse, webRes: Response): Promise<void> => {
-  res.statusCode = webRes.status;
-  webRes.headers.forEach((value, key) => {
-    res.setHeader(key, value);
-  });
-
-  if (!webRes.body) {
-    res.end();
-    return;
-  }
-
-  const arrayBuffer = await webRes.arrayBuffer();
-  res.end(Buffer.from(arrayBuffer));
-}
-
 const matchHandler = (pathname: string): FetchHandler | null => {
   if (
     pathname === "/.well-known/oauth-protected-resource" ||
@@ -181,15 +142,26 @@ const server = http.createServer(async (req, res) => {
 
     const handler = matchHandler(pathname);
     if (handler) {
-      const webReq = await toWebRequest(req);
-      const webRes = await handler(webReq);
-      if (webRes.status >= 500) {
-        logServerEvent("error", "server.api.5xx", `HTTP ${webRes.status} on ${req.method || "GET"} ${pathname}`, {
-          errorCode: String(webRes.status),
-          metadata: { method: req.method || "GET", pathname, status: webRes.status },
-        });
+      let webHandle: Awaited<ReturnType<typeof toWebRequest>> | null = null;
+      try {
+        webHandle = await toWebRequest(req, res);
+        const webRes = await handler(webHandle.request);
+        if (webRes.status >= 500) {
+          logServerEvent("error", "server.api.5xx", `HTTP ${webRes.status} on ${req.method || "GET"} ${pathname}`, {
+            errorCode: String(webRes.status),
+            metadata: { method: req.method || "GET", pathname, status: webRes.status },
+          });
+        }
+        await sendWebResponse(res, webRes);
+      } catch (err) {
+        if (err instanceof PayloadTooLargeError) {
+          sendPayloadTooLargeResponse(req, res);
+          return;
+        }
+        throw err;
+      } finally {
+        webHandle?.cleanup();
       }
-      await sendWebResponse(res, webRes);
       return;
     }
 
@@ -216,7 +188,7 @@ const server = http.createServer(async (req, res) => {
         "Content-Type": contentType,
         "Cache-Control": cacheControl,
       });
-      fs.createReadStream(candidatePath).pipe(res);
+      pipeFileStreamSafely(fs.createReadStream(candidatePath), res);
       return;
     }
 
@@ -225,7 +197,7 @@ const server = http.createServer(async (req, res) => {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache",
       });
-      fs.createReadStream(indexHtmlPath).pipe(res);
+      pipeFileStreamSafely(fs.createReadStream(indexHtmlPath), res);
       return;
     }
 

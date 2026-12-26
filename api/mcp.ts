@@ -2,7 +2,13 @@ export const config = {
   runtime: "edge",
 };
 
-import { createMcpHandler } from "mcp-handler";
+import {
+  createMcpHandler,
+  InMemoryServerEventBus,
+  McpServer,
+  type AuthInfo,
+  type McpHttpHandler,
+} from "@modelcontextprotocol/server";
 import { authenticateRequest, McpAuthError, type AuthenticatedContext } from "../src/mcp/auth";
 import { logServerError } from "../src/lib/serverLogger";
 import { registerListTools } from "../src/mcp/tools/list";
@@ -14,11 +20,14 @@ import { registerContextTools } from "../src/mcp/tools/contextTools";
 import { registerSuggestionTools } from "../src/mcp/tools/suggestions";
 import { getRequestOrigin } from "../src/mcp/origin";
 import {
-  createProfileScopedServer,
+  compileToolDefinitions,
+  filterCompiledTools,
   getAllowedToolsForProfiles,
   parseMcpProfiles,
   VALID_MCP_PROFILES,
+  type CompiledToolDefinition,
   type McpProfile,
+  type RegisterToolCapableServer,
 } from "../src/mcp/profiles";
 
 export const MCP_SERVER_INSTRUCTIONS = [
@@ -27,42 +36,85 @@ export const MCP_SERVER_INSTRUCTIONS = [
   "Quando attended_suggestions.has_unread_attended for true, avise brevemente o usuário sobre as sugestões atendidas e chame mark_suggestion_notification_seen com os IDs informados.",
 ].join(" ");
 
-type McpRequestHandler = (req: Request) => Promise<Response>;
+const SERVER_INFO = {
+  name: "meuestoque-mcp",
+  version: "1.0.0",
+} as const;
 
-const mcpHandlerCache = new Map<string, McpRequestHandler>();
+const mcpHandlerCache = new Map<string, McpHttpHandler>();
+let compiledToolsCache: readonly CompiledToolDefinition[] | null = null;
+let sharedEventBus: InMemoryServerEventBus | null = null;
+
+const getCompiledTools = (): readonly CompiledToolDefinition[] => {
+  if (!compiledToolsCache) {
+    compiledToolsCache = compileToolDefinitions([
+      registerContextTools,
+      registerListTools,
+      registerStockTools,
+      registerInsightTools,
+      registerFreezerTools,
+      registerBeverageTools,
+      registerSuggestionTools,
+    ]);
+  }
+  return compiledToolsCache;
+};
+
+const getSharedEventBus = (): InMemoryServerEventBus => {
+  if (!sharedEventBus) {
+    sharedEventBus = new InMemoryServerEventBus();
+  }
+  return sharedEventBus;
+};
 
 const getMcpHandlerForProfiles = (
   key: string,
   profiles: readonly McpProfile[],
-): McpRequestHandler => {
+): McpHttpHandler => {
   const cached = mcpHandlerCache.get(key);
   if (cached) {
     return cached;
   }
 
   const allowedTools = getAllowedToolsForProfiles(profiles);
+  const profileTools = filterCompiledTools(getCompiledTools(), allowedTools);
+
   const created = createMcpHandler(
-    (server) => {
-      const scopedServer = createProfileScopedServer(server, allowedTools);
-      registerContextTools(scopedServer);
-      registerListTools(scopedServer);
-      registerStockTools(scopedServer);
-      registerInsightTools(scopedServer);
-      registerFreezerTools(scopedServer);
-      registerBeverageTools(scopedServer);
-      registerSuggestionTools(scopedServer);
+    () => {
+      const server = new McpServer(SERVER_INFO, {
+        instructions: MCP_SERVER_INSTRUCTIONS,
+      });
+      const target = server as unknown as RegisterToolCapableServer;
+      for (const tool of profileTools) {
+        target.registerTool(tool.name, tool.config, tool.handler);
+      }
+      return server;
     },
     {
-      serverInfo: {
-        name: "meuestoque-mcp",
-        version: "1.0.0",
-      },
-      instructions: MCP_SERVER_INSTRUCTIONS,
+      legacy: "stateless",
+      bus: getSharedEventBus(),
     },
   );
 
   mcpHandlerCache.set(key, created);
   return created;
+};
+
+/**
+ * Resets cached MCP HTTP handlers and pre-compiled tool definitions (for tests).
+ *
+ * @returns Promise resolved once active handlers are closed.
+ */
+export const resetMcpHandlerCacheForTests = async (): Promise<void> => {
+  const closing = Array.from(mcpHandlerCache.values()).map((h) =>
+    h.close().catch((err: unknown) => {
+      logServerError("mcp.handler.close", err, { path: "/api/mcp" });
+    }),
+  );
+  mcpHandlerCache.clear();
+  compiledToolsCache = null;
+  sharedEventBus = null;
+  await Promise.all(closing);
 };
 
 const jsonResponse = (
@@ -122,9 +174,8 @@ const handler = async (req: Request): Promise<Response> => {
     );
   }
 
-  Object.assign(req, { auth: context });
   const mcp = getMcpHandlerForProfiles(parsedProfile.key, parsedProfile.profiles);
-  return mcp(req);
+  return mcp.fetch(req, { authInfo: context as unknown as AuthInfo });
 };
 
 export default handler;
