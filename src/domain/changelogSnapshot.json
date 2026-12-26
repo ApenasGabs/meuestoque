@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.48.2",
+    "date": "2026-12-26",
+    "features": [],
+    "fixes": [
+      "🐛 refinar filtro de escopos internos, sufixos de PR e semver com pré-release (Refs [#146](https://github.com/ApenasGabs/meuestoque/issues/146))"
+    ]
+  },
+  {
     "version": "1.48.1",
     "date": "2026-12-25",
     "features": [],
@@ -167,13 +175,5 @@
     "fixes": [
       "🐛 alinha contrato rpc_register_stock_loss das tools MCP com a main (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
     ]
-  },
-  {
-    "version": "1.39.0",
-    "date": "2026-12-22",
-    "features": [
-      "**db:** add stock_incidents table, loss RPC and domain helpers"
-    ],
-    "fixes": []
   }
 ]

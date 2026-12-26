@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.48.2](https://github.com/ApenasGabs/meuestoque/compare/v1.48.1...v1.48.2) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* 🐛 refinar filtro de escopos internos, sufixos de PR e semver com pré-release (Refs [#146](https://github.com/ApenasGabs/meuestoque/issues/146)) ([b13959c](https://github.com/ApenasGabs/meuestoque/commit/b13959c2688b29e933e3f4f3e7b0014c085901d6))
+
+### ♻️ Refactoring
+
+* ♻️ mover orientação de novidades para MCP instructions e filtrar destaques para o usuário (Closes [#146](https://github.com/ApenasGabs/meuestoque/issues/146)) ([c375689](https://github.com/ApenasGabs/meuestoque/commit/c3756894d4819a1d293544b2691893a46e5e65b5))
+
 ## [1.48.1](https://github.com/ApenasGabs/meuestoque/compare/v1.48.0...v1.48.1) (2026-12-25)
 
 ### 🐛 Bug Fixes
