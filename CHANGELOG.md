@@ -5,6 +5,17 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.53.0](https://github.com/ApenasGabs/meuestoque/compare/v1.52.0...v1.53.0) (2026-12-30)
+
+### ✨ Features
+
+* ✨ configurar alertas de validade em /profile e integrar UI (Closes [#152](https://github.com/ApenasGabs/meuestoque/issues/152)) ([cd1ebe9](https://github.com/ApenasGabs/meuestoque/commit/cd1ebe907f119af305e65a38cadd8b4c2c2dc52f))
+
+### 🔧 Chores
+
+* resolve merge conflict with main in AI_KNOWLEDGE_BASE.md ([ad51c7a](https://github.com/ApenasGabs/meuestoque/commit/ad51c7a73f71e9d93df385c69f13e47b978223fb))
+* resolve merge conflict with main v1.52.0 (Refs [#152](https://github.com/ApenasGabs/meuestoque/issues/152)) ([88ea915](https://github.com/ApenasGabs/meuestoque/commit/88ea915c6d8e596a1ab9e714fcf893d71bd26004))
+
 ## [1.52.0](https://github.com/ApenasGabs/meuestoque/compare/v1.51.0...v1.52.0) (2026-12-30)
 
 ### ✨ Features

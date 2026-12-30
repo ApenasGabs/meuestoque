@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.53.0",
+    "date": "2026-12-30",
+    "features": [
+      "✨ configurar alertas de validade em /profile e integrar UI (Closes [#152](https://github.com/ApenasGabs/meuestoque/issues/152))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.52.0",
     "date": "2026-12-30",
     "features": [
@@ -161,16 +169,6 @@
     "features": [],
     "fixes": [
       "**mcp:** tratar PGRST205 (tabela beverage_items ausente) nas tools da Adega (Closes [#128](https://github.com/ApenasGabs/meuestoque/issues/128))"
-    ]
-  },
-  {
-    "version": "1.43.0",
-    "date": "2026-12-22",
-    "features": [
-      "✨ aba Perdas e Incidentes na HistoryPage, Resumo Mensal e exclusão de perdas no ConsumptionHistoryDrawer (Closes [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
-    ],
-    "fixes": [
-      "**ux:** 🎨 corrigir contraste do rótulo Perdas evitáveis no tema Dark (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
     ]
   }
 ]
