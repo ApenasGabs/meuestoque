@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.51.0",
+    "date": "2026-12-30",
+    "features": [
+      "**db,rpc:** adiciona updated_by e RPC de ajuste retroativo de compra (Refs [#153](https://github.com/ApenasGabs/meuestoque/issues/153))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.50.0",
     "date": "2026-12-30",
     "features": [
@@ -164,13 +172,5 @@
     "fixes": [
       "🐛 reforçar invariantes de bebidas e validações MCP do code review (Refs [#113](https://github.com/ApenasGabs/meuestoque/issues/113))"
     ]
-  },
-  {
-    "version": "1.41.0",
-    "date": "2026-12-22",
-    "features": [
-      "✨ fluxos de UI para registro de perda em massa, item individual e freezer (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
-    ],
-    "fixes": []
   }
 ]

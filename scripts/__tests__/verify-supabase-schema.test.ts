@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { EXIT_CODES, REQUIRED_SCHEMA_CHECKS, verifySupabaseSchema } from "../verify-supabase-schema.mjs";
+import {
+  EXIT_CODES,
+  REQUIRED_SCHEMA_CHECKS,
+  verifySupabaseSchema,
+} from "../verify-supabase-schema.mjs";
 
 describe("verify-supabase-schema", () => {
   it("returns CONFIG_ERROR when Supabase URL or API key is missing", async () => {
@@ -80,6 +84,21 @@ describe("verify-supabase-schema", () => {
           table: "stock_items",
           select: "id,archived_at",
           migration: "20261230_01_add_archived_at_to_stock_items.sql",
+        }),
+      ]),
+    );
+  });
+
+  it("includes updated_by and shopping_lists.atualizado_em checks in REQUIRED_SCHEMA_CHECKS", () => {
+    const migration = "20261230_03_updated_by_and_retroactive_purchase_rpc.sql";
+    expect(REQUIRED_SCHEMA_CHECKS).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ table: "stock_items", select: "id,updated_by", migration }),
+        expect.objectContaining({ table: "items", select: "id,updated_by", migration }),
+        expect.objectContaining({
+          table: "shopping_lists",
+          select: "id,updated_by,atualizado_em",
+          migration,
         }),
       ]),
     );

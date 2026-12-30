@@ -3,9 +3,12 @@ import { normalizeInviteCode } from "../domain/listRules";
 import { pickActiveGroup } from "../domain/sessionRules";
 import {
   addListItem,
+  adjustClosedListItem,
   archiveStockItem,
   archiveStockItemsBulk,
   loadListItems,
+  loadProfileNamesByIds,
+  loadShoppingHistory,
   updateListItemName,
   duplicateShoppingListToActive,
   getArchivedStockItems,
@@ -832,6 +835,227 @@ describe("web data helpers", () => {
     await unarchiveStockItemsBulk(["si-1", "si-2"]);
     expect(updateMock).toHaveBeenCalledWith({ archived_at: null });
     expect(inMock).toHaveBeenCalledWith("id", ["si-1", "si-2"]);
+  });
+
+  it("loadProfileNamesByIds consulta public.profiles sem tocar auth.users e resolve nomes", async () => {
+    vi.restoreAllMocks();
+    const inMock = vi.fn().mockResolvedValueOnce({
+      data: [
+        { id: "u-1", nome: "Gabriel Rodrigues" },
+        { id: "u-2", nome: "  " },
+      ],
+      error: null,
+    });
+    const selectMock = vi.fn().mockReturnValueOnce({ in: inMock });
+    const fromSpy = vi.spyOn(supabase, "from").mockReturnValueOnce({
+      select: selectMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const result = await loadProfileNamesByIds(["u-1", "u-1", "u-2", null, undefined]);
+
+    expect(fromSpy).toHaveBeenCalledWith("profiles");
+    expect(selectMock).toHaveBeenCalledWith("id, nome");
+    expect(inMock).toHaveBeenCalledWith("id", ["u-1", "u-2"]);
+    expect(result.get("u-1")).toBe("Gabriel Rodrigues");
+    expect(result.has("u-2")).toBe(false);
+  });
+
+  it("loadShoppingHistory resolve updated_by_name via public.profiles para listas e itens", async () => {
+    vi.restoreAllMocks();
+    const orderHistoryMock = vi.fn().mockResolvedValueOnce({
+      data: [
+        {
+          id: "list-closed-1",
+          ativa: false,
+          finalizada_em: "2026-12-28T14:00:00Z",
+          closed_purchase_date: "2026-12-28",
+          total: 50,
+          group_id: "group-1",
+          updated_by: "user-1",
+          atualizado_em: "2026-12-29T10:00:00Z",
+          items: [
+            {
+              id: "item-1",
+              nome: "Arroz 5kg",
+              quantidade: "2 Un",
+              categoria: "Grãos",
+              comprado: true,
+              preco: 50,
+              preco_unitario: 25,
+              preco_total: 50,
+              quantidade_num: 2,
+              criado_por: "user-1",
+              list_id: "list-closed-1",
+              criado_em: "2026-12-28T12:00:00Z",
+              atualizado_em: "2026-12-29T10:00:00Z",
+              updated_by: "user-2",
+            },
+          ],
+        },
+      ],
+      error: null,
+    });
+
+    const inProfilesMock = vi.fn().mockResolvedValueOnce({
+      data: [
+        { id: "user-1", nome: "Gabriel" },
+        { id: "user-2", nome: "Maria" },
+      ],
+      error: null,
+    });
+
+    vi.spyOn(supabase, "from").mockImplementation((table: string) => {
+      if (table === "shopping_lists") {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              eq: vi.fn().mockReturnValueOnce({
+                order: orderHistoryMock,
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === "profiles") {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            in: inProfilesMock,
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      return {} as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    const history = await loadShoppingHistory("group-1");
+    expect(history).toHaveLength(1);
+    expect(history[0].updated_by_name).toBe("Gabriel");
+    expect(history[0].items?.[0]?.updated_by_name).toBe("Maria");
+  });
+
+  it("getStockItems resolve updated_by_name via public.profiles e faz fallback sem updated_by quando 42703", async () => {
+    vi.restoreAllMocks();
+    const orderMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "42703", message: "column stock_items.updated_by does not exist" },
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: "si-1",
+            group_id: "group-1",
+            nome: "Café",
+            categoria: "Mercearia",
+            unidade: "Un",
+            quantidade: 2,
+            quantidade_minima: 1,
+            tamanho_porcao: 1,
+            na_lista: false,
+            auto_adicionar_lista: false,
+            consumo_frequencia: "weekly",
+            consumo_valor: 0,
+            data_compra: "2026-12-28",
+            data_validade: null,
+            validade_nao_aplica: false,
+            ultimo_consumo_auto_em: null,
+            criado_em: "2026-12-28T00:00:00Z",
+            atualizado_em: "2026-12-28T00:00:00Z",
+            pack_label: null,
+            pack_size: null,
+            product_id: null,
+          },
+        ],
+        error: null,
+      });
+
+    const selectMock = vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        is: vi.fn().mockReturnValue({ order: orderMock }),
+      }),
+    });
+
+    vi.spyOn(supabase, "from").mockReturnValue({
+      select: selectMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const items = await getStockItems("group-1");
+    expect(selectMock).toHaveBeenCalledTimes(2);
+    expect(selectMock.mock.calls[1][0]).not.toContain("updated_by");
+    expect(items).toHaveLength(1);
+    expect(items[0].nome).toBe("Café");
+  });
+
+  it("adjustClosedListItem valida entradas e chama rpc_adjust_closed_list_item", async () => {
+    vi.restoreAllMocks();
+    await expect(adjustClosedListItem({ itemId: "" })).rejects.toThrow("itemId é obrigatório");
+    await expect(adjustClosedListItem({ itemId: "item-1" })).rejects.toThrow(
+      "Informe ao menos quantidade ou preço para ajustar o item",
+    );
+    await expect(
+      adjustClosedListItem({ itemId: "item-1", quantidadeNum: 0 }),
+    ).rejects.toThrow("Quantidade deve ser maior que zero");
+    await expect(
+      adjustClosedListItem({ itemId: "item-1", precoUnitario: -1 }),
+    ).rejects.toThrow("Preço unitário não pode ser negativo");
+    await expect(
+      adjustClosedListItem({ itemId: "item-1", precoTotal: -10 }),
+    ).rejects.toThrow("Preço total não pode ser negativo");
+
+    const rpcSpy = vi.spyOn(supabase, "rpc").mockResolvedValueOnce({
+      data: {
+        item_id: "item-1",
+        list_id: "list-closed-1",
+        stock_item_id: "si-1",
+        lot_id: "lot-1",
+        movement_id: "mov-1",
+        previous_quantidade_num: 2,
+        new_quantidade_num: 3,
+        unidade: "Un",
+        previous_preco_total: 20,
+        new_preco_total: 30,
+        new_preco_unitario: 10,
+        stock_quantity_delta: 1,
+        new_stock_quantity: 5,
+        list_total: 130,
+        updated_by: "user-1",
+      },
+      error: null,
+    } as never);
+
+    const res = await adjustClosedListItem({
+      itemId: "item-1",
+      quantidadeNum: 3,
+      precoUnitario: 10,
+      observacao: "Correção de nota fiscal",
+    });
+
+    expect(rpcSpy).toHaveBeenCalledWith("rpc_adjust_closed_list_item", {
+      p_item_id: "item-1",
+      p_quantidade_num: 3,
+      p_preco_unitario: 10,
+      p_preco_total: null,
+      p_clear_price: false,
+      p_observacao: "Correção de nota fiscal",
+    });
+    expect(res.new_stock_quantity).toBe(5);
+    expect(res.list_total).toBe(130);
+    expect(res.updated_by).toBe("user-1");
+  });
+
+  it("adjustClosedListItem propaga erro de permissão ou regra de negócio retornado pela RPC", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(supabase, "rpc").mockResolvedValueOnce({
+      data: null,
+      error: { message: "Sem permissão para editar item deste grupo" },
+    } as never);
+
+    await expect(
+      adjustClosedListItem({
+        itemId: "item-other-group",
+        quantidadeNum: 2,
+      }),
+    ).rejects.toThrow("Sem permissão para editar item deste grupo");
   });
 
   it("getUserExpiryAlertPreferences le configuracao de profiles e faz fallback para 7 dias", async () => {
