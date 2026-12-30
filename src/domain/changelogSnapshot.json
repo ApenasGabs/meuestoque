@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.50.0",
+    "date": "2026-12-30",
+    "features": [
+      "✨ adicionar preferências de alerta de validade no Supabase, domínio e tools MCP (Refs [#152](https://github.com/ApenasGabs/meuestoque/issues/152))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.49.0",
     "date": "2026-12-30",
     "features": [
@@ -164,13 +172,5 @@
       "✨ fluxos de UI para registro de perda em massa, item individual e freezer (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
     ],
     "fixes": []
-  },
-  {
-    "version": "1.40.1",
-    "date": "2026-12-22",
-    "features": [],
-    "fixes": [
-      "**docs:** reconciliar PR [#119](https://github.com/ApenasGabs/meuestoque/issues/119) com origin/main preservando código e ajustando links dos PNGs (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
-    ]
   }
 ]

@@ -402,18 +402,29 @@ export const getTotalAvailablePortions = (
   return Math.round(raw * 100) / 100;
 };
 
+export interface FreezerExpiryAlertOptions {
+  expiringSoonDays?: number;
+  urgentHours?: number | null;
+}
+
 /**
  * Avalia alertas térmicos e de conservação (no freezer ou pós-descongelamento).
  *
  * @param item - Item congelado
  * @param now - Data/hora de referência opcional
+ * @param options - Limiares opcionais de dias e horas para janela de alerta
  * @returns Estado do alerta para exibição visual e filtragem
  */
 export const getFreezerExpiryAlert = (
   item: FreezerItem,
   now: Date = new Date(),
+  options?: FreezerExpiryAlertOptions,
 ): FreezerExpiryAlert => {
-  if (item.status === "consumido" || item.status === "descartado") {
+  if (
+    item.status === "consumido" ||
+    item.status === "descartado" ||
+    (Number(item.quantidade) || 0) <= 0
+  ) {
     return { level: "ok", reason: "none", label: null, daysRemaining: null };
   }
 
@@ -428,7 +439,12 @@ export const getFreezerExpiryAlert = (
     }
 
     const diffMs = deadline.getTime() - now.getTime();
+    const diffHours = Math.ceil(diffMs / (60 * 60 * 1000));
     const daysRemaining = Math.ceil(diffMs / MS_PER_DAY);
+    const urgentWindowHours =
+      typeof options?.urgentHours === "number" && Number.isFinite(options.urgentHours) && options.urgentHours > 0
+        ? options.urgentHours
+        : DEFROST_URGENT_DAYS * 24;
 
     if (diffMs <= 0) {
       return {
@@ -439,15 +455,15 @@ export const getFreezerExpiryAlert = (
       };
     }
 
-    if (daysRemaining <= DEFROST_URGENT_DAYS) {
-      const hoursLeft = Math.max(1, Math.ceil(diffMs / (60 * 60 * 1000)));
+    if (diffHours <= urgentWindowHours) {
+      const hoursLeft = Math.max(1, diffHours);
       return {
         level: "warning",
         reason: "defrost_urgent",
         label:
           hoursLeft <= 24
             ? `Consumir em até ${hoursLeft}h`
-            : `Consumir em ${daysRemaining} dia`,
+            : `Consumir em ${daysRemaining} ${daysRemaining === 1 ? "dia" : "dias"}`,
         daysRemaining,
       };
     }
@@ -467,6 +483,10 @@ export const getFreezerExpiryAlert = (
 
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const daysRemaining = Math.ceil((expiryDate.getTime() - today.getTime()) / MS_PER_DAY);
+  const expiringSoonDays =
+    typeof options?.expiringSoonDays === "number" && Number.isFinite(options.expiringSoonDays)
+      ? Math.max(0, options.expiringSoonDays)
+      : FREEZER_EXPIRING_SOON_DAYS;
 
   if (daysRemaining <= 0) {
     return {
@@ -477,7 +497,7 @@ export const getFreezerExpiryAlert = (
     };
   }
 
-  if (daysRemaining <= FREEZER_EXPIRING_SOON_DAYS) {
+  if (daysRemaining <= expiringSoonDays) {
     return {
       level: "warning",
       reason: "freezer_expiring",
