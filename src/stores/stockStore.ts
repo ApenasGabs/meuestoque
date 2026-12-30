@@ -1,6 +1,15 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
+  createOfflineEntityId,
+  enqueueOfflineMutation,
+  getOfflineMutations,
+  isNavigatorOnline,
+  isOfflineOrNetworkError,
+  removeOfflineMutationsByKey,
+  type OfflineMutation,
+} from "../lib/offlineQueue";
+import {
   archiveStockItem as archiveStockItemRemote,
   archiveStockItemsBulk as archiveStockItemsBulkRemote,
   deleteStockItemById,
@@ -19,6 +28,7 @@ import {
   type StockItemRecord,
   type UpsertStockItemInput,
 } from "../lib/webData";
+import { useSyncStore } from "./syncStore";
 
 const STOCK_WRITE_DEBOUNCE_MS = 700;
 
@@ -84,8 +94,97 @@ const clearPendingStockWrites = (itemIds?: readonly string[]): void => {
   }
 };
 
-const applyPendingMovements = (items: StockItemRecord[]): StockItemRecord[] => {
-  return items.map((item) => {
+const buildOptimisticStockItem = (
+  payload: UpsertStockItemInput & { id: string },
+  existing?: StockItemRecord,
+): StockItemRecord => {
+  const nowIso = new Date().toISOString();
+  return {
+    id: payload.id,
+    group_id: payload.groupId,
+    nome: payload.nome.trim().replace(/\s+/g, " "),
+    categoria: payload.categoria.trim() || "Outros",
+    unidade: payload.unidade,
+    quantidade: Math.max(0, payload.quantidade),
+    quantidade_minima: Math.max(0, payload.quantidadeMinima),
+    tamanho_porcao: Math.max(0.0001, payload.tamanhoPorcao || 1),
+    na_lista: existing?.na_lista ?? false,
+    auto_adicionar_lista: payload.autoAdicionarLista,
+    consumo_frequencia: payload.consumoFrequencia,
+    consumo_valor: Math.max(0, payload.consumoValor),
+    data_compra: payload.dataCompra ?? existing?.data_compra ?? null,
+    data_validade: payload.dataValidade ?? null,
+    data_validade_alerta: existing?.data_validade_alerta ?? null,
+    validade_nao_aplica: existing?.validade_nao_aplica ?? false,
+    ultimo_consumo_auto_em: existing?.ultimo_consumo_auto_em ?? null,
+    criado_em: existing?.criado_em ?? nowIso,
+    atualizado_em: nowIso,
+    pack_label: payload.packLabel ?? existing?.pack_label ?? null,
+    pack_size: payload.packSize ?? existing?.pack_size ?? null,
+    product_id: existing?.product_id ?? null,
+    archived_at:
+      payload.archivedAt !== undefined
+        ? payload.archivedAt
+        : (existing?.archived_at ?? null),
+  };
+};
+
+const applyPendingStockMutations = (
+  baseItems: StockItemRecord[],
+  groupId: string,
+  mutations: OfflineMutation[],
+): StockItemRecord[] => {
+  let next = [...baseItems];
+
+  const stockMutations = mutations.filter(
+    (mutation) => mutation.domain === "stock",
+  );
+
+  for (const mutation of stockMutations) {
+    if (mutation.type === "stock.upsertItem") {
+      const payload = mutation.payload as OfflineMutation<"stock.upsertItem">["payload"];
+      if (payload.groupId !== groupId) continue;
+      const existing = next.find((item) => item.id === payload.id);
+      const optimistic = buildOptimisticStockItem(payload, existing);
+      if (optimistic.archived_at) {
+        next = next.filter((item) => item.id !== payload.id);
+      } else {
+        next = [...next.filter((item) => item.id !== payload.id), optimistic];
+      }
+    } else if (mutation.type === "stock.toggleInShoppingList") {
+      const payload = mutation.payload as OfflineMutation<"stock.toggleInShoppingList">["payload"];
+      next = next.map((item) =>
+        item.id === payload.itemId ? { ...item, na_lista: payload.include } : item,
+      );
+    } else if (mutation.type === "stock.removeItem") {
+      const payload = mutation.payload as OfflineMutation<"stock.removeItem">["payload"];
+      next = next.filter((item) => item.id !== payload.itemId);
+    } else if (mutation.type === "stock.removeItemsBulk") {
+      const payload = mutation.payload as OfflineMutation<"stock.removeItemsBulk">["payload"];
+      const idSet = new Set(payload.itemIds);
+      next = next.filter((item) => !idSet.has(item.id));
+    } else if (mutation.type === "stock.recordMovement") {
+      const payload = mutation.payload as OfflineMutation<"stock.recordMovement">["payload"];
+      if (payload.groupId !== groupId) continue;
+      const delta = payload.tipo === "entrada" ? payload.quantidade : -payload.quantidade;
+      next = next.map((item) =>
+        item.id === payload.itemId
+          ? { ...item, quantidade: Math.max(0, item.quantidade + delta) }
+          : item,
+      );
+    }
+  }
+
+  const persistedMovementIds = new Set(
+    stockMutations
+      .filter((mutation) => mutation.type === "stock.recordMovement")
+      .map((mutation) => (mutation.payload as { itemId: string }).itemId),
+  );
+
+  return next.map((item) => {
+    if (persistedMovementIds.has(item.id)) {
+      return item;
+    }
     const pending = pendingStockMovements.get(item.id);
     if (pending && pending.delta !== 0) {
       return { ...item, quantidade: Math.max(0, item.quantidade + pending.delta) };
@@ -107,16 +206,32 @@ export const useStockStore = create<StockState>()(
       fetchItems: async (groupId, options) => {
         set({ loading: true });
         try {
-          const data = await getStockItems(groupId, options);
-          if (options?.includeArchived) {
-            const active = data.filter((item) => !item.archived_at);
-            const archived = data.filter((item) => Boolean(item.archived_at));
+          const pendingMutations = await getOfflineMutations();
+          try {
+            const data = await getStockItems(groupId, options);
+            if (options?.includeArchived) {
+              const active = data.filter((item) => !item.archived_at);
+              const archived = data.filter((item) => Boolean(item.archived_at));
+              set({
+                items: sortByName(applyPendingStockMutations(active, groupId, pendingMutations)),
+                archivedItems: sortByName(archived),
+              });
+            } else {
+              set({
+                items: sortByName(applyPendingStockMutations(data, groupId, pendingMutations)),
+              });
+            }
+          } catch (error) {
+            if (!isOfflineOrNetworkError(error)) {
+              throw error;
+            }
+            useSyncStore.getState().markOffline();
+            const currentGroupItems = get().items.filter((item) => item.group_id === groupId);
             set({
-              items: sortByName(applyPendingMovements(active)),
-              archivedItems: sortByName(archived),
+              items: sortByName(
+                applyPendingStockMutations(currentGroupItems, groupId, pendingMutations),
+              ),
             });
-          } else {
-            set({ items: sortByName(applyPendingMovements(data)) });
           }
         } finally {
           set({ loading: false });
@@ -127,19 +242,63 @@ export const useStockStore = create<StockState>()(
         try {
           const data = await getArchivedStockItems(groupId);
           set({ archivedItems: sortByName(data) });
+        } catch (error) {
+          if (!isOfflineOrNetworkError(error)) {
+            throw error;
+          }
+          useSyncStore.getState().markOffline();
         } finally {
           set({ loading: false });
         }
       },
+
       upsertItem: async (payload) => {
-        const saved = await upsertStockItem(payload);
-        set((state) => {
-          const withoutCurrent = state.items.filter((item) => item.id !== saved.id);
-          const savedWithPending = applyPendingMovements([saved])[0];
-          return { items: sortByName([...withoutCurrent, savedWithPending]) };
-        });
-        return saved;
+        const itemId = payload.id ?? createOfflineEntityId();
+        const existing = get().items.find((item) => item.id === itemId);
+        const fullPayload: UpsertStockItemInput & { id: string } = { ...payload, id: itemId };
+        const optimistic = buildOptimisticStockItem(fullPayload, existing);
+
+        const queueFallback = async (): Promise<StockItemRecord> => {
+          set((state) => ({
+            items: sortByName([...state.items.filter((item) => item.id !== itemId), optimistic]),
+          }));
+          await enqueueOfflineMutation({
+            domain: "stock",
+            type: "stock.upsertItem",
+            entityKey: `stock:${itemId}`,
+            payload: fullPayload,
+          });
+          useSyncStore.getState().markOffline();
+          return optimistic;
+        };
+
+        if (!isNavigatorOnline()) {
+          return queueFallback();
+        }
+
+        try {
+          const saved = await upsertStockItem(fullPayload);
+          await removeOfflineMutationsByKey("stock.upsertItem", `stock:${saved.id}`);
+          const pendingMutations = await getOfflineMutations();
+          set((state) => {
+            const withoutCurrent = state.items.filter((item) => item.id !== saved.id);
+            const savedWithPending = applyPendingStockMutations(
+              [saved],
+              saved.group_id,
+              pendingMutations,
+            )[0];
+            return { items: sortByName([...withoutCurrent, savedWithPending]) };
+          });
+          useSyncStore.getState().markSynced();
+          return saved;
+        } catch (error) {
+          if (isOfflineOrNetworkError(error)) {
+            return queueFallback();
+          }
+          throw error;
+        }
       },
+
       updateItemQuantity: async (itemId, delta, createdBy) => {
         const current = get().items.find((item) => item.id === itemId);
         if (!current || delta === 0) {
@@ -164,6 +323,20 @@ export const useStockStore = create<StockState>()(
             ),
           ),
         }));
+
+        await enqueueOfflineMutation({
+          domain: "stock",
+          type: "stock.recordMovement",
+          entityKey: `stock-movement:${itemId}`,
+          payload: {
+            itemId,
+            groupId: current.group_id,
+            itemName: current.nome,
+            tipo: quantityDiff > 0 ? "entrada" : "saida",
+            quantidade: Math.abs(quantityDiff),
+            createdBy,
+          },
+        });
 
         const previousPending = pendingStockMovements.get(itemId);
         const mergedDelta = (previousPending?.delta ?? 0) + quantityDiff;
@@ -191,13 +364,27 @@ export const useStockStore = create<StockState>()(
           clearTimeout(existingTimer);
         }
 
+        if (!isNavigatorOnline()) {
+          useSyncStore.getState().markOffline();
+          return {
+            item: { ...current, quantidade: nextQuantity },
+            autoAddedToList: false,
+          };
+        }
+
         const flushTimer = setTimeout(() => {
           void (async () => {
             const pending = pendingStockMovements.get(itemId);
             if (!pending) return;
 
-            pendingStockMovements.delete(itemId);
             pendingStockTimers.delete(itemId);
+
+            if (!isNavigatorOnline()) {
+              useSyncStore.getState().markOffline();
+              return;
+            }
+
+            pendingStockMovements.delete(itemId);
 
             try {
               const movementResult = await recordStockMovement({
@@ -207,15 +394,37 @@ export const useStockStore = create<StockState>()(
                 createdBy: pending.createdBy,
               });
 
+              await removeOfflineMutationsByKey(
+                "stock.recordMovement",
+                `stock-movement:${pending.itemId}`,
+              );
+
+              const pendingMutations = await getOfflineMutations();
               const refreshedItems = await getStockItems(pending.groupId);
               set({
-                items: sortByName(applyPendingMovements(refreshedItems)),
+                items: sortByName(
+                  applyPendingStockMutations(refreshedItems, pending.groupId, pendingMutations),
+                ),
                 lastAutoAddedItemName: movementResult.autoAddedToList ? pending.itemName : null,
               });
+              useSyncStore.getState().markSynced();
             } catch (error) {
+              if (isOfflineOrNetworkError(error)) {
+                pendingStockMovements.set(pending.itemId, pending);
+                useSyncStore.getState().markOffline();
+                return;
+              }
+              useSyncStore
+                .getState()
+                .markError(error instanceof Error ? error.message : "Erro ao sincronizar estoque.");
               try {
+                const pendingMutations = await getOfflineMutations();
                 const refreshedItems = await getStockItems(pending.groupId);
-                set({ items: sortByName(applyPendingMovements(refreshedItems)) });
+                set({
+                  items: sortByName(
+                    applyPendingStockMutations(refreshedItems, pending.groupId, pendingMutations),
+                  ),
+                });
               } catch (refreshError) {
                 console.error("Failed to refresh stock items after movement write failure.", {
                   error,
@@ -235,23 +444,67 @@ export const useStockStore = create<StockState>()(
           autoAddedToList: false,
         };
       },
+
       toggleInShoppingList: async (itemId, include) => {
-        const updated = await setStockItemInShoppingList(itemId, include);
-        set((state) => {
-          const withoutCurrent = state.items.filter((item) => item.id !== itemId);
-          return { items: sortByName([...withoutCurrent, updated]) };
-        });
-        return updated;
+        const current = get().items.find((item) => item.id === itemId);
+
+        const queueFallback = async (): Promise<StockItemRecord> => {
+          if (!current) {
+            throw new Error("Item de estoque nao encontrado");
+          }
+          const updated: StockItemRecord = { ...current, na_lista: include };
+          set((state) => ({
+            items: sortByName([
+              ...state.items.filter((item) => item.id !== itemId),
+              updated,
+            ]),
+          }));
+          await enqueueOfflineMutation({
+            domain: "stock",
+            type: "stock.toggleInShoppingList",
+            entityKey: `stock:${itemId}`,
+            payload: { itemId, include },
+          });
+          useSyncStore.getState().markOffline();
+          return updated;
+        };
+
+        if (!isNavigatorOnline()) {
+          return queueFallback();
+        }
+
+        try {
+          const updated = await setStockItemInShoppingList(itemId, include);
+          await removeOfflineMutationsByKey("stock.toggleInShoppingList", `stock:${itemId}`);
+          set((state) => {
+            const withoutCurrent = state.items.filter((item) => item.id !== itemId);
+            return { items: sortByName([...withoutCurrent, updated]) };
+          });
+          useSyncStore.getState().markSynced();
+          return updated;
+        } catch (error) {
+          if (isOfflineOrNetworkError(error) && current) {
+            return queueFallback();
+          }
+          throw error;
+        }
       },
+
       registerLoss: async (input) => {
         const result = await registerStockLoss(input);
+        const pendingMutations = await getOfflineMutations();
         const refreshedItems = await getStockItems(input.groupId);
-        set({ items: sortByName(applyPendingMovements(refreshedItems)) });
+        set({
+          items: sortByName(
+            applyPendingStockMutations(refreshedItems, input.groupId, pendingMutations),
+          ),
+        });
         return result;
       },
       archiveStockItem: async (itemId) => {
         clearPendingStockWrites([itemId]);
         const archived = await archiveStockItemRemote(itemId);
+        await removeOfflineMutationsByKey("stock.recordMovement", `stock-movement:${itemId}`);
         set((state) => ({
           items: state.items.filter((item) => item.id !== itemId),
           archivedItems: sortByName([
@@ -276,6 +529,11 @@ export const useStockStore = create<StockState>()(
         if (itemIds.length === 0) return;
         clearPendingStockWrites(itemIds);
         await archiveStockItemsBulkRemote(itemIds);
+        await Promise.all(
+          itemIds.map((itemId) =>
+            removeOfflineMutationsByKey("stock.recordMovement", `stock-movement:${itemId}`),
+          ),
+        );
         const idSet = new Set(itemIds);
         const archivedAt = new Date().toISOString();
         set((state) => {
@@ -308,23 +566,85 @@ export const useStockStore = create<StockState>()(
           };
         });
       },
+
       removeItem: async (itemId) => {
         clearPendingStockWrites([itemId]);
-        await deleteStockItemById(itemId);
+
         set((state) => ({
           items: state.items.filter((item) => item.id !== itemId),
           archivedItems: state.archivedItems.filter((item) => item.id !== itemId),
         }));
+
+        if (!isNavigatorOnline()) {
+          await enqueueOfflineMutation({
+            domain: "stock",
+            type: "stock.removeItem",
+            entityKey: `stock:${itemId}`,
+            payload: { itemId },
+          });
+          useSyncStore.getState().markOffline();
+          return;
+        }
+
+        try {
+          await deleteStockItemById(itemId);
+          await removeOfflineMutationsByKey("stock.removeItem", `stock:${itemId}`);
+          await removeOfflineMutationsByKey("stock.recordMovement", `stock-movement:${itemId}`);
+          useSyncStore.getState().markSynced();
+        } catch (error) {
+          if (isOfflineOrNetworkError(error)) {
+            await enqueueOfflineMutation({
+              domain: "stock",
+              type: "stock.removeItem",
+              entityKey: `stock:${itemId}`,
+              payload: { itemId },
+            });
+            useSyncStore.getState().markOffline();
+            return;
+          }
+          throw error;
+        }
       },
+
       removeItemsBulk: async (itemIds) => {
+        if (itemIds.length === 0) return;
         clearPendingStockWrites(itemIds);
-        await deleteStockItemsBulk(itemIds);
+
         const idSet = new Set(itemIds);
         set((state) => ({
           items: state.items.filter((item) => !idSet.has(item.id)),
           archivedItems: state.archivedItems.filter((item) => !idSet.has(item.id)),
         }));
+
+        if (!isNavigatorOnline()) {
+          await enqueueOfflineMutation({
+            domain: "stock",
+            type: "stock.removeItemsBulk",
+            entityKey: `stock-bulk:${itemIds.join(",")}`,
+            payload: { itemIds },
+          });
+          useSyncStore.getState().markOffline();
+          return;
+        }
+
+        try {
+          await deleteStockItemsBulk(itemIds);
+          useSyncStore.getState().markSynced();
+        } catch (error) {
+          if (isOfflineOrNetworkError(error)) {
+            await enqueueOfflineMutation({
+              domain: "stock",
+              type: "stock.removeItemsBulk",
+              entityKey: `stock-bulk:${itemIds.join(",")}`,
+              payload: { itemIds },
+            });
+            useSyncStore.getState().markOffline();
+            return;
+          }
+          throw error;
+        }
       },
+
       clearStock: () => {
         clearPendingStockWrites();
         set({ items: [], archivedItems: [], loading: false, lastAutoAddedItemName: null });
@@ -333,7 +653,10 @@ export const useStockStore = create<StockState>()(
     {
       name: "stock-store-web",
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ keepScreenOn: state.keepScreenOn }),
+      partialize: (state) => ({
+        keepScreenOn: state.keepScreenOn,
+        items: state.items,
+      }),
     },
   ),
 );

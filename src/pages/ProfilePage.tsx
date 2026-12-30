@@ -29,6 +29,10 @@ import { useExpiryAlertStore } from "../stores/expiryAlertStore";
 import { useGroupStore } from "../stores/groupStore";
 import { useFreezerStore } from "../stores/freezerStore";
 import { useStockStore } from "../stores/stockStore";
+import { useBeverageStore } from "../stores/beverageStore";
+import { useSyncStore } from "../stores/syncStore";
+import { clearCachedListItems } from "../lib/listOfflineSupport";
+import { clearOfflineQueue } from "../lib/offlineQueue";
 import {
   resolveAppChangelogEntries,
   resolveCurrentAppVersion,
@@ -51,6 +55,7 @@ export const ProfilePage = (): ReactElement => {
   const clearAllGroupState = useGroupStore((state) => state.clearAllGroupState);
   const clearStock = useStockStore((state) => state.clearStock);
   const clearFreezer = useFreezerStore((state) => state.clearFreezer);
+  const clearBeverages = useBeverageStore((state) => state.clearBeverages);
   const { fontSize, setFontSize } = useFontSizePreference();
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
   const [members, setMembers] = useState<MemberRecord[]>([]);
@@ -135,6 +140,10 @@ export const ProfilePage = (): ReactElement => {
       clearAllGroupState();
       clearStock();
       clearFreezer();
+      clearBeverages();
+      clearCachedListItems();
+      void clearOfflineQueue();
+      useSyncStore.getState().resetSyncState();
       navigate("/login");
     } catch (logoutError) {
       setError(logoutError instanceof Error ? logoutError.message : "Falha ao sair");
