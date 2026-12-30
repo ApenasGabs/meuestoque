@@ -46,3 +46,27 @@ RLS: apenas `SELECT` do próprio usuário. Escritas somente via RPCs (`04_RPC_CO
 | `stock_incidents` | `id`, `group_id`, `titulo`, `categoria`, `ocorrido_em`, `observacoes`, `custo_total_estimado`, `criado_por`, `criado_em` | RLS multi-tenant via `is_group_member(group_id)`. `categoria` CHECK IN `('praga', 'vencimento', 'energia', 'armazenamento', 'acidente', 'outro')`. |
 | `stock_movements` | `incident_id` | `uuid` FK nullable -> `stock_incidents(id) ON DELETE SET NULL`. `tipo` aceita `'perda'` e `'descarte'`; `origem` aceita `'loss_incident'`, `'incident'`, `'loss_register'`. |
 | `freezer_items` | `incident_id` | `uuid` FK nullable -> `stock_incidents(id) ON DELETE SET NULL`. |
+
+## `profiles` — Preferências de alerta de validade (issue #152)
+
+| Coluna | Tipo / Default | Notas |
+|---|---|---|
+| `expiry_alert_days` | `integer NOT NULL DEFAULT 7` | CHECK `0..365`. Dias de antecedência configurados pelo usuário para alertas de validade. |
+| `expiry_alert_hours` | `integer NULL` | CHECK `1..168`. Janela curta opcional em horas para itens altamente perecíveis. |
+
+RLS: `profiles_select_authenticated`, `profiles_insert_own`, `profiles_update_own` (`(SELECT auth.uid()) = id`), mantendo proteção de `is_admin` via trigger.
+
+## `stock_items.archived_at` (issue #151)
+
+| Tabela | Coluna | Tipo / Notas |
+|---|---|---|
+| `stock_items` | `archived_at` | `timestamptz` nullable (`NULL` = item ativo na operação diária; preenchido = item arquivado preservando `stock_lots` e `stock_movements`). Índices parciais `idx_stock_items_group_active` e `idx_stock_items_group_archived`. |
+
+## Auditoria `updated_by` e Ajuste Retroativo de Compra (issue #153)
+
+| Tabela | Coluna | Tipo / Notas |
+|---|---|---|
+| `stock_items` | `updated_by` | `uuid` FK nullable -> `auth.users(id) ON DELETE SET NULL`. Preenchida por trigger `trg_stock_items_updated_by` (`BEFORE INSERT OR UPDATE`) via `auth.uid()` quando há contexto autenticado. Na UI (`src/lib/webData.ts`), o nome é resolvido via `public.profiles (id, nome)`. |
+| `items` | `updated_by` | `uuid` FK nullable -> `auth.users(id) ON DELETE SET NULL`. Preenchida por trigger `trg_items_updated_by` (`BEFORE UPDATE`) via `auth.uid()`. |
+| `shopping_lists` | `updated_by`, `atualizado_em` | `updated_by` (`uuid` FK nullable -> `auth.users(id) ON DELETE SET NULL`) preenchida por `trg_shopping_lists_updated_by` (`BEFORE UPDATE`); `atualizado_em` (`timestamptz NOT NULL DEFAULT now()`) mantida por `trg_shopping_lists_updated_at`. |
+| `stock_movements` | `tipo`, `origem` | `tipo` inclui `'ajuste_compra_entrada'`, `'ajuste_compra_saida'` e `'ajuste_compra_preco'`; `origem` inclui `'retroactive_adjustment'`. Preservam imutabilidade append-only e são tratados em `rpc_get_stock_as_of` sem contaminar métricas de consumo. |

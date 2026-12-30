@@ -6,6 +6,7 @@ import { Alert } from "../components/Alert/Alert";
 import { Badge } from "../components/Badge/Badge";
 import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
+import { ExpiryAlertSettings } from "../components/ExpiryAlertSettings/ExpiryAlertSettings";
 import { Fieldset } from "../components/Fieldset/Fieldset";
 import { McpKeysSection } from "../components/McpKeysSection/McpKeysSection";
 import { SuggestionsSection } from "../components/SuggestionsSection/SuggestionsSection";
@@ -24,9 +25,14 @@ import {
   type MemberRecord,
 } from "../lib/webData";
 import { useAuthStore } from "../stores/authStore";
+import { useExpiryAlertStore } from "../stores/expiryAlertStore";
 import { useGroupStore } from "../stores/groupStore";
 import { useFreezerStore } from "../stores/freezerStore";
 import { useStockStore } from "../stores/stockStore";
+import { useBeverageStore } from "../stores/beverageStore";
+import { useSyncStore } from "../stores/syncStore";
+import { clearCachedListItems } from "../lib/listOfflineSupport";
+import { clearOfflineQueue } from "../lib/offlineQueue";
 import {
   resolveAppChangelogEntries,
   resolveCurrentAppVersion,
@@ -49,6 +55,7 @@ export const ProfilePage = (): ReactElement => {
   const clearAllGroupState = useGroupStore((state) => state.clearAllGroupState);
   const clearStock = useStockStore((state) => state.clearStock);
   const clearFreezer = useFreezerStore((state) => state.clearFreezer);
+  const clearBeverages = useBeverageStore((state) => state.clearBeverages);
   const { fontSize, setFontSize } = useFontSizePreference();
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
   const [members, setMembers] = useState<MemberRecord[]>([]);
@@ -129,9 +136,14 @@ export const ProfilePage = (): ReactElement => {
       }
 
       useAuthStore.getState().clearUser();
+      useExpiryAlertStore.getState().clearPreferences();
       clearAllGroupState();
       clearStock();
       clearFreezer();
+      clearBeverages();
+      clearCachedListItems();
+      void clearOfflineQueue();
+      useSyncStore.getState().resetSyncState();
       navigate("/login");
     } catch (logoutError) {
       setError(logoutError instanceof Error ? logoutError.message : "Falha ao sair");
@@ -166,94 +178,100 @@ export const ProfilePage = (): ReactElement => {
 
       {error && <Alert type="error">{error}</Alert>}
 
-      <Card className="card form mb-4">
-        <CardBody className="py-2 space-y-3">
-          <p className="section-title text-xs font-semibold uppercase tracking-wider">
-            Preferências do app
-          </p>
-          <Fieldset legend="Tema">
-            <ThemeSelector />
-          </Fieldset>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start mb-4">
+        <Card className="card form !my-0">
+          <CardBody className="py-2 space-y-3">
+            <p className="section-title text-xs font-semibold uppercase tracking-wider">
+              Preferências do app
+            </p>
+            <Fieldset legend="Tema">
+              <ThemeSelector />
+            </Fieldset>
 
-          <Fieldset legend="Tamanho da fonte">
-            <div className="flex flex-wrap gap-2">
-              {FONT_SIZE_OPTIONS.map((size) => (
+            <Fieldset legend="Tamanho da fonte">
+              <div className="flex flex-wrap gap-2">
+                {FONT_SIZE_OPTIONS.map((size) => (
+                  <Button
+                    key={size}
+                    variant={fontSize === size ? "primary" : "ghost"}
+                    size="sm"
+                    className={`min-h-11 sm:min-h-9 ${fontSize === size ? "" : "border border-base-300"}`}
+                    onClick={() => setFontSize(size)}
+                    data-testid={`font-size-option-${size}`}
+                  >
+                    {FONT_SIZE_LABELS[size]}
+                  </Button>
+                ))}
+              </div>
+            </Fieldset>
+          </CardBody>
+        </Card>
+
+        <ExpiryAlertSettings userId={userId} className="!my-0" />
+
+        <div className="md:col-span-2 xl:col-span-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 items-start">
+          <Card className="card form !my-0">
+            <CardBody className="py-2 space-y-3">
+              <p className="section-title text-xs font-semibold uppercase tracking-wider">
+                Grupo ativo
+              </p>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="text-lg font-semibold text-base-content">{groupName ?? "Sem grupo"}</h2>
+                {groupCode ? (
+                  <Badge variant="info" className="font-mono text-xs">
+                    {groupCode}
+                  </Badge>
+                ) : (
+                  <span className="text-xs muted">Sem código</span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
                 <Button
-                  key={size}
-                  variant={fontSize === size ? "primary" : "ghost"}
+                  type="button"
+                  variant="primary"
                   size="sm"
-                  className={`min-h-11 sm:min-h-9 ${fontSize === size ? "" : "border border-base-300"}`}
-                  onClick={() => setFontSize(size)}
-                  data-testid={`font-size-option-${size}`}
+                  className="min-h-11 sm:min-h-9"
+                  onClick={() => void handleCopyCode()}
+                  disabled={!groupCode}
+                  data-testid="profile-copy-code-button"
                 >
-                  {FONT_SIZE_LABELS[size]}
+                  {copiedCode ? "Código copiado!" : "Copiar código"}
                 </Button>
-              ))}
-            </div>
-          </Fieldset>
-        </CardBody>
-      </Card>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="border border-base-300 min-h-11 sm:min-h-9"
+                  onClick={() => navigate("/group")}
+                  data-testid="manage-groups-button"
+                >
+                  Gerenciar grupos
+                </Button>
+              </div>
+            </CardBody>
+          </Card>
 
-      <Card className="card form mb-4">
-        <CardBody className="py-2 space-y-3">
-          <p className="section-title text-xs font-semibold uppercase tracking-wider">
-            Grupo ativo
-          </p>
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h2 className="text-lg font-semibold text-base-content">{groupName ?? "Sem grupo"}</h2>
-            {groupCode ? (
-              <Badge variant="info" className="font-mono text-xs">
-                {groupCode}
-              </Badge>
-            ) : (
-              <span className="text-xs muted">Sem código</span>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              className="min-h-11 sm:min-h-9"
-              onClick={() => void handleCopyCode()}
-              disabled={!groupCode}
-              data-testid="profile-copy-code-button"
-            >
-              {copiedCode ? "Código copiado!" : "Copiar código"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="border border-base-300 min-h-11 sm:min-h-9"
-              onClick={() => navigate("/group")}
-              data-testid="manage-groups-button"
-            >
-              Gerenciar grupos
-            </Button>
-          </div>
-        </CardBody>
-      </Card>
-
-      <Card className="card form mb-4">
-        <CardBody className="py-2 space-y-3">
-          <p className="section-title text-xs font-semibold uppercase tracking-wider">Conta</p>
-          <p className="text-sm text-base-content/80">{userName ?? "Usuário autenticado"}</p>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="btn-outline btn-error min-h-11 sm:min-h-9"
-              onClick={() => void handleLogout()}
-              disabled={loading}
-              data-testid="logout-button"
-            >
-              Sair da conta
-            </Button>
-          </div>
-        </CardBody>
-      </Card>
+          <Card className="card form !my-0">
+            <CardBody className="py-2 space-y-3">
+              <p className="section-title text-xs font-semibold uppercase tracking-wider">Conta</p>
+              <p className="text-sm text-base-content/80">{userName ?? "Usuário autenticado"}</p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="btn-outline btn-error min-h-11 sm:min-h-9"
+                  onClick={() => void handleLogout()}
+                  disabled={loading}
+                  data-testid="logout-button"
+                >
+                  Sair da conta
+                </Button>
+              </div>
+            </CardBody>
+          </Card>
+        </div>
+      </div>
 
       <Card className="card form mb-4">
         <CardBody className="py-2 space-y-3">

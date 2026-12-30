@@ -8,10 +8,16 @@ import {
   type FreezerStatus,
 } from "../domain/freezerRules";
 import {
+  enqueueOfflineMutation,
+  isNavigatorOnline,
+  removeOfflineMutationsByKey,
+} from "../lib/offlineQueue";
+import {
   deleteFreezerItemInSupabase,
   loadFreezerItemsFromSupabase,
   upsertFreezerItemInSupabase,
 } from "../services/freezerService";
+import { useSyncStore } from "./syncStore";
 
 interface FreezerState {
   items: FreezerItem[];
@@ -68,6 +74,26 @@ const removeId = (ids: string[], id: string): string[] => {
   return ids.filter((entry) => entry !== id);
 };
 
+const syncFreezerUpsert = async (item: FreezerItem): Promise<boolean> => {
+  const synced = isNavigatorOnline() ? await upsertFreezerItemInSupabase(item) : false;
+  if (synced) {
+    await removeOfflineMutationsByKey("freezer.upsertItem", `freezer:${item.id}`);
+    useSyncStore.getState().markSynced();
+  } else {
+    await enqueueOfflineMutation({
+      domain: "freezer",
+      type: "freezer.upsertItem",
+      entityKey: `freezer:${item.id}`,
+      payload: { item },
+      updatedAt: item.updated_at,
+    });
+    if (!isNavigatorOnline()) {
+      useSyncStore.getState().markOffline();
+    }
+  }
+  return synced;
+};
+
 export const useFreezerStore = create<FreezerState>()(
   persist(
     (set, get) => ({
@@ -84,8 +110,11 @@ export const useFreezerStore = create<FreezerState>()(
           // 1) Reconcile pending deletes first
           const pendingDeletes = [...get().pendingDeleteIds];
           for (const deleteId of pendingDeletes) {
-            const deletedRemotely = await deleteFreezerItemInSupabase(deleteId);
+            const deletedRemotely = isNavigatorOnline()
+              ? await deleteFreezerItemInSupabase(deleteId)
+              : false;
             if (deletedRemotely) {
+              await removeOfflineMutationsByKey("freezer.deleteItem", `freezer:${deleteId}`);
               set((state) => ({
                 pendingDeleteIds: removeId(state.pendingDeleteIds, deleteId),
               }));
@@ -99,15 +128,18 @@ export const useFreezerStore = create<FreezerState>()(
               (item) => item.id === upsertId && item.group_id === groupId,
             );
             if (!localCandidate) continue;
-            const synced = await upsertFreezerItemInSupabase(localCandidate);
+            const synced = isNavigatorOnline()
+              ? await upsertFreezerItemInSupabase(localCandidate)
+              : false;
             if (synced) {
+              await removeOfflineMutationsByKey("freezer.upsertItem", `freezer:${upsertId}`);
               set((state) => ({
                 pendingUpsertIds: removeId(state.pendingUpsertIds, upsertId),
               }));
             }
           }
 
-          const remote = await loadFreezerItemsFromSupabase(groupId);
+          const remote = isNavigatorOnline() ? await loadFreezerItemsFromSupabase(groupId) : null;
           if (remote !== null) {
             const remainingPendingUpserts = new Set(get().pendingUpsertIds);
             const remainingPendingDeletes = new Set(get().pendingDeleteIds);
@@ -212,7 +244,7 @@ export const useFreezerStore = create<FreezerState>()(
           pendingDeleteIds: removeId(state.pendingDeleteIds, nextItem.id),
         }));
 
-        const synced = await upsertFreezerItemInSupabase(nextItem);
+        const synced = await syncFreezerUpsert(nextItem);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -242,7 +274,7 @@ export const useFreezerStore = create<FreezerState>()(
           items: updateItemInStore(state.items, updated),
           pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
         }));
-        const synced = await upsertFreezerItemInSupabase(updated);
+        const synced = await syncFreezerUpsert(updated);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -274,7 +306,7 @@ export const useFreezerStore = create<FreezerState>()(
           items: updateItemInStore(state.items, updated),
           pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
         }));
-        const synced = await upsertFreezerItemInSupabase(updated);
+        const synced = await syncFreezerUpsert(updated);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -306,7 +338,7 @@ export const useFreezerStore = create<FreezerState>()(
           items: updateItemInStore(state.items, updated),
           pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
         }));
-        const synced = await upsertFreezerItemInSupabase(updated);
+        const synced = await syncFreezerUpsert(updated);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -334,7 +366,7 @@ export const useFreezerStore = create<FreezerState>()(
           items: updateItemInStore(state.items, updated),
           pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
         }));
-        const synced = await upsertFreezerItemInSupabase(updated);
+        const synced = await syncFreezerUpsert(updated);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -350,11 +382,24 @@ export const useFreezerStore = create<FreezerState>()(
           pendingUpsertIds: removeId(state.pendingUpsertIds, itemId),
           pendingDeleteIds: addUniqueId(state.pendingDeleteIds, itemId),
         }));
-        const deleted = await deleteFreezerItemInSupabase(itemId);
+        const deleted = isNavigatorOnline() ? await deleteFreezerItemInSupabase(itemId) : false;
         if (deleted) {
+          await removeOfflineMutationsByKey("freezer.upsertItem", `freezer:${itemId}`);
+          await removeOfflineMutationsByKey("freezer.deleteItem", `freezer:${itemId}`);
           set((state) => ({
             pendingDeleteIds: removeId(state.pendingDeleteIds, itemId),
           }));
+          useSyncStore.getState().markSynced();
+        } else {
+          await enqueueOfflineMutation({
+            domain: "freezer",
+            type: "freezer.deleteItem",
+            entityKey: `freezer:${itemId}`,
+            payload: { itemId },
+          });
+          if (!isNavigatorOnline()) {
+            useSyncStore.getState().markOffline();
+          }
         }
       },
 
