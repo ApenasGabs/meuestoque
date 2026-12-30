@@ -43,6 +43,49 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (30/12/2026) UI de Edição Retroativa em `/history`, Exibição de `updated_by` e Paridade MCP (GH #153 / APE-2991)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[HistoryPage.tsx] -->|Exibe rastro via auditTrail.ts| B[loadShoppingHistory -> public.profiles]
+    A -->|Abre drawer/modal responsivo| C[RetroactiveEditDrawer.tsx]
+    C -->|adjustClosedListItem| D[rpc_adjust_closed_list_item]
+    A -->|Sincroniza saldo pós-ajuste| E[useStockStore.fetchItems]
+    F[MCP Analytics: get_shopping_history] -->|Consulta listas fechadas + profiles| G[public.shopping_lists + items + profiles]
+    H[MCP Core: adjust_closed_list_item] -->|dry_run: retroactivePurchaseAdjustment.ts / exec: RPC| D
+    I[MCP Core: get_stock_items compact=false] -->|Enriquece updated_by_name| J[src/mcp/audit.ts]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/utils/auditTrail.ts` | Helper compartilhado (`hasAuditTrail`, `formatAuditTrail`, `formatAuditAuthor`) com fallback amigável para registros legados sem `updated_by` ou `atualizado_em` |
+| `src/components/RetroactiveEditDrawer/RetroactiveEditDrawer.tsx` + `.test.tsx` | Bottom sheet (mobile) / modal centralizado (desktop) com banner de aviso de recálculo, edição de quantidade e preço total (ou limpar preço), preview unitário/total e exibição condicional do rastro `Atualizado em ... · por ...` |
+| `src/pages/HistoryPage.tsx` + `.test.tsx` | Adiciona botão de edição retroativa por item comprado, exibe rastro `atualizado em` / `atualizado por` nos cards de compra e itens, recarrega histórico e sincroniza `useStockStore` após ajuste |
+| `src/mcp/audit.ts` | Helper MCP compartilhado (`isMissingAuditColumnError`, `loadMcpProfileNamesByIds`) via `public.profiles` |
+| `src/mcp/tools/insights.ts`, `list.ts`, `stock.ts`, `profiles.ts` | Adiciona tools `get_shopping_history` (`analytics`) e `adjust_closed_list_item` (`core`, com `dry_run`), e enriquece `get_stock_items` (`compact=false`) com `updated_by`/`atualizado_em`/`updated_by_name` |
+| `src/mcp/__tests__/retroactive-history.test.ts`, `contract-pacote1.test.ts`, `profiles-structured-pacote3.test.ts`, `memory-regression.test.ts` | Cobertura unitária e de contrato das novas tools MCP (total atualizado para 44 tools registradas) |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (Exibição de Auditoria): hasAuditTrail exibe rastro quando updated_by/updated_by_name estiver preenchido ou atualizado_em divergir de criado_em/finalizada_em (> 1s), degradando com fallback ("Membro do grupo" quando há UUID sem profile, ou "autor não registrado" / "data não registrada" em legados).
+REGRA 2 (Paridade MCP vs. UI-only):
+  - Paridade completa UI + MCP: listagem de compras fechadas com item_id e auditoria (HistoryPage <-> get_shopping_history), edição retroativa de quantidade/preço com recálculo de lote/estoque/total (RetroactiveEditDrawer <-> adjust_closed_list_item, incluindo dry_run), e leitura de auditoria em estoque (get_stock_items com compact=false).
+  - Exclusivo de UI: pré-visualização interativa em tempo real dentro do drawer/modal e sincronização local imediata do estado Zustand (useStockStore) na sessão web.
+```
+
+#### Comportamento
+- Em `/history`, cada compra fechada e cada item editado exibem `Atualizado em DD/MM/AAAA, HH:mm · por <Nome>` quando aplicável, preservando o layout limpo em registros legados não editados.
+- O botão de edição por item abre `RetroactiveEditDrawer` (bottom sheet com drag handle no mobile e modal dialog no desktop), valida quantidade/preço, mostra preview de preço unitário e total da compra e persiste via `rpc_adjust_closed_list_item`.
+- Agentes MCP conseguem listar compras fechadas (`get_shopping_history`) para obter `item_id` e executar ajustes retroativos simulados (`dry_run: true`) ou transacionais (`adjust_closed_list_item`).
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (82 arquivos / 610 testes)
+- [x] `npm run build` e `npm run build:server` concluídos sem erros
+- [x] Validação visual em Browserless (`360×680` Light/Dark, `768×1024`, `1440×900`) sem overflow horizontal
+
 ### 📝 (30/12/2026) Auditoria `updated_by` e RPC Transacional de Ajuste Retroativo de Compra (GH #153 / APE-2987)
 
 #### Arquitetura

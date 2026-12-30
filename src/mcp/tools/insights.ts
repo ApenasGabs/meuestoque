@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type AuthenticatedContext } from "../auth";
+import { isMissingAuditColumnError, loadMcpProfileNamesByIds } from "../audit";
 import { extractContext } from "../context";
 import {
   GROUP_ID_DESCRIPTION,
@@ -706,6 +707,212 @@ export const registerInsightTools = (server: unknown) => {
         offset: paged.offset,
         has_more: paged.has_more,
         itens,
+      });
+    },
+  );
+
+  (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
+    "get_shopping_history",
+    {
+      title: "Get Shopping History",
+      description:
+        "Lista compras já finalizadas (listas fechadas) com seus itens, IDs de item para ajuste retroativo e trilha de auditoria (atualizado_em, updated_by, updated_by_name).",
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: z.object({
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
+        dias: z
+          .number()
+          .int()
+          .min(1)
+          .max(3650)
+          .default(90)
+          .describe("Janela em dias para consultar compras finalizadas (padrão 90)"),
+        include_unbought: z
+          .boolean()
+          .default(false)
+          .describe("Se true, inclui também itens não comprados das listas fechadas"),
+        ...paginationInputFields,
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractContext(extra);
+      const { supabase } = context;
+      const groupResolution = resolveGroupOrError(
+        context.groups,
+        (args as { group_id?: string }).group_id,
+      );
+      if ("errorResult" in groupResolution) {
+        return groupResolution.errorResult;
+      }
+      const { groupId, groupName } = groupResolution;
+
+      const typedArgs = args as {
+        dias?: number;
+        include_unbought?: boolean;
+        search?: string;
+        limit?: number;
+        offset?: number;
+        compact?: boolean;
+      };
+
+      const dias = Number(typedArgs.dias ?? 90);
+      const threshold = new Date();
+      threshold.setDate(threshold.getDate() - dias);
+      const thresholdIso = threshold.toISOString();
+
+      const selectWithAudit =
+        "id, ativa, finalizada_em, closed_purchase_date, total, group_id, updated_by, atualizado_em, items(id, nome, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, atualizado_em, updated_by)";
+      const selectBase =
+        "id, ativa, finalizada_em, closed_purchase_date, total, group_id, items(id, nome, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total)";
+
+      type HistoryItemRow = {
+        id: string;
+        nome: string;
+        quantidade: string;
+        quantidade_num?: number | null;
+        unidade?: string | null;
+        categoria: string;
+        comprado: boolean;
+        preco?: number | null;
+        preco_unitario?: number | null;
+        preco_total?: number | null;
+        atualizado_em?: string | null;
+        updated_by?: string | null;
+      };
+
+      type HistoryListRow = {
+        id: string;
+        ativa: boolean;
+        finalizada_em: string | null;
+        closed_purchase_date: string | null;
+        total: number | null;
+        group_id: string;
+        atualizado_em?: string | null;
+        updated_by?: string | null;
+        items?: HistoryItemRow[];
+      };
+
+      const executeHistoryQuery = async (withAudit: boolean) => {
+        return supabase
+          .from("shopping_lists")
+          .select(withAudit ? selectWithAudit : selectBase)
+          .eq("group_id", groupId)
+          .eq("ativa", false)
+          .order("finalizada_em", { ascending: false })
+          .limit(200);
+      };
+
+      let { data, error } = await executeHistoryQuery(true);
+      if (error && isMissingAuditColumnError(error)) {
+        const fallbackRes = await executeHistoryQuery(false);
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
+
+      if (error) {
+        return mcpDatabaseErrorResult(
+          "get_shopping_history",
+          "Falha ao carregar histórico de compras fechadas.",
+          error,
+        );
+      }
+
+      const includeUnbought = Boolean(typedArgs.include_unbought);
+      const rawLists = (Array.isArray(data) ? data : []) as unknown as HistoryListRow[];
+
+      const withinWindow = rawLists.filter((list) => {
+        const refDate = list.finalizada_em ?? list.closed_purchase_date;
+        if (!refDate) return true;
+        return refDate >= thresholdIso.slice(0, 10);
+      });
+
+      const auditIds: Array<string | null | undefined> = [];
+      for (const list of withinWindow) {
+        auditIds.push(list.updated_by);
+        for (const item of list.items ?? []) {
+          auditIds.push(item.updated_by);
+        }
+      }
+      const profileNames = await loadMcpProfileNamesByIds(supabase, auditIds);
+
+      const formattedLists = withinWindow.map((list) => {
+        const visibleItems = (list.items ?? []).filter((item) =>
+          includeUnbought ? true : Boolean(item.comprado),
+        );
+        return {
+          list_id: list.id,
+          closed_purchase_date: list.closed_purchase_date ?? null,
+          finalizada_em: list.finalizada_em ?? null,
+          total: list.total !== null && list.total !== undefined ? Number(list.total) : null,
+          atualizado_em: list.atualizado_em ?? null,
+          updated_by: list.updated_by ?? null,
+          updated_by_name: list.updated_by ? (profileNames.get(list.updated_by) ?? null) : null,
+          items: visibleItems.map((item) => ({
+            item_id: item.id,
+            nome: item.nome,
+            quantidade: item.quantidade,
+            quantidade_num: item.quantidade_num ?? null,
+            unidade: item.unidade ?? null,
+            categoria: item.categoria,
+            comprado: Boolean(item.comprado),
+            preco: item.preco ?? null,
+            preco_unitario: item.preco_unitario ?? null,
+            preco_total: item.preco_total ?? item.preco ?? null,
+            atualizado_em: item.atualizado_em ?? null,
+            updated_by: item.updated_by ?? null,
+            updated_by_name: item.updated_by
+              ? (profileNames.get(item.updated_by) ?? null)
+              : null,
+          })),
+        };
+      });
+
+      const filteredLists = formattedLists.filter((list) => {
+        if (!typedArgs.search?.trim()) return true;
+        return (
+          matchesSearchQuery(
+            typedArgs.search,
+            list.closed_purchase_date,
+            list.updated_by_name,
+          ) ||
+          list.items.some((item) =>
+            matchesSearchQuery(typedArgs.search, item.nome, item.categoria, item.updated_by_name),
+          )
+        );
+      });
+
+      const paged = paginateItems(filteredLists, typedArgs.limit, typedArgs.offset);
+      const isCompact = typedArgs.compact !== false;
+      const lists = isCompact
+        ? paged.items.map((list) => ({
+            list_id: list.list_id,
+            closed_purchase_date: list.closed_purchase_date,
+            finalizada_em: list.finalizada_em,
+            total: list.total,
+            atualizado_em: list.atualizado_em,
+            updated_by: list.updated_by,
+            updated_by_name: list.updated_by_name,
+            items_count: list.items.length,
+            items: list.items.map((item) => ({
+              item_id: item.item_id,
+              nome: item.nome,
+              quantidade: item.quantidade,
+              preco_total: item.preco_total,
+              atualizado_em: item.atualizado_em,
+              updated_by: item.updated_by,
+              updated_by_name: item.updated_by_name,
+            })),
+          }))
+        : paged.items;
+
+      return mcpJsonResult({
+        group_id: groupId,
+        group_name: groupName ?? null,
+        total: paged.total,
+        limit: paged.limit,
+        offset: paged.offset,
+        has_more: paged.has_more,
+        lists,
       });
     },
   );
