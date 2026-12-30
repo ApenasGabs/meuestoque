@@ -63,7 +63,7 @@ graph TD
 #### Arquivos Modificados / Criados
 | Arquivo | Mudança / Propósito |
 |---|---|
-| `docs/prototipo/pwa-offline/pwa-offline-sync-indicator.figcraft` | Protótipo FigCraft v3 com 4 páginas (Tokens, Antes, Sync Indicator, Banner) e 14 variáveis Light/Dark |
+| `docs/prototipo/pwa-offline/pwa-offline-sync-indicator.figcraft` | Protótipo FigCraft v4 com 4 páginas (Tokens, Antes, Sync Indicator, Banner), 14 variáveis Light/Dark vinculadas e `design.audit = 100.0` |
 | `docs/prototipo/pwa-offline/README.md` | Documentação do protótipo e especificações de design |
 | `docs/prototipo/pwa-offline/TELAS.md` | Inventário completo de todas as telas por viewport e tema (48 boards) |
 | `docs/prototipo/pwa-offline/COBERTURA.md` | Matriz de cobertura 100% (48 boards: 8 Antes + 32 Sync + 8 Banner) + checklist WCAG AA |
@@ -104,11 +104,11 @@ DECISÃO DE DIREÇÃO:
 - O banner some quando `navigator.onLine === true` ou quando o usuário fecha (dismiss)
 
 #### Checklist de Aceite
-- [x] 48 boards FigCraft publicados no Hub (`fb43f51a-cd07-4167-aa9b-2f5598ec1549`)
+- [x] 48 boards FigCraft publicados no Hub (`559ce9cd-5d72-4e09-8777-6356d89cabd9`), `design.audit` (`scope: "document"`) = 100.0 (`0 high · 0 medium · 0 low`) e ícones vetoriais SVG sem emojis/tofu
 - [x] Cobertura 100%: 8 Shell Antes + 32 Sync Indicator (4 estados × 4 viewports × 2 temas) + 8 Banner Offline (4 viewports × 2 temas)
 - [x] Área de toque ≥ 44×44px em todos os elementos interativos mobile
 - [x] Contraste WCAG AA (≥ 4.5:1) em todos os pares fundo/texto
-- [x] Navegação preservada com 5 abas (`Lista`, `Estoque`, `Congelados`, `Adega`, `Perfil`) sem sidebar
+- [x] Navegação preservada com 5 abas (`Lista`, `Estoque`, `Congelados`, `Adega`, `Perfil`) na Bottom Nav em `< 1024px` (360/375/768) e centralizada no Navbar em `1440×900`, com botão `Alarmes` em `sm:+`
 - [x] Docs exportados em `docs/prototipo/pwa-offline/` (README, TELAS, COBERTURA + PNGs)
 
 ### 📝 (30/12/2026) UI de Preferências Configuráveis de Alerta de Validade em `/profile` e Integração em Estoque, Freezer e Adega (Closes #152)

@@ -1,7 +1,7 @@
 # Inventário de Telas — Protótipo PWA Offline (APE-2981)
 
-> FigCraft Hub: [`https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549`](https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549)
-> Revisão v3 — 30/12/2026 (5 bloqueantes Lens: sidebar, 5 abas, emoji→ASCII, audit 98/100, SH-04 dark)
+> FigCraft Hub: [`https://design.apenasgabs.dev/files/559ce9cd-5d72-4e09-8777-6356d89cabd9`](https://design.apenasgabs.dev/files/559ce9cd-5d72-4e09-8777-6356d89cabd9)
+> Revisão v4 — 30/12/2026 (paridade 1:1 com ComprasWebShell/useIsDesktop/Navbar, ícones vetoriais SVG, 0 colisões, design.audit 100.0)
 
 ---
 

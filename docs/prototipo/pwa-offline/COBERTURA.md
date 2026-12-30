@@ -1,9 +1,9 @@
 # Matriz de Cobertura 100% — Protótipo PWA Offline (APE-2981 · GH #150)
 
 > **Regra:** Nenhum estado, viewport ou tema fica de fora.
-> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549`](https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549)
-> **Revisão:** v3 — 30/12/2026 (5 bloqueantes Lens corrigidos: sidebar, 5 abas, emoji→ASCII, audit, docs)
-> **design.audit:** ✅ 0 high · 1 medium (type.sizes) · 0 low · score 98.0
+> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/559ce9cd-5d72-4e09-8777-6356d89cabd9`](https://design.apenasgabs.dev/files/559ce9cd-5d72-4e09-8777-6356d89cabd9)
+> **Revisão:** v4 — 30/12/2026 (paridade 1:1 com ComprasWebShell/useIsDesktop/Navbar, ícones vetoriais SVG, 0 colisões, variáveis 100% vinculadas)
+> **design.audit (`scope: "document"`):** ✅ 0 high · 0 medium · 0 low · score 100.0
 
 ---
 
@@ -102,13 +102,13 @@
 
 ## 5. Checklist de Aceite (WCAG AA)
 
-- ✅ `design.audit` score = 98.0 (0 high · 1 medium type.sizes · 0 low)
-- ✅ Todas as 14 variáveis de cor na coleção "Sync Indicator Tokens" (Light + Dark)
+- ✅ `design.audit` (`scope: "document"`) score = 100.0 (0 high · 0 medium · 0 low)
+- ✅ Todas as 14 variáveis de cor na coleção "Sync Indicator Tokens" (Light + Dark) vinculadas nos nós (`token.hardcoded-color: 0`)
 - ✅ Área de toque mínima 44×44px em todos os viewports mobile (chip + dismiss)
 - ✅ Chip compacto (ícone 32×28px) em 360–375px; expandido (136×28px) em 768px+
-- ✅ Dismiss button: transparente (sem retângulo sólido) no dark mode
-- ✅ Nav tab usa "❄ Congelados" (nome completo, sem abreviação)
-- ✅ Viewport 768×1024 (Tablet) coberta em todos os componentes (Sync + Banner)
-- ✅ 5 abas de navegação: Lista, Estoque, Congelados, Adega, Perfil (sem sidebar)
-- ✅ Ícones ASCII/texto (sem emoji): ⊗ ↻ ✓ ⚠ ● (sem tofu em PNGs)
-- ✅ Protótipo publicado no FigCraft Hub (`fb43f51a-cd07-4167-aa9b-2f5598ec1549`)
+- ✅ Dismiss button: transparente (sem retângulo sólido) no dark mode, usando ícone vetorial SVG
+- ✅ Navegação 1:1 com `ComprasWebShell.tsx` + `useIsDesktop.ts`: 5 abas (`Lista`, `Estoque`, `Congelados`, `Adega`, `Perfil`) na Bottom Nav em `360×680`, `375×812` e `768×1024` (`< 1024px`) e centralizadas no Navbar em `1440×900` (`≥ 1024px`)
+- ✅ Botão de Alarmes com ícone vetorial de sino (`BellOutlined`) e rótulo `"Alarmes"` em `768×1024` e `1440×900` (`sm:` ≥ 640px)
+- ✅ 100% ícones vetoriais SVG (zero emojis, zero glifos tofu em PNGs)
+- ✅ `shell-antes-375-dark` alinhado sem sobreposição (`#111827`) e zero colisões de rótulos/cabeçalhos nas páginas 2, 3 e 4
+- ✅ Protótipo publicado no FigCraft Hub (`559ce9cd-5d72-4e09-8777-6356d89cabd9`)

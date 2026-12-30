@@ -4,8 +4,8 @@
 > **Trilha:** A — Evolução (app existente)
 > **Responsável:** Kraken Drafter
 > **Data:** 30/12/2026
-> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549`](https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549)
-> **Revisão:** v3 — 30/12/2026 (5 bloqueantes Lens: sidebar removida, 5 abas, ícones ASCII, audit 98/100)
+> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/559ce9cd-5d72-4e09-8777-6356d89cabd9`](https://design.apenasgabs.dev/files/559ce9cd-5d72-4e09-8777-6356d89cabd9)
+> **Revisão:** v4 — 30/12/2026 (paridade 1:1 com ComprasWebShell/useIsDesktop/Navbar, ícones vetoriais SVG, 0 colisões, design.audit 100.0)
 
 ---
 
@@ -22,12 +22,12 @@ Protótipo dos dois novos elementos de UX para suporte a PWA offline no `MeuEsto
 
 ## Viewports Cobertos
 
-| Viewport | Dimensões | Mobile Bottom Nav | Ambos Temas |
-|---|---|---|---|
-| Mobile Real | 360×680 | Sim | Light + Dark |
-| Mobile | 375×812 | Sim | Light + Dark |
-| Tablet | 768×1024 | Não | Light + Dark |
-| Desktop | 1440×900 | Não | Light + Dark |
+| Viewport | Dimensões | Navegação (`useIsDesktop`) | Botão Alarmes (`sm:` ≥ 640px) | Ambos Temas |
+|---|---|---|---|---|
+| Mobile Real | 360×680 | Bottom Nav (5 abas) | Ícone vetorial | Light + Dark |
+| Mobile | 375×812 | Bottom Nav (5 abas) | Ícone vetorial | Light + Dark |
+| Tablet | 768×1024 | Bottom Nav (5 abas, `< 1024px`) | Ícone + `"Alarmes"` | Light + Dark |
+| Desktop | 1440×900 | Centralizada na Navbar (5 abas, `≥ 1024px`) | Ícone + `"Alarmes"` | Light + Dark |
 
 ---
 
@@ -61,8 +61,8 @@ Exibido quando: `navigator.onLine === false` **E** fila offline tem itens penden
 - **Posição:** sticky imediatamente abaixo da Navbar
 - **Altura:** 44px
 - **Largura:** 100% (full-width)
-- **Background Light:** `#fff8e1` com borda `#fbbd23`
-- **Background Dark:** `#332200` com borda `#ffbe00`
+- **Background Light:** `#FEF3C7` com borda esquerda `#D97706` (token `banner/bg`)
+- **Background Dark:** `#451A03` com borda esquerda `#F59E0B` (token `banner/bg`)
 - **Acento lateral:** 4px borda-esquerda sólida na cor warning
 - **Conteúdo:** `⊗ Sem conexão · N ações pendentes`
 - **Dismiss:** botão ✕ com área de toque 44×44px
