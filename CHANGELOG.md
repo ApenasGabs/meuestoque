@@ -5,6 +5,24 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.54.0](https://github.com/ApenasGabs/meuestoque/compare/v1.53.0...v1.54.0) (2026-12-30)
+
+### ✨ Features
+
+* **history:** ✨ UI de edição retroativa de itens, rastro updated_by e paridade MCP (Closes [#153](https://github.com/ApenasGabs/meuestoque/issues/153)) ([310a46c](https://github.com/ApenasGabs/meuestoque/commit/310a46c9d4d3799f5fe8734735ddb64dfe686a59))
+
+### 📚 Documentation
+
+* ✨ protótipo Antes ➔ Depois de preferências de alertas de validade em /profile (APE-2983) ([95c0954](https://github.com/ApenasGabs/meuestoque/commit/95c095445ea82de097e78bbd072962bfebaf196b)), closes [#152](https://github.com/ApenasGabs/meuestoque/issues/152)
+* ✨ protótipo Arquivar/Restaurar item no Estoque (APE-2982 / GH [#151](https://github.com/ApenasGabs/meuestoque/issues/151)) ([f00ad68](https://github.com/ApenasGabs/meuestoque/commit/f00ad68d268dc4825811a2a2aad1ea8b7a2375ec))
+* prototipo de edicao retroativa de itens em /history (APE-2984) ([a111476](https://github.com/ApenasGabs/meuestoque/commit/a111476516682f6b1c3e6bd3995202198c1bead8)), closes [#153](https://github.com/ApenasGabs/meuestoque/issues/153)
+
+### 🔧 Chores
+
+* 🔀 resolve conflito em .gitignore com main (Refs [#151](https://github.com/ApenasGabs/meuestoque/issues/151)) ([e8127ee](https://github.com/ApenasGabs/meuestoque/commit/e8127eeaf8a1e366cc1a019c295103c3528a187d))
+* 🔀 resolve conflito em .gitignore com main (Refs [#152](https://github.com/ApenasGabs/meuestoque/issues/152)) ([142b5f4](https://github.com/ApenasGabs/meuestoque/commit/142b5f466799ffe10925ba2781a054dac61898f2))
+* 🔀 resolver conflito com main e ajustar max-h-[85dvh] em RetroactiveEditDrawer (Refs [#153](https://github.com/ApenasGabs/meuestoque/issues/153)) ([b112b8a](https://github.com/ApenasGabs/meuestoque/commit/b112b8a4f048968f2fb603223f1df2405223df89))
+
 ## [1.53.0](https://github.com/ApenasGabs/meuestoque/compare/v1.52.0...v1.53.0) (2026-12-30)
 
 ### ✨ Features

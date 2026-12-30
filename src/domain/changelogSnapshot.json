@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.54.0",
+    "date": "2026-12-30",
+    "features": [
+      "**history:** ✨ UI de edição retroativa de itens, rastro updated_by e paridade MCP (Closes [#153](https://github.com/ApenasGabs/meuestoque/issues/153))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.53.0",
     "date": "2026-12-30",
     "features": [
@@ -162,13 +170,5 @@
       "✨ suporte backend e MCP para flag urgente em items (GH [#121](https://github.com/ApenasGabs/meuestoque/issues/121))"
     ],
     "fixes": []
-  },
-  {
-    "version": "1.43.1",
-    "date": "2026-12-22",
-    "features": [],
-    "fixes": [
-      "**mcp:** tratar PGRST205 (tabela beverage_items ausente) nas tools da Adega (Closes [#128](https://github.com/ApenasGabs/meuestoque/issues/128))"
-    ]
   }
 ]
