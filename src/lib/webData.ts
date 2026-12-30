@@ -744,7 +744,7 @@ export async function finishShoppingList(
   const sourceItems = boughtItems;
 
   if (sourceItems.length > 0) {
-    const currentStockItems = await getStockItems(groupId);
+    const currentStockItems = await getStockItems(groupId, { includeArchived: true });
     const stockByKey = new Map(
       currentStockItems.map((stockItem) => [
         `${stockItem.nome.trim().toLowerCase()}::${stockItem.unidade.toLowerCase()}`,
@@ -851,6 +851,7 @@ export async function finishShoppingList(
           consumoValor: existingStockItem?.consumo_valor ?? 0,
           dataCompra: todayDate,
           dataValidade: existingStockItem?.data_validade ?? null,
+          archivedAt: existingStockItem?.archived_at ? null : undefined,
         });
       }),
     );
@@ -1278,6 +1279,7 @@ export interface StockItemRecord {
   pack_label: string | null;
   pack_size: number | null;
   product_id: string | null;
+  archived_at?: string | null;
 }
 
 export type StockIncidentCategory =
@@ -1377,6 +1379,7 @@ export interface UpsertStockItemInput {
   dataValidade?: string | null;
   packLabel?: string;
   packSize?: number;
+  archivedAt?: string | null;
 }
 
 export interface RecordStockMovementInput {
@@ -1532,34 +1535,140 @@ export const runAutoConsumption = async (
   }
 };
 
-export const getStockItems = async (groupId: string): Promise<StockItemRecord[]> => {
-  const { data, error } = await supabase
+const STOCK_ITEM_SELECT_BASE =
+  "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, tamanho_porcao, na_lista, auto_adicionar_lista, consumo_frequencia, consumo_valor, data_compra, data_validade, validade_nao_aplica, ultimo_consumo_auto_em, criado_em, atualizado_em, pack_label, pack_size, product_id";
+const STOCK_ITEM_SELECT_WITH_ARCHIVED = `${STOCK_ITEM_SELECT_BASE}, archived_at`;
+
+const isMissingArchivedAtColumnError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean => {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const message = (error.message ?? "").toLowerCase();
+  if (!message.includes("archived_at")) return false;
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    message.includes("does not exist") ||
+    message.includes("schema cache")
+  );
+};
+
+const isMissingRpcFunctionError = (
+  error: { code?: string; message?: string } | null | undefined,
+  rpcName: string,
+): boolean => {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const message = (error.message ?? "").toLowerCase();
+  return (
+    (code === "42883" || code === "PGRST202" || message.includes("could not find the function")) &&
+    message.includes(rpcName.toLowerCase())
+  );
+};
+
+export interface GetStockItemsOptions {
+  includeArchived?: boolean;
+}
+
+/**
+ * Lists stock items for a group.
+ * By default (`includeArchived: false`), archived items (`archived_at IS NOT NULL`) are excluded.
+ *
+ * @param groupId - The group UUID
+ * @param options - Optional query flags
+ */
+export const getStockItems = async (
+  groupId: string,
+  options?: GetStockItemsOptions,
+): Promise<StockItemRecord[]> => {
+  const includeArchived = Boolean(options?.includeArchived);
+  let query = supabase
     .from("stock_items")
-    .select(
-      "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, tamanho_porcao, na_lista, auto_adicionar_lista, consumo_frequencia, consumo_valor, data_compra, data_validade, validade_nao_aplica, ultimo_consumo_auto_em, criado_em, atualizado_em, pack_label, pack_size, product_id",
-    )
+    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .eq("group_id", groupId);
+
+  if (!includeArchived) {
+    query = query.is("archived_at", null);
+  }
+
+  const { data, error } = await query.order("nome", { ascending: true });
+
+  if (!error) {
+    return ((data ?? []) as StockItemRecord[]).map((item) => ({
+      ...item,
+      archived_at: item.archived_at ?? null,
+    }));
+  }
+
+  if (!isMissingArchivedAtColumnError(error)) {
+    throw new Error(error.message);
+  }
+
+  const { data: fallbackData, error: fallbackError } = await supabase
+    .from("stock_items")
+    .select(STOCK_ITEM_SELECT_BASE)
     .eq("group_id", groupId)
     .order("nome", { ascending: true });
 
-  if (error) throw new Error(error.message);
-  return (data ?? []) as StockItemRecord[];
+  if (fallbackError) throw new Error(fallbackError.message);
+  return ((fallbackData ?? []) as StockItemRecord[]).map((item) => ({
+    ...item,
+    archived_at: null,
+  }));
+};
+
+/**
+ * Lists only archived stock items (`archived_at IS NOT NULL`) for a group.
+ *
+ * @param groupId - The group UUID
+ */
+export const getArchivedStockItems = async (groupId: string): Promise<StockItemRecord[]> => {
+  const { data, error } = await supabase
+    .from("stock_items")
+    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .eq("group_id", groupId)
+    .not("archived_at", "is", null)
+    .order("archived_at", { ascending: false });
+
+  if (!error) {
+    return (data ?? []) as StockItemRecord[];
+  }
+
+  if (isMissingArchivedAtColumnError(error)) {
+    return [];
+  }
+
+  throw new Error(error.message);
 };
 
 export const getStockItemById = async (itemId: string): Promise<StockItemRecord | null> => {
   const { data, error } = await supabase
     .from("stock_items")
-    .select(
-      "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, tamanho_porcao, na_lista, auto_adicionar_lista, consumo_frequencia, consumo_valor, data_compra, data_validade, validade_nao_aplica, ultimo_consumo_auto_em, criado_em, atualizado_em, pack_label, pack_size, product_id",
-    )
+    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
     .eq("id", itemId)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
-  return (data as StockItemRecord | null) ?? null;
+  if (!error) {
+    return data ? ({ ...(data as StockItemRecord), archived_at: (data as StockItemRecord).archived_at ?? null }) : null;
+  }
+
+  if (!isMissingArchivedAtColumnError(error)) {
+    throw new Error(error.message);
+  }
+
+  const { data: fallbackData, error: fallbackError } = await supabase
+    .from("stock_items")
+    .select(STOCK_ITEM_SELECT_BASE)
+    .eq("id", itemId)
+    .maybeSingle();
+
+  if (fallbackError) throw new Error(fallbackError.message);
+  return fallbackData ? ({ ...(fallbackData as StockItemRecord), archived_at: null }) : null;
 };
 
 export const upsertStockItem = async (input: UpsertStockItemInput): Promise<StockItemRecord> => {
-  const payload = {
+  const basePayload = {
     id: input.id,
     group_id: input.groupId,
     nome: normalizeStockText(input.nome),
@@ -1578,17 +1687,136 @@ export const upsertStockItem = async (input: UpsertStockItemInput): Promise<Stoc
     pack_size: input.packSize ?? null,
   };
 
+  const payload =
+    input.archivedAt !== undefined
+      ? { ...basePayload, archived_at: input.archivedAt }
+      : basePayload;
+
   const { data, error } = await supabase
     .from("stock_items")
     .upsert(payload)
-    .select(
-      "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, tamanho_porcao, na_lista, auto_adicionar_lista, consumo_frequencia, consumo_valor, data_compra, data_validade, validade_nao_aplica, ultimo_consumo_auto_em, criado_em, atualizado_em, pack_label, pack_size, product_id",
-    )
+    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .maybeSingle();
+
+  if (!error) {
+    if (!data) throw new Error("Nao foi possivel salvar item de estoque");
+    return {
+      ...(data as StockItemRecord),
+      archived_at: (data as StockItemRecord).archived_at ?? null,
+    };
+  }
+
+  if (!isMissingArchivedAtColumnError(error)) {
+    throw new Error(error.message);
+  }
+
+  const { data: fallbackData, error: fallbackError } = await supabase
+    .from("stock_items")
+    .upsert(basePayload)
+    .select(STOCK_ITEM_SELECT_BASE)
+    .maybeSingle();
+
+  if (fallbackError) throw new Error(fallbackError.message);
+  if (!fallbackData) throw new Error("Nao foi possivel salvar item de estoque");
+  return { ...(fallbackData as StockItemRecord), archived_at: null };
+};
+
+/**
+ * Archives a single stock item without deleting stock lots or movement history.
+ *
+ * @param itemId - The stock item UUID
+ */
+export const archiveStockItem = async (itemId: string): Promise<StockItemRecord> => {
+  const existing = await getStockItemById(itemId);
+  if (!existing) throw new Error("Item de estoque não encontrado");
+
+  const nextArchivedAt = existing.archived_at ?? new Date().toISOString();
+  const { data, error } = await supabase
+    .from("stock_items")
+    .update({ archived_at: nextArchivedAt })
+    .eq("id", itemId)
+    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
     .maybeSingle();
 
   if (error) throw new Error(error.message);
-  if (!data) throw new Error("Nao foi possivel salvar item de estoque");
-  return data as StockItemRecord;
+  if (!data) throw new Error("Não foi possível arquivar item de estoque");
+  return {
+    ...(data as StockItemRecord),
+    archived_at: (data as StockItemRecord).archived_at ?? nextArchivedAt,
+  };
+};
+
+/**
+ * Restores (unarchives) a single stock item back to active inventory.
+ *
+ * @param itemId - The stock item UUID
+ */
+export const unarchiveStockItem = async (itemId: string): Promise<StockItemRecord> => {
+  const { data, error } = await supabase
+    .from("stock_items")
+    .update({ archived_at: null })
+    .eq("id", itemId)
+    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Item de estoque não encontrado");
+  return { ...(data as StockItemRecord), archived_at: null };
+};
+
+/**
+ * Archives multiple stock items atomically via `rpc_archive_stock_items`,
+ * falling back to direct update if the RPC is not yet deployed.
+ *
+ * @param itemIds - List of stock item UUIDs
+ */
+export const archiveStockItemsBulk = async (itemIds: string[]): Promise<void> => {
+  if (itemIds.length === 0) return;
+
+  const { error: rpcError } = await supabase.rpc("rpc_archive_stock_items", {
+    p_item_ids: itemIds,
+    p_archived: true,
+  });
+
+  if (!rpcError) return;
+  if (!isMissingRpcFunctionError(rpcError, "rpc_archive_stock_items")) {
+    throw new Error(rpcError.message);
+  }
+
+  const { error } = await supabase
+    .from("stock_items")
+    .update({ archived_at: new Date().toISOString() })
+    .in("id", itemIds)
+    .is("archived_at", null);
+
+  if (error) throw new Error(error.message);
+};
+
+/**
+ * Restores (unarchives) multiple stock items atomically via `rpc_archive_stock_items`,
+ * falling back to direct update if the RPC is not yet deployed.
+ *
+ * @param itemIds - List of stock item UUIDs
+ */
+export const unarchiveStockItemsBulk = async (itemIds: string[]): Promise<void> => {
+  if (itemIds.length === 0) return;
+
+  const { error: rpcError } = await supabase.rpc("rpc_archive_stock_items", {
+    p_item_ids: itemIds,
+    p_archived: false,
+  });
+
+  if (!rpcError) return;
+  if (!isMissingRpcFunctionError(rpcError, "rpc_archive_stock_items")) {
+    throw new Error(rpcError.message);
+  }
+
+  const { error } = await supabase
+    .from("stock_items")
+    .update({ archived_at: null })
+    .in("id", itemIds);
+
+  if (error) throw new Error(error.message);
 };
 
 export const deleteStockItemById = async (itemId: string): Promise<void> => {
@@ -1718,14 +1946,31 @@ export const setStockItemInShoppingList = async (
     .from("stock_items")
     .update({ na_lista: include })
     .eq("id", itemId)
-    .select(
-      "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, tamanho_porcao, na_lista, auto_adicionar_lista, consumo_frequencia, consumo_valor, data_compra, data_validade, validade_nao_aplica, ultimo_consumo_auto_em, criado_em, atualizado_em, pack_label, pack_size, product_id",
-    )
+    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
-  if (!data) throw new Error("Nao foi possivel atualizar status do item na lista");
-  return data as StockItemRecord;
+  if (!error) {
+    if (!data) throw new Error("Nao foi possivel atualizar status do item na lista");
+    return {
+      ...(data as StockItemRecord),
+      archived_at: (data as StockItemRecord).archived_at ?? null,
+    };
+  }
+
+  if (!isMissingArchivedAtColumnError(error)) {
+    throw new Error(error.message);
+  }
+
+  const { data: fallbackData, error: fallbackError } = await supabase
+    .from("stock_items")
+    .update({ na_lista: include })
+    .eq("id", itemId)
+    .select(STOCK_ITEM_SELECT_BASE)
+    .maybeSingle();
+
+  if (fallbackError) throw new Error(fallbackError.message);
+  if (!fallbackData) throw new Error("Nao foi possivel atualizar status do item na lista");
+  return { ...(fallbackData as StockItemRecord), archived_at: null };
 };
 
 export interface RecordStockMovementResult {

@@ -86,6 +86,45 @@ REGRA 3: Ao receber evento online ou trigger manual syncNow(), replayOfflineQueu
 - [x] `npm test` passando integralmente (incluindo simulação pós-reload com `fake-indexeddb`)
 - [x] `npm run build` e `npm run build:server` gerando `dist/manifest.webmanifest` e `dist/sw.js`
 
+### 📝 (30/12/2026) Suporte a Arquivamento e Restauração em `public.stock_items`, RPCs e Tools MCP (GH #151)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[Supabase Migration 20261230_01] --> B[stock_items.archived_at + Índices Parciais + RLS]
+    A --> C[rpc_archive_stock_items + rpc_finalize_shopping_list]
+    B --> D[webData.ts: filtro padrão + archive/unarchive + fallback]
+    D --> E[stockStore.ts: items + archivedItems + ações bulk]
+    C --> F[MCP stock.ts: get_stock_items include_archived/arquivados + archive_stock_item]
+    A --> G[scripts/verify-supabase-schema.mjs]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261230_01_add_archived_at_to_stock_items.sql` | Adiciona `archived_at timestamptz` idempotente, índices parciais (`idx_stock_items_group_active`, `idx_stock_items_group_archived`), RPC `rpc_archive_stock_items` e restauração automática em `rpc_finalize_shopping_list` |
+| `src/lib/webData.ts` + `.test.ts` | Adiciona `archived_at` em `StockItemRecord`, filtra arquivados por padrão em `getStockItems`, expõe `getArchivedStockItems`, `archiveStockItem`, `unarchiveStockItem`, `archiveStockItemsBulk`, `unarchiveStockItemsBulk` com fallback para ambiente pré-migration |
+| `src/stores/stockStore.ts` + `.test.ts` | Mantém `items` (ativos) e `archivedItems` separados, adiciona `fetchArchivedItems`, `archiveStockItem`, `unarchiveStockItem`, `archiveStockItemsBulk`, `unarchiveStockItemsBulk` |
+| `scripts/verify-supabase-schema.mjs` + `.test.ts` | Registra checagem de `stock_items(id,archived_at)` em `REQUIRED_SCHEMA_CHECKS` |
+| `src/mcp/tools/stock.ts`, `src/mcp/profiles.ts` + testes MCP | Atualiza `get_stock_items` (`include_archived` e `filtro='arquivados'`), oculta arquivados em `get_expiring_items`, `get_low_stock_items` e `find_duplicate_stock_items`, adiciona `archive_stock_item` (single/bulk, `dry_run`) e suporte em `update_stock_item` |
+| `docs/ai/04_RPC_CONTRACTS.md`, `docs/ai/05_DATABASE_MAP.md` | Documenta `rpc_archive_stock_items` e coluna `stock_items.archived_at` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: archived_at IS NULL representa item ativo na operação diária; archived_at IS NOT NULL oculta o item de getStockItems, auto-consumo, alertas de validade/baixo e duplicados, preservando integralmente stock_lots e stock_movements.
+REGRA 2: Ao recomprar um item previamente arquivado (rpc_finalize_shopping_list ou fallback em webData.ts), archived_at é limpo para NULL para evitar saldo oculto e respeitar o índice único (group_id, product_id).
+REGRA 3: Consultas de leitura (getStockItems, get_stock_items, get_expiring_items, get_low_stock_items, find_duplicate_stock_items) aplicam fallback automático quando o banco remoto retorna 42703/PGRST204 para archived_at antes da migration ser aplicada.
+```
+
+#### Comportamento
+- `getStockItems(groupId)` e `get_stock_items` excluem itens arquivados por padrão; `includeArchived: true` / `include_archived: true` inclui todos e `getArchivedStockItems` / `filtro: "arquivados"` lista apenas arquivados.
+- `archive_stock_item` (MCP) e `archiveStockItem` / `archiveStockItemsBulk` (`webData`/`stockStore`) arquivam e restauram preservando `stock_lots` e `stock_movements`.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando
+- [x] `npm run build` e `npm run build:server` concluídos sem erros
+
 ### 📝 (25/12/2026) Correção de Vazamento de Memória e Streaming HTTP no Servidor MCP/Node (GH #148)
 
 #### Arquitetura

@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.49.0](https://github.com/ApenasGabs/meuestoque/compare/v1.48.2...v1.49.0) (2026-12-30)
+
+### ✨ Features
+
+* ✨ adiciona arquivamento em stock_items, RPCs e tools MCP (Refs [#151](https://github.com/ApenasGabs/meuestoque/issues/151)) ([cfec926](https://github.com/ApenasGabs/meuestoque/commit/cfec926ec1f1864716651d2fab1c17f0ac6f2341))
+
 ## [1.48.2](https://github.com/ApenasGabs/meuestoque/compare/v1.48.1...v1.48.2) (2026-12-26)
 
 ### 🐛 Bug Fixes

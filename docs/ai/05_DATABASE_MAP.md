@@ -46,3 +46,9 @@ RLS: apenas `SELECT` do próprio usuário. Escritas somente via RPCs (`04_RPC_CO
 | `stock_incidents` | `id`, `group_id`, `titulo`, `categoria`, `ocorrido_em`, `observacoes`, `custo_total_estimado`, `criado_por`, `criado_em` | RLS multi-tenant via `is_group_member(group_id)`. `categoria` CHECK IN `('praga', 'vencimento', 'energia', 'armazenamento', 'acidente', 'outro')`. |
 | `stock_movements` | `incident_id` | `uuid` FK nullable -> `stock_incidents(id) ON DELETE SET NULL`. `tipo` aceita `'perda'` e `'descarte'`; `origem` aceita `'loss_incident'`, `'incident'`, `'loss_register'`. |
 | `freezer_items` | `incident_id` | `uuid` FK nullable -> `stock_incidents(id) ON DELETE SET NULL`. |
+
+## `stock_items.archived_at` (issue #151)
+
+| Tabela | Coluna | Tipo / Notas |
+|---|---|---|
+| `stock_items` | `archived_at` | `timestamptz` nullable (`NULL` = item ativo na operação diária; preenchido = item arquivado preservando `stock_lots` e `stock_movements`). Índices parciais `idx_stock_items_group_active` e `idx_stock_items_group_archived`. |

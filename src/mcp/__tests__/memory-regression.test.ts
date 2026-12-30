@@ -187,7 +187,7 @@ describe("MCP per-request memory stability regression (GH #148)", () => {
     }
   });
 
-  it("compiles all 41 tool definitions once and filters them by profile without re-registering", () => {
+  it("compiles all 42 tool definitions once and filters them by profile without re-registering", () => {
     const compiled = compileToolDefinitions([
       registerContextTools,
       registerListTools,
@@ -197,7 +197,7 @@ describe("MCP per-request memory stability regression (GH #148)", () => {
       registerBeverageTools,
       registerSuggestionTools,
     ]);
-    expect(compiled).toHaveLength(41);
+    expect(compiled).toHaveLength(42);
     expect(filterCompiledTools(compiled, null)).toBe(compiled);
 
     const coreOnly = filterCompiledTools(compiled, getAllowedToolsForProfiles(["core"]));

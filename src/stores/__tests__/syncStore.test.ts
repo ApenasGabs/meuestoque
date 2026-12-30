@@ -131,4 +131,45 @@ describe("useSyncStore (4 estados reativos e replay online/manual)", () => {
     expect(useSyncStore.getState().lastError).toBeNull();
     expect(useSyncStore.getState().pendingCount).toBe(0);
   });
+
+  it("não marca status como error ao chamar markSynced() com pendências e lastError null", async () => {
+    const cleanup = useSyncStore.getState().initSyncListeners();
+
+    setOnlineStatus(false);
+    await enqueueOfflineMutation({
+      domain: "list",
+      type: "list.addItem",
+      entityKey: "list:i-pending",
+      payload: {
+        id: "i-pending",
+        listId: "list-1",
+        nome: "Café",
+        quantidade: "1 un",
+        categoria: "Mercearia",
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(useSyncStore.getState().pendingCount).toBe(1);
+    });
+
+    setOnlineStatus(true);
+    useSyncStore.getState().markError("Erro anterior");
+    expect(useSyncStore.getState().status).toBe("error");
+
+    useSyncStore.getState().markSynced();
+    expect(useSyncStore.getState().lastError).toBeNull();
+    expect(useSyncStore.getState().status).toBe("syncing");
+    expect(useSyncStore.getState().status).not.toBe("error");
+
+    await clearOfflineQueue();
+    await vi.waitFor(() => {
+      expect(useSyncStore.getState().pendingCount).toBe(0);
+    });
+
+    useSyncStore.getState().markSynced();
+    expect(useSyncStore.getState().status).toBe("synced");
+
+    cleanup();
+  });
 });

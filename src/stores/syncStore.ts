@@ -69,8 +69,8 @@ const computeIdleStatus = (
   lastError: string | null,
 ): SyncStatus => {
   if (!isOnline) return "offline";
-  if (lastError && pendingCount > 0) return "error";
-  if (pendingCount > 0) return "error";
+  if (lastError) return "error";
+  if (pendingCount > 0) return "syncing";
   return "synced";
 };
 

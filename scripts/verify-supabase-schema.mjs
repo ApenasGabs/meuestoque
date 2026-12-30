@@ -62,6 +62,11 @@ export const REQUIRED_SCHEMA_CHECKS = [
     select: "id,group_id,nome",
     migration: "20261220_02_create_beverage_items.sql",
   },
+  {
+    table: "stock_items",
+    select: "id,archived_at",
+    migration: "20261230_01_add_archived_at_to_stock_items.sql",
+  },
 ];
 
 const SCHEMA_ERROR_CODES = new Set(["42703", "42P01", "PGRST204", "PGRST205"]);
