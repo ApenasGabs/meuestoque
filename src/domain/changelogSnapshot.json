@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.55.0",
+    "date": "2026-12-30",
+    "features": [
+      "**stock:** implementa UI de arquivamento e restauracao no Estoque e Bulk Mode (Refs [#151](https://github.com/ApenasGabs/meuestoque/issues/151))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.54.1",
     "date": "2026-12-30",
     "features": [],
@@ -164,13 +172,5 @@
     "fixes": [
       "**list:** evitar truncamento do nome em itens urgentes no mobile"
     ]
-  },
-  {
-    "version": "1.45.0",
-    "date": "2026-12-23",
-    "features": [
-      "**mcp:** ✨ parser Edge-safe de CHANGELOG, profiles.last_seen_*_version e tools de novidades (Refs [#122](https://github.com/ApenasGabs/meuestoque/issues/122))"
-    ],
-    "fixes": []
   }
 ]

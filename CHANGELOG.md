@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.55.0](https://github.com/ApenasGabs/meuestoque/compare/v1.54.1...v1.55.0) (2026-12-30)
+
+### ✨ Features
+
+* **stock:** implementa UI de arquivamento e restauracao no Estoque e Bulk Mode (Refs [#151](https://github.com/ApenasGabs/meuestoque/issues/151)) ([6037e32](https://github.com/ApenasGabs/meuestoque/commit/6037e3293ad38c3e21a6cb4f17dbcf48a62a0727))
+
+### 🧪 Tests
+
+* 🧪 substitui mocks de dialog por arrow functions (Refs [#151](https://github.com/ApenasGabs/meuestoque/issues/151)) ([651ef15](https://github.com/ApenasGabs/meuestoque/commit/651ef15e780f524e78b4b8f149be2e829a9f7376))
+
 ## [1.54.1](https://github.com/ApenasGabs/meuestoque/compare/v1.54.0...v1.54.1) (2026-12-30)
 
 ### 🐛 Bug Fixes
