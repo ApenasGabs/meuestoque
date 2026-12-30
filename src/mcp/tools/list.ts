@@ -1,5 +1,10 @@
 import { z } from "zod";
+import {
+  canAdjustClosedListItem,
+  computeRetroactiveItemAdjustment,
+} from "../../domain/retroactivePurchaseAdjustment";
 import { type AuthenticatedContext } from "../auth";
+import { loadMcpProfileNamesByIds } from "../audit";
 import { extractContext, extractWriteContext } from "../context";
 import { GROUP_ID_DESCRIPTION } from "../pagination";
 import {
@@ -443,6 +448,244 @@ export const registerListTools = (server: unknown) => {
         );
       }
       return mcpJsonResult(data || {});
+    },
+  );
+
+  (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
+    "adjust_closed_list_item",
+    {
+      title: "Adjust Closed List Item",
+      description:
+        "Edita retroativamente a quantidade e/ou o preço de um item comprado em uma lista de compras já fechada, recalculando lotes FIFO, saldo de estoque, total da compra e gravando auditoria (updated_by e stock_movements). Use get_shopping_history para obter o item_id.",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+      inputSchema: z.object({
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
+        item_id: z.string().uuid().describe("UUID do item comprado em lista fechada."),
+        quantidade_num: z
+          .number()
+          .positive()
+          .max(100000)
+          .optional()
+          .describe("Nova quantidade numérica (> 0). Se omitida, preserva a quantidade atual."),
+        preco_unitario: z
+          .number()
+          .min(0)
+          .max(1000000)
+          .optional()
+          .describe("Novo preço unitário (>= 0)."),
+        preco_total: z
+          .number()
+          .min(0)
+          .max(1000000)
+          .optional()
+          .describe("Novo preço total (>= 0)."),
+        clear_price: z
+          .boolean()
+          .default(false)
+          .describe("Se true, limpa os valores de preço do item e do lote."),
+        observacao: z
+          .string()
+          .max(500)
+          .optional()
+          .describe("Observação opcional registrada no movimento de auditoria."),
+        dry_run: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Se true, valida permissões/regras e projeta impacto sem persistir alterações.",
+          ),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractWriteContext(extra);
+      const { supabase, userId } = context;
+      const typedArgs = args as {
+        group_id?: string;
+        item_id: string;
+        quantidade_num?: number;
+        preco_unitario?: number;
+        preco_total?: number;
+        clear_price?: boolean;
+        observacao?: string;
+        dry_run?: boolean;
+      };
+
+      const hasQty = typedArgs.quantidade_num !== undefined;
+      const hasUnitPrice = typedArgs.preco_unitario !== undefined;
+      const hasTotalPrice = typedArgs.preco_total !== undefined;
+      const clearPrice = Boolean(typedArgs.clear_price);
+
+      if (!hasQty && !hasUnitPrice && !hasTotalPrice && !clearPrice) {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Informe ao menos quantidade_num, preco_unitario, preco_total ou clear_price=true.",
+        );
+      }
+
+      const access = await verifyListItemGroupAccess(context, typedArgs.group_id, typedArgs.item_id);
+      if ("errorResult" in access) {
+        return access.errorResult;
+      }
+      const { groupId, groupName } = access;
+
+      if (typedArgs.dry_run) {
+        const { data: itemDetail, error: detailError } = await supabase
+          .from("items")
+          .select(
+            "id, list_id, nome, quantidade, quantidade_num, unidade, comprado, preco, preco_unitario, preco_total, pack_size, shopping_lists!inner(id, group_id, status, ativa, total)",
+          )
+          .eq("id", typedArgs.item_id)
+          .maybeSingle();
+
+        if (detailError) {
+          return mcpDatabaseErrorResult(
+            "adjust_closed_list_item.dry_run.item",
+            "Falha ao carregar item para simulação.",
+            detailError,
+          );
+        }
+        if (!itemDetail) {
+          return mcpErrorResult("NOT_FOUND", "Item da lista de compras não encontrado.");
+        }
+
+        const row = itemDetail as unknown as {
+          id: string;
+          list_id: string;
+          nome: string;
+          quantidade: string;
+          quantidade_num: number | null;
+          unidade: string | null;
+          comprado: boolean;
+          preco: number | null;
+          preco_unitario: number | null;
+          preco_total: number | null;
+          pack_size: number | null;
+          shopping_lists?:
+            | { status?: string | null; ativa?: boolean | null; total?: number | null }
+            | Array<{ status?: string | null; ativa?: boolean | null; total?: number | null }>
+            | null;
+        };
+        const parentList = Array.isArray(row.shopping_lists)
+          ? row.shopping_lists[0]
+          : row.shopping_lists;
+
+        const perm = canAdjustClosedListItem({
+          userId,
+          isGroupMember: true,
+          listStatus: parentList?.status ?? null,
+          listAtiva: parentList?.ativa ?? null,
+          itemComprado: Boolean(row.comprado),
+        });
+        if (!perm.allowed) {
+          return mcpErrorResult("CONFLICT", perm.reason ?? "Ajuste não permitido.");
+        }
+
+        const { data: lotRow } = await supabase
+          .from("stock_lots")
+          .select("id, stock_item_id, quantidade_inicial, quantidade_restante")
+          .eq("source_list_item_id", typedArgs.item_id)
+          .limit(1)
+          .maybeSingle();
+
+        const typedLot = lotRow as {
+          id?: string;
+          stock_item_id?: string | null;
+          quantidade_inicial?: number | null;
+          quantidade_restante?: number | null;
+        } | null;
+
+        let currentStockQty: number | null = null;
+        if (typedLot?.stock_item_id) {
+          const { data: stockRow } = await supabase
+            .from("stock_items")
+            .select("quantidade")
+            .eq("id", typedLot.stock_item_id)
+            .maybeSingle();
+          if (stockRow && typeof (stockRow as { quantidade?: number }).quantidade === "number") {
+            currentStockQty = Number((stockRow as { quantidade: number }).quantidade);
+          }
+        }
+
+        const currentQty =
+          row.quantidade_num !== null && row.quantidade_num > 0
+            ? Number(row.quantidade_num)
+            : Number.parseFloat((row.quantidade || "1").replace(",", ".")) || 1;
+        const currentTotal = row.preco_total ?? row.preco ?? null;
+        const listTotalBefore =
+          parentList?.total !== null && parentList?.total !== undefined
+            ? Number(parentList.total)
+            : 0;
+        const otherItemsTotal = Math.max(0, listTotalBefore - Number(currentTotal ?? 0));
+
+        try {
+          const projection = computeRetroactiveItemAdjustment({
+            itemNome: row.nome,
+            currentQuantityNum: currentQty,
+            unidade: row.unidade ?? "Un",
+            currentPrecoUnitario: row.preco_unitario ?? null,
+            currentPrecoTotal: currentTotal,
+            newQuantidadeNum: typedArgs.quantidade_num,
+            newPrecoUnitario: typedArgs.preco_unitario,
+            newPrecoTotal: typedArgs.preco_total,
+            clearPrice,
+            packSize: row.pack_size ?? null,
+            lotInitialQuantity: typedLot?.quantidade_inicial ?? null,
+            lotRemainingQuantity: typedLot?.quantidade_restante ?? null,
+            currentStockQuantity: currentStockQty,
+            otherBoughtItemsTotal: otherItemsTotal,
+          });
+
+          return mcpJsonResult({
+            dry_run: true,
+            action: "adjust_closed_list_item",
+            group_id: groupId,
+            group_name: groupName ?? null,
+            list_id: row.list_id,
+            item_id: row.id,
+            nome: row.nome,
+            ...projection,
+          });
+        } catch (calcError) {
+          return mcpErrorResult(
+            "CONFLICT",
+            calcError instanceof Error ? calcError.message : "Erro ao simular ajuste retroativo.",
+          );
+        }
+      }
+
+      const { data, error } = await supabase.rpc("rpc_adjust_closed_list_item", {
+        p_item_id: typedArgs.item_id,
+        p_quantidade_num: typedArgs.quantidade_num ?? null,
+        p_preco_unitario: typedArgs.preco_unitario ?? null,
+        p_preco_total: typedArgs.preco_total ?? null,
+        p_clear_price: clearPrice,
+        p_observacao: typedArgs.observacao ?? null,
+      });
+
+      if (error) {
+        return mcpDatabaseErrorResult(
+          "adjust_closed_list_item.rpc",
+          "Falha ao ajustar item da lista fechada.",
+          error,
+        );
+      }
+
+      const resultObj = (data ?? {}) as Record<string, unknown>;
+      const updatedBy =
+        typeof resultObj.updated_by === "string" ? resultObj.updated_by : null;
+      const profileNames = updatedBy
+        ? await loadMcpProfileNamesByIds(supabase, [updatedBy])
+        : new Map<string, string>();
+      const updatedByName = updatedBy ? (profileNames.get(updatedBy) ?? null) : null;
+
+      return mcpJsonResult({
+        ...resultObj,
+        ...(updatedByName ? { updated_by_name: updatedByName } : {}),
+      });
     },
   );
 };

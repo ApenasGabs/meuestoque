@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { computeExpiryWindowCutoff } from "../../utils/stockStatus";
 import { type AuthenticatedContext, type McpUserGroup } from "../auth";
+import { isMissingAuditColumnError, loadMcpProfileNamesByIds } from "../audit";
 import { extractContext, extractWriteContext } from "../context";
 import { fetchUserExpiryAlertPreferences } from "../preferences";
 import {
@@ -345,20 +346,19 @@ export const registerStockTools = (server: unknown) => {
         vencendoCutoffIsoDate = computeExpiryWindowCutoff(alertWindow).cutoffIsoDate;
       }
 
-      const executeQuery = async (withArchivedSupport: boolean) => {
-        let query = withArchivedSupport
-          ? supabase
-              .from("stock_items")
-              .select(
-                "id, nome, categoria, quantidade, quantidade_minima, unidade, data_compra, data_validade, data_validade_alerta, auto_adicionar_lista, validade_nao_aplica, archived_at",
-              )
-              .eq("group_id", groupId)
-          : supabase
-              .from("stock_items")
-              .select(
-                "id, nome, categoria, quantidade, quantidade_minima, unidade, data_compra, data_validade, data_validade_alerta, auto_adicionar_lista, validade_nao_aplica",
-              )
-              .eq("group_id", groupId);
+      const executeQuery = async (withArchivedSupport: boolean, withAuditSupport: boolean) => {
+        const baseFields =
+          "id, nome, categoria, quantidade, quantidade_minima, unidade, data_compra, data_validade, data_validade_alerta, auto_adicionar_lista, validade_nao_aplica";
+        const selectFields = [
+          baseFields,
+          ...(withArchivedSupport ? ["archived_at"] : []),
+          ...(withAuditSupport ? ["atualizado_em, updated_by"] : []),
+        ].join(", ");
+
+        let query = supabase
+          .from("stock_items")
+          .select(selectFields)
+          .eq("group_id", groupId);
 
         if (filtro === "em_estoque") {
           query = query.gt("quantidade", 0);
@@ -395,7 +395,15 @@ export const registerStockTools = (server: unknown) => {
         return await query;
       };
 
-      let { data, error } = await executeQuery(true);
+      let withArchivedSupport = true;
+      let withAuditSupport = true;
+      let { data, error } = await executeQuery(withArchivedSupport, withAuditSupport);
+      if (error && isMissingAuditColumnError(error)) {
+        withAuditSupport = false;
+        const retryAudit = await executeQuery(withArchivedSupport, withAuditSupport);
+        data = retryAudit.data;
+        error = retryAudit.error;
+      }
       if (error && isMissingArchivedAtColumnError(error)) {
         if (filtro === "arquivados") {
           const emptyPaged = paginateItems([], typedArgs.limit, typedArgs.offset);
@@ -407,7 +415,8 @@ export const registerStockTools = (server: unknown) => {
             items: [],
           });
         }
-        const fallbackRes = await executeQuery(false);
+        withArchivedSupport = false;
+        const fallbackRes = await executeQuery(withArchivedSupport, withAuditSupport);
         data = fallbackRes.data;
         error = fallbackRes.error;
       }
@@ -433,9 +442,11 @@ export const registerStockTools = (server: unknown) => {
         auto_adicionar_lista?: boolean | null;
         validade_nao_aplica?: boolean | null;
         archived_at?: string | null;
+        atualizado_em?: string | null;
+        updated_by?: string | null;
       };
 
-      const rows = (Array.isArray(data) ? data : []) as StockListRow[];
+      const rows = (Array.isArray(data) ? data : []) as unknown as StockListRow[];
       const filteredByArchive =
         filtro === "arquivados"
           ? rows.filter((item) => Boolean(item.archived_at))
@@ -457,6 +468,12 @@ export const registerStockTools = (server: unknown) => {
       );
       const paged = paginateItems(filteredRows, typedArgs.limit, typedArgs.offset);
       const isCompact = typedArgs.compact !== false;
+      const profileNames = !isCompact
+        ? await loadMcpProfileNamesByIds(
+            supabase,
+            paged.items.map((item) => item.updated_by),
+          )
+        : new Map<string, string>();
       const items = isCompact
         ? paged.items.map((item) => {
             const compactItem: Record<string, unknown> = {
@@ -472,7 +489,14 @@ export const registerStockTools = (server: unknown) => {
             }
             return compactItem;
           })
-        : paged.items;
+        : paged.items.map((item) =>
+            item.updated_by
+              ? {
+                  ...item,
+                  updated_by_name: profileNames.get(item.updated_by) ?? null,
+                }
+              : item,
+          );
 
       return mcpJsonResult({
         total: paged.total,

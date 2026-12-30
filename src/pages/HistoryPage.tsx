@@ -5,6 +5,7 @@ import { Toast } from "../components/Toast/Toast";
 import { Badge } from "../components/Badge/Badge";
 import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
+import { RetroactiveEditDrawer } from "../components/RetroactiveEditDrawer/RetroactiveEditDrawer";
 import { LossesIncidentsTab } from "../features/inventory/components/loss/LossesIncidentsTab";
 import {
   addListItem,
@@ -14,6 +15,7 @@ import {
   getStockIncidents,
   loadShoppingHistory,
   updateShoppingHistoryPurchaseDate,
+  type AdjustClosedListItemResult,
   type ItemRecord,
   type ShoppingListRecord,
   type StockIncidentRecord,
@@ -21,6 +23,8 @@ import {
 import { ArrowLeftOutlined, EditOutlined, ShoppingCartOutlined } from "@ant-design/icons";
 import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
+import { useStockStore } from "../stores/stockStore";
+import { formatAuditTrail, hasAuditTrail } from "../utils/auditTrail";
 import { formatBrl, formatDateTimePtBr, formatIsoDatePtBr } from "../utils/formatters";
 
 type HistoryTab = "purchases" | "losses";
@@ -49,6 +53,10 @@ export const HistoryPage = (): ReactElement => {
   const [editingDateListId, setEditingDateListId] = useState<string | null>(null);
   const [addingItemId, setAddingItemId] = useState<string | null>(null);
   const [dateDrafts, setDateDrafts] = useState<Record<string, string>>({});
+  const [editingEntry, setEditingEntry] = useState<{
+    list: ShoppingListRecord;
+    item: ItemRecord;
+  } | null>(null);
 
   const loadHistory = useCallback(async (): Promise<void> => {
     if (!groupId) return;
@@ -198,6 +206,19 @@ export const HistoryPage = (): ReactElement => {
     }
   };
 
+  const handleRetroactiveSaved = async (
+    result: AdjustClosedListItemResult,
+    itemName: string,
+  ): Promise<void> => {
+    await loadHistory();
+    if (groupId) {
+      void useStockStore.getState().fetchItems(groupId).catch(() => undefined);
+    }
+    const totalLabel =
+      result.list_total !== null ? formatBrl(result.list_total) : "Sem total";
+    setNotice(`${itemName} atualizado · Total da compra: ${totalLabel}`);
+  };
+
   return (
     <main className="page">
       <Toast visible={!!notice} onDismiss={() => setNotice(null)}>
@@ -287,6 +308,15 @@ export const HistoryPage = (): ReactElement => {
                 const purchaseDateLabel = list.closed_purchase_date
                   ? formatIsoDatePtBr(list.closed_purchase_date)
                   : null;
+                const listAuditMeta = {
+                  atualizado_em: list.atualizado_em,
+                  updated_by: list.updated_by,
+                  updated_by_name: list.updated_by_name,
+                  criado_em: list.finalizada_em,
+                };
+                const listAudit = hasAuditTrail(listAuditMeta)
+                  ? formatAuditTrail(listAuditMeta)
+                  : null;
                 return (
                 <article
                   key={list.id}
@@ -302,6 +332,17 @@ export const HistoryPage = (): ReactElement => {
                       <p className="text-xs text-base-content/70 mt-0.5 tabular-nums">
                         Registrada em {formatDateTimePtBr(list.finalizada_em)}
                       </p>
+                      {listAudit && (
+                        <p
+                          className="text-xs text-base-content/65 mt-0.5 tabular-nums"
+                          data-testid={`history-list-audit-${list.id}`}
+                        >
+                          {listAudit.dateLabel} ·{" "}
+                          <span className="text-primary font-medium">
+                            por {listAudit.authorLabel}
+                          </span>
+                        </p>
+                      )}
                     </div>
                     <Badge variant={list.total !== null ? "success" : "warning"}>
                       {list.total !== null ? formatBrl(list.total) : "Sem total"}
@@ -316,20 +357,37 @@ export const HistoryPage = (): ReactElement => {
 
                     {boughtItems.length > 0 && (
                       <div className="space-y-2 mb-4">
-                        {boughtItems.map((item) => (
+                        {boughtItems.map((item) => {
+                          const itemAudit = hasAuditTrail(item)
+                            ? formatAuditTrail(item)
+                            : null;
+                          return (
                             <div
                               key={item.id}
-                              className="flex items-center justify-between bg-base-200/50 border border-base-300/50 p-2 rounded-lg text-sm gap-2"
+                              className="flex flex-col sm:flex-row sm:items-center justify-between bg-base-200/50 border border-base-300/50 p-2.5 sm:p-2 rounded-lg text-sm gap-2"
                             >
                               <div className="flex flex-col min-w-0 flex-1">
-                                <span className="font-medium truncate">{item.nome}</span>
+                                <span className="font-medium break-words sm:truncate">
+                                  {item.nome}
+                                </span>
                                 <span className="text-xs text-base-content/50 truncate">
                                   {item.quantidade} • {item.categoria}
                                 </span>
+                                {itemAudit && (
+                                  <span
+                                    className="text-xs text-base-content/65 mt-0.5 leading-snug"
+                                    data-testid={`history-item-audit-${item.id}`}
+                                  >
+                                    {itemAudit.dateLabel} ·{" "}
+                                    <span className="text-primary font-medium">
+                                      por {itemAudit.authorLabel}
+                                    </span>
+                                  </span>
+                                )}
                               </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                {(item.preco_total ?? item.preco) !== null && (
-                                  <div className="flex flex-col items-end">
+                              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 border-t border-base-300/40 pt-1.5 sm:border-t-0 sm:pt-0">
+                                {(item.preco_total ?? item.preco) !== null ? (
+                                  <div className="flex flex-col sm:items-end">
                                     <span className="font-bold text-xs text-base-content tabular-nums">
                                       {formatBrl((item.preco_total ?? item.preco) as number)}
                                     </span>
@@ -339,21 +397,38 @@ export const HistoryPage = (): ReactElement => {
                                       </span>
                                     )}
                                   </div>
+                                ) : (
+                                  <span className="sm:hidden" />
                                 )}
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="px-2"
-                                  disabled={addingItemId === item.id}
-                                  onClick={() => void handleAddSingleItem(item)}
-                                  aria-label={`Adicionar ${item.nome} na lista`}
-                                >
-                                  {addingItemId === item.id ? "..." : <ShoppingCartOutlined />}
-                                </Button>
+                                <div className="flex items-center gap-1.5 sm:gap-2">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="px-2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-primary hover:bg-primary/10"
+                                    onClick={() => setEditingEntry({ list, item })}
+                                    aria-label={`Editar ${item.nome} retroativamente`}
+                                    title="Editar quantidade ou preço"
+                                    data-testid={`history-edit-item-button-${item.id}`}
+                                  >
+                                    <EditOutlined aria-hidden="true" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="px-2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
+                                    disabled={addingItemId === item.id}
+                                    onClick={() => void handleAddSingleItem(item)}
+                                    aria-label={`Adicionar ${item.nome} na lista`}
+                                  >
+                                    {addingItemId === item.id ? "..." : <ShoppingCartOutlined />}
+                                  </Button>
+                                </div>
                               </div>
                             </div>
-                          ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -452,6 +527,14 @@ export const HistoryPage = (): ReactElement => {
       </Card>
         </>
       )}
+
+      <RetroactiveEditDrawer
+        open={Boolean(editingEntry)}
+        list={editingEntry?.list ?? null}
+        item={editingEntry?.item ?? null}
+        onClose={() => setEditingEntry(null)}
+        onSaved={handleRetroactiveSaved}
+      />
     </main>
   );
 };
