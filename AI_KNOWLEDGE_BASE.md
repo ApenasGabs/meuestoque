@@ -43,6 +43,74 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (30/12/2026) Design do Indicador de Sincronização PWA (4 Estados) e Banner Offline (GH #150)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[ComprasWebShell.tsx] --> B[Navbar — direita]
+    B --> C[SyncIndicatorChip]
+    C --> D{Estado}
+    D --> |offline| E["⊗ Chip âmbar · warning"]
+    D --> |sincronizando| F["↻ Chip azul · info"]
+    D --> |sincronizado| G["✓ Chip verde · success"]
+    D --> |erro| H["⚠ Chip vermelho · error"]
+    A --> I["OfflineBanner — sticky sob Navbar"]
+    I --> J["nav.onLine === false && queue.length > 0"]
+    J --> K["Faixa 44px · dismissível · não bloqueante"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `docs/prototipo/pwa-offline/pwa-offline-sync-indicator.figcraft` | Protótipo FigCraft com 4 páginas (Tokens, Antes, Sync Indicator, Banner) |
+| `docs/prototipo/pwa-offline/README.md` | Documentação do protótipo e especificações de design |
+| `docs/prototipo/pwa-offline/TELAS.md` | Inventário completo de todas as telas por viewport e tema |
+| `docs/prototipo/pwa-offline/COBERTURA.md` | Matriz de cobertura 100% (36 boards) + checklist WCAG AA |
+| `docs/prototipo/pwa-offline/antes/shell-atual-antes.png` | Render do shell atual SEM indicador (referência de antes) |
+| `docs/prototipo/pwa-offline/telas/tokens-design-system.png` | Tokens de cor e especificações dos componentes |
+| `docs/prototipo/pwa-offline/telas/sync-indicator-overview.png` | 4 estados × 2 temas × viewports (mobile + desktop) |
+| `docs/prototipo/pwa-offline/telas/banner-offline-overview.png` | Banner offline em 3 viewports × 2 temas |
+
+#### Lógica de Decisão
+```text
+INDICADOR DE SYNC:
+- Posição: Navbar direita, antes do botão de Alarmes (🔔)
+- Mobile (≤375px): chip compacto com apenas ícone (42×28px visual, 44×44px toque)
+- Desktop (≥768px): chip expandido com ícone + rótulo de texto
+- 4 estados mapeados para tokens daisyUI: warning/info/success/error
+- Chip usa border-radius 14px (pill shape) para diferenciação visual clara
+
+BANNER OFFLINE:
+- Trigger: navigator.onLine === false E offlineQueue.length > 0
+- NÃO bloqueante: usuário continua navegando normalmente
+- Sticky imediatamente abaixo da Navbar
+- Acento lateral de 4px na cor warning para sinal visual rápido
+- Dismiss com área de toque mínima 44×44px
+- Exibe contagem de ações pendentes
+
+DECISÃO DE DIREÇÃO:
+- Chip compacto preferido sobre toast (toast desaparece) ou modal (bloqueia)
+- Banner sticky preferido sobre snackbar flutuante (sobreposição de conteúdo)
+- Referência: Google Drive offline mode + Notion offline indicator
+```
+
+#### Comportamento
+- O `SyncIndicatorChip` fica permanentemente visível na Navbar quando o usuário está autenticado
+- Em modo offline, o chip mostra `⊗` (âmbar) e o banner aparece abaixo da Navbar
+- Durante sincronização, o chip mostra `↻` (azul) com animação de rotação sugerida
+- Após sync bem-sucedido, o chip mostra `✓` (verde) por ~3s antes de desaparecer ou ficar discreto
+- Em caso de erro de sync, o chip mostra `⚠` (vermelho) persistindo até nova tentativa
+- O banner some quando `navigator.onLine === true` ou quando o usuário fecha (dismiss)
+
+#### Checklist de Aceite
+- [x] 36 boards FigCraft publicados no Hub (`f6fa1075-c09a-47e2-b3a5-f05179af340f`)
+- [x] Cobertura 100%: 4 estados × 2 temas × 3 viewports (mobile 360, 375 + desktop 1440)
+- [x] Área de toque ≥ 44×44px em todos os elementos interativos mobile
+- [x] Contraste WCAG AA (≥ 4.5:1) em todos os pares fundo/texto
+- [x] Bottom navigation preservada (5 abas: Lista, Estoque, Congelados, Adega, Perfil)
+- [x] Docs exportados em `docs/prototipo/pwa-offline/` (README, TELAS, COBERTURA + PNGs)
+
 ### 📝 (25/12/2026) Correção de Vazamento de Memória e Streaming HTTP no Servidor MCP/Node (GH #148)
 
 #### Arquitetura
