@@ -56,11 +56,20 @@ const archivedProducts: InventoryProduct[] = [
 describe("StockView - Arquivados e Bulk Mode", () => {
   beforeEach(() => {
     useBulkStore.getState().exitBulkMode();
-    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
-      this.setAttribute("open", "");
+    const setDialogsOpen = (isOpen: boolean): void => {
+      document.querySelectorAll("dialog").forEach((element) => {
+        if (isOpen) {
+          element.setAttribute("open", "");
+        } else {
+          element.removeAttribute("open");
+        }
+      });
+    };
+    HTMLDialogElement.prototype.showModal = vi.fn(() => {
+      setDialogsOpen(true);
     });
-    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
-      this.removeAttribute("open");
+    HTMLDialogElement.prototype.close = vi.fn(() => {
+      setDialogsOpen(false);
     });
   });
 
