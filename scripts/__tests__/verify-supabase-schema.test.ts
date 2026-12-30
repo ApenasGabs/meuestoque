@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { EXIT_CODES, verifySupabaseSchema } from "../verify-supabase-schema.mjs";
+import { EXIT_CODES, REQUIRED_SCHEMA_CHECKS, verifySupabaseSchema } from "../verify-supabase-schema.mjs";
 
 describe("verify-supabase-schema", () => {
   it("returns CONFIG_ERROR when Supabase URL or API key is missing", async () => {
@@ -71,5 +71,17 @@ describe("verify-supabase-schema", () => {
       migration: "20261223_01_add_urgente_to_items.sql",
       errorCode: "42703",
     });
+  });
+
+  it("includes stock_items.archived_at check in REQUIRED_SCHEMA_CHECKS", () => {
+    expect(REQUIRED_SCHEMA_CHECKS).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          table: "stock_items",
+          select: "id,archived_at",
+          migration: "20261230_01_add_archived_at_to_stock_items.sql",
+        }),
+      ]),
+    );
   });
 });
