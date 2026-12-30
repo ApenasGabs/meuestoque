@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.51.0](https://github.com/ApenasGabs/meuestoque/compare/v1.50.0...v1.51.0) (2026-12-30)
+
+### ✨ Features
+
+* **db,rpc:** adiciona updated_by e RPC de ajuste retroativo de compra (Refs [#153](https://github.com/ApenasGabs/meuestoque/issues/153)) ([1b3003a](https://github.com/ApenasGabs/meuestoque/commit/1b3003a33187fce206eb3cce3c203bfa27667ca9))
+
+### 🔧 Chores
+
+* **db:** resolver conflitos com main e renomear migration para 20261230_03 (Refs [#153](https://github.com/ApenasGabs/meuestoque/issues/153)) ([15c203a](https://github.com/ApenasGabs/meuestoque/commit/15c203afd1358c1894f87a8bce5b66468be527e0))
+
 ## [1.50.0](https://github.com/ApenasGabs/meuestoque/compare/v1.49.0...v1.50.0) (2026-12-30)
 
 ### ✨ Features

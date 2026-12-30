@@ -207,3 +207,60 @@ Arquiva ou restaura um ou mais itens de `public.stock_items` de forma atômica e
 | `id` | `uuid` |
 | `nome` | `text` |
 | `archived_at` | `timestamptz` |
+
+## `rpc_adjust_closed_list_item(...) -> jsonb` (`20261230_03_updated_by_and_retroactive_purchase_rpc.sql`)
+
+Edita retroativamente a quantidade e/ou o preço unitário/total de um item comprado em uma lista já fechada (`shopping_lists.status = 'closed'`), mantendo consistência transacional com `stock_lots`, `stock_items`, `shopping_lists.total` e `stock_movements` (GH #153).
+
+### Parâmetros
+
+| Nome | Tipo | Default | Descrição |
+|---|---|---|---|
+| `p_item_id` | `uuid` | — | UUID do item em `public.items` (deve pertencer a lista `closed` e estar com `comprado = true`). |
+| `p_quantidade_num` | `numeric` | `null` | Nova quantidade numérica (`> 0`). Se omitida, preserva a quantidade atual. |
+| `p_preco_unitario` | `numeric` | `null` | Novo preço unitário (`>= 0`). Recalcula `preco_total` se `p_preco_total` for omitido. |
+| `p_preco_total` | `numeric` | `null` | Novo preço total (`>= 0`). Recalcula `preco_unitario` se `p_preco_unitario` for omitido. |
+| `p_clear_price` | `boolean` | `false` | Quando `true`, limpa `preco`, `preco_total`, `preco_unitario` e custos do lote (`NULL`). |
+| `p_observacao` | `text` | `null` | Observação opcional gravada no movimento de auditoria em `stock_movements`. |
+
+### Retorno (`jsonb`)
+
+```json
+{
+  "item_id": "uuid",
+  "list_id": "uuid",
+  "stock_item_id": "uuid | null",
+  "lot_id": "uuid | null",
+  "movement_id": "uuid | null",
+  "previous_quantidade_num": 2,
+  "new_quantidade_num": 3,
+  "unidade": "Un",
+  "previous_preco_total": 20.0,
+  "new_preco_total": 30.0,
+  "new_preco_unitario": 10.0,
+  "stock_quantity_delta": 1,
+  "new_stock_quantity": 5,
+  "list_total": 130.0,
+  "updated_by": "uuid"
+}
+```
+
+### Validações e Efeitos
+
+1. Exige `auth.uid()` não-nulo e bloqueia (`FOR UPDATE OF i, sl`) o item e a lista pai.
+2. Valida `is_group_member(group_id)`, `shopping_lists.status = 'closed'` (`ativa = false`) e `items.comprado = true`.
+3. Localiza e bloqueia o lote `stock_lots` (`source_list_item_id = p_item_id`), respeitando `pack_size` quando aplicável e impedindo redução abaixo do volume já consumido (`quantidade_inicial - quantidade_restante`).
+4. Atualiza `stock_lots` (`quantidade_inicial`, `quantidade_restante`, `custo_total`, `custo_unitario`), deixando `trg_sync_stock_item_quantity` recalcular `stock_items.quantidade` e sincronizando `stock_items.quantidade_atual` e `updated_by`. Para listas legadas sem lote, aplica o delta diretamente em `stock_items` sem permitir saldo negativo.
+5. Atualiza `items` (`quantidade`, `quantidade_raw`, `quantidade_num`, `preco`, `preco_total`, `preco_unitario`, `updated_by`, `atualizado_em`) e recalcula `shopping_lists.total`, `updated_by` e `atualizado_em`.
+6. Grava registro append-only em `stock_movements` com `origem = 'retroactive_adjustment'` e `tipo` em `'ajuste_compra_entrada'`, `'ajuste_compra_saida'` ou `'ajuste_compra_preco'` (também suportados por `rpc_get_stock_as_of` sem contaminar métricas de consumo).
+
+### Erros
+
+- `Usuário não autenticado`
+- `Item da lista inválido` / `Item da lista não encontrado`
+- `Sem permissão para editar item deste grupo`
+- `Ajuste retroativo permitido apenas para listas já fechadas`
+- `Apenas itens comprados podem ser ajustados retroativamente`
+- `Quantidade deve ser maior que zero` / `Preço unitário não pode ser negativo` / `Preço total não pode ser negativo`
+- `Informe ao menos quantidade ou preço para ajustar o item`
+- `Não é possível reduzir a quantidade para <X> pois <Y> já foi consumido deste lote`
