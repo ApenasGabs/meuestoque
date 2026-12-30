@@ -10,6 +10,11 @@ import {
   type BeverageThermalState,
 } from "../domain/beverageRules";
 import {
+  enqueueOfflineMutation,
+  isNavigatorOnline,
+  removeOfflineMutationsByKey,
+} from "../lib/offlineQueue";
+import {
   buildConsumedBeverageItem,
   buildOpenedBeverageItem,
   buildThermalUpdatedBeverageItem,
@@ -17,6 +22,7 @@ import {
   loadBeverageItemsFromSupabase,
   upsertBeverageItemInSupabase,
 } from "../services/beverageService";
+import { useSyncStore } from "./syncStore";
 
 interface BeverageState {
   items: BeverageItem[];
@@ -74,6 +80,26 @@ const removeId = (ids: string[], id: string): string[] => {
   return ids.filter((entry) => entry !== id);
 };
 
+const syncBeverageUpsert = async (item: BeverageItem): Promise<boolean> => {
+  const synced = isNavigatorOnline() ? await upsertBeverageItemInSupabase(item) : false;
+  if (synced) {
+    await removeOfflineMutationsByKey("beverage.upsertItem", `beverage:${item.id}`);
+    useSyncStore.getState().markSynced();
+  } else {
+    await enqueueOfflineMutation({
+      domain: "beverage",
+      type: "beverage.upsertItem",
+      entityKey: `beverage:${item.id}`,
+      payload: { item },
+      updatedAt: item.updated_at,
+    });
+    if (!isNavigatorOnline()) {
+      useSyncStore.getState().markOffline();
+    }
+  }
+  return synced;
+};
+
 export const useBeverageStore = create<BeverageState>()(
   persist(
     (set, get) => ({
@@ -90,8 +116,11 @@ export const useBeverageStore = create<BeverageState>()(
         try {
           const pendingDeletes = [...get().pendingDeleteIds];
           for (const deleteId of pendingDeletes) {
-            const deletedRemotely = await deleteBeverageItemInSupabase(deleteId);
+            const deletedRemotely = isNavigatorOnline()
+              ? await deleteBeverageItemInSupabase(deleteId)
+              : false;
             if (deletedRemotely) {
+              await removeOfflineMutationsByKey("beverage.deleteItem", `beverage:${deleteId}`);
               set((state) => ({
                 pendingDeleteIds: removeId(state.pendingDeleteIds, deleteId),
               }));
@@ -104,15 +133,20 @@ export const useBeverageStore = create<BeverageState>()(
               (item) => item.id === upsertId && item.group_id === groupId,
             );
             if (!localCandidate) continue;
-            const synced = await upsertBeverageItemInSupabase(localCandidate);
+            const synced = isNavigatorOnline()
+              ? await upsertBeverageItemInSupabase(localCandidate)
+              : false;
             if (synced) {
+              await removeOfflineMutationsByKey("beverage.upsertItem", `beverage:${upsertId}`);
               set((state) => ({
                 pendingUpsertIds: removeId(state.pendingUpsertIds, upsertId),
               }));
             }
           }
 
-          const remote = await loadBeverageItemsFromSupabase(groupId);
+          const remote = isNavigatorOnline()
+            ? await loadBeverageItemsFromSupabase(groupId)
+            : null;
           if (remote !== null) {
             const remainingPendingUpserts = new Set(get().pendingUpsertIds);
             const remainingPendingDeletes = new Set(get().pendingDeleteIds);
@@ -256,7 +290,7 @@ export const useBeverageStore = create<BeverageState>()(
           pendingDeleteIds: removeId(state.pendingDeleteIds, nextItem.id),
         }));
 
-        const synced = await upsertBeverageItemInSupabase(nextItem);
+        const synced = await syncBeverageUpsert(nextItem);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -277,7 +311,7 @@ export const useBeverageStore = create<BeverageState>()(
           pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
         }));
 
-        const synced = await upsertBeverageItemInSupabase(updated);
+        const synced = await syncBeverageUpsert(updated);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -299,7 +333,7 @@ export const useBeverageStore = create<BeverageState>()(
           pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
         }));
 
-        const synced = await upsertBeverageItemInSupabase(updated);
+        const synced = await syncBeverageUpsert(updated);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -328,7 +362,7 @@ export const useBeverageStore = create<BeverageState>()(
           pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
         }));
 
-        const synced = await upsertBeverageItemInSupabase(updated);
+        const synced = await syncBeverageUpsert(updated);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -357,7 +391,7 @@ export const useBeverageStore = create<BeverageState>()(
           pendingUpsertIds: addUniqueId(state.pendingUpsertIds, updated.id),
         }));
 
-        const synced = await upsertBeverageItemInSupabase(updated);
+        const synced = await syncBeverageUpsert(updated);
         set((state) => ({
           lastSaveSynced: synced,
           pendingUpsertIds: synced
@@ -374,11 +408,24 @@ export const useBeverageStore = create<BeverageState>()(
           pendingDeleteIds: addUniqueId(state.pendingDeleteIds, itemId),
         }));
 
-        const deleted = await deleteBeverageItemInSupabase(itemId);
+        const deleted = isNavigatorOnline() ? await deleteBeverageItemInSupabase(itemId) : false;
         if (deleted) {
+          await removeOfflineMutationsByKey("beverage.upsertItem", `beverage:${itemId}`);
+          await removeOfflineMutationsByKey("beverage.deleteItem", `beverage:${itemId}`);
           set((state) => ({
             pendingDeleteIds: removeId(state.pendingDeleteIds, itemId),
           }));
+          useSyncStore.getState().markSynced();
+        } else {
+          await enqueueOfflineMutation({
+            domain: "beverage",
+            type: "beverage.deleteItem",
+            entityKey: `beverage:${itemId}`,
+            payload: { itemId },
+          });
+          if (!isNavigatorOnline()) {
+            useSyncStore.getState().markOffline();
+          }
         }
       },
 

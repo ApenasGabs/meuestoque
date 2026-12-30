@@ -86,6 +86,91 @@ REGRA 2 (Paridade MCP vs. UI-only):
 - [x] `npm run build` e `npm run build:server` concluídos sem erros
 - [x] Validação visual em Browserless (`360×680` Light/Dark, `768×1024`, `1440×900`) sem overflow horizontal
 
+### 📝 (30/12/2026) UI de Preferências Configuráveis de Alerta de Validade em `/profile` e Integração em Estoque, Freezer e Adega (Closes #152)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["ProfilePage + ExpiryAlertSettings (/profile)"] --> B["useExpiryAlertStore (Zustand + localStorage + webData.ts)"]
+    C["ComprasWebShell (load on auth + nav badges)"] --> B
+    B --> D["StockView + ProductCard + ProductFormModal (isStockItemExpiring, getStockExpiryBadgeInfo)"]
+    B --> E["FreezerPage + FreezerItemCard (computeFreezerSummary, filterFreezerItems, getFreezerExpiryAlert)"]
+    B --> F["AdegaPage + BeverageItemCard (computeBeverageSummary, filterBeverageItems, getBeverageAlert)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/stores/expiryAlertStore.ts` + `.test.ts` | Store Zustand com hidratação por cache local, sincronização via `getUserExpiryAlertPreferences`/`updateUserExpiryAlertPreferences` e rollback em falha |
+| `src/components/ExpiryAlertSettings/ExpiryAlertSettings.tsx` | Card "Alertas de Validade" com presets de dias (`3d`, `5d`, `7d`, `14d`, `30d`) e janela curta em horas (`12h`, `24h`, `48h`, `72h`) com toggle e `data-testid` |
+| `src/pages/ProfilePage.tsx` + `.test.tsx` | Integra `ExpiryAlertSettings` em grid responsivo (1/2/3 colunas) logo após "Preferências do app" e limpa preferências ao sair |
+| `src/utils/stockStatus.ts` + `.test.ts` | Adiciona `EXPIRY_ALERT_DAY_PRESETS`, `EXPIRY_ALERT_HOUR_PRESETS`, `getStockExpiryBadgeInfo` e suporte a `naoAplicaValidade` em `StockExpiringItemCandidate` |
+| `src/features/inventory/useInventoryFeatureWeb.ts` | Mapeia `naoAplicaValidade` (`validade_nao_aplica`) para `InventoryProduct` |
+| `src/features/inventory/components/stockView/StockView.tsx`, `CategorySection.tsx`, `ProductCard.tsx`, `ProductFormModal.tsx` + testes | Conectam `useExpiryAlertStore` nos contadores (`expiringCount`), chip `Vencendo`, badges de card e preview no modal, ignorando `quantidade <= 0` e não perecíveis |
+| `src/domain/freezerRules.ts`, `src/features/freezer/components/FreezerItemCard.tsx`, `src/pages/FreezerPage.tsx` + `.test.tsx` | Aceita `FreezerExpiryAlertOptions` em `computeFreezerSummary` e `filterFreezerItems` e aplica a janela configurada em KPIs, filtro e badges |
+| `src/domain/beverageRules.ts`, `src/features/beverages/components/BeverageItemCard.tsx`, `src/pages/AdegaPage.tsx` + `.test.tsx` | Aceita `BeverageAlertOptions` em `computeBeverageSummary` e `filterBeverageItems` e aplica a janela configurada em KPIs, banner, filtro e badges |
+| `src/ComprasWebShell.tsx` | Carrega preferências de alerta na sessão autenticada e aplica nos badges de alerta do Freezer e da Adega na navegação |
+
+#### Lógica de Decisão
+```text
+REGRA 1: A store useExpiryAlertStore centraliza dias (padrão 7d) e janela curta opcional em horas (padrão null), propagando alterações de /profile imediatamente para Estoque, Freezer, Adega e badges de navegação.
+REGRA 2: Todos os contadores, filtros e badges de validade (StockView, ProductCard, ProductFormModal, FreezerPage, AdegaPage) ignoram itens com quantidade <= 0 ou marcados como validade não aplicável.
+REGRA 3: Na UI de /profile, clicar em um chip de hora já ativo (ou no botão Desativar horas) limpa expiry_alert_hours para null mantendo a compatibilidade com o contrato do banco e MCP.
+```
+
+#### Comportamento
+- O usuário ajusta o limiar de aviso antecipado (`3d/5d/7d/14d/30d`) e opcionalmente uma janela curta urgente (`12h/24h/48h/72h`) no card "Alertas de Validade" em `/profile`.
+- Os contadores, chips de filtro (`Vencendo`, `Vencendo no Freezer`), badges nos cards e o preview no modal de produto refletem imediatamente a janela configurada.
+- Itens zerados (`quantidade <= 0`) ou não perecíveis não exibem alertas nem inflam contadores.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (81 arquivos, 590 testes)
+- [x] `npm run build` concluído sem erros
+
+### 📝 (30/12/2026) PWA Manifest, Service Worker (`vite-plugin-pwa`) e Fila Offline Persistida em IndexedDB (Refs #150)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[index.html + public/pwa-*] --> B[vite-plugin-pwa: manifest.webmanifest + sw.js]
+    B -->|NetworkOnly| C["/api/*, /.well-known/*, /auth/v1/*, /rest/v1/*"]
+    B -->|SPA fallback| D["/index.html"]
+    E[ListPageNew + stockStore + freezerStore + beverageStore] --> F[src/lib/offlineQueue.ts - IndexedDB meuestoque-offline-db]
+    F --> G[src/stores/syncStore.ts - status: offline/syncing/synced/error]
+    G -->|online / syncNow| H[src/lib/offlineExecutor.ts -> Supabase]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `vite.config.ts`, `index.html`, `public/pwa-*` | Configura `vite-plugin-pwa` (Workbox) com `manifest.webmanifest`, ícones PWA (`192`, `512`, `maskable`, `apple-touch-icon`, SVG), SPA fallback e `NetworkOnly` para `/api/*`, `/.well-known/*`, Supabase Auth/REST |
+| `server/index.ts`, `src/lib/pwa.ts`, `src/main.tsx`, `src/vite-env.d.ts` | Registra Service Worker em produção com `Cache-Control: no-cache` para `/sw.js`, `/registerSW.js` e `/workbox-*` |
+| `src/lib/offlineQueue.ts` | Fila offline persistida em IndexedDB (`meuestoque-offline-db`), serializada, com coalescência de movimentos de estoque, política Last Write Wins (LWW) e replay ordenado |
+| `src/lib/offlineExecutor.ts` | Executor tipado de replay para mutações de `list`, `stock`, `freezer` e `beverage` |
+| `src/stores/syncStore.ts` | Store Zustand reativa (`status`: `offline` \| `syncing` \| `synced` \| `error`, `pendingCount`, `isOnline`, `lastError`, `syncNow()`, `initSyncListeners()`) |
+| `src/lib/listOfflineSupport.ts`, `src/lib/webData.ts`, `src/pages/ListPageNew.tsx` | Cache local da lista ativa + suporte offline com ID determinístico (`addListItem` idempotente para `23505`) e projeção de mutações pendentes |
+| `src/stores/stockStore.ts`, `src/stores/freezerStore.ts`, `src/stores/beverageStore.ts` | Integração dos domínios Estoque, Congelados e Adega com a fila persistida em IndexedDB e `useSyncStore` |
+| `src/ComprasWebShell.tsx`, `src/pages/ProfilePage.tsx` | Inicializa listeners `online`/`offline` + refresh por domínio no shell e limpa fila/cache ao fazer logout |
+| `src/lib/__tests__/offlineQueue.test.ts`, `listOfflineSupport.test.ts`, `src/stores/__tests__/syncStore.test.ts`, `stockStore.offline.test.ts` | Testes unitários com `fake-indexeddb` cobrindo persistência pós-reload, coalescência, LWW e replay ordenado |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Rotas /api/*, /.well-known/*, /auth/v1/*, /rest/v1/* e /realtime/* usam NetworkOnly no Workbox e não entram no navigateFallback.
+REGRA 2: Mutações offline de lista, estoque, congelados e adega são enfileiradas em IndexedDB com sequence monotônica; edições repetidas na mesma entidade aplicam Last Write Wins e deltas de estoque são somados/anulados.
+REGRA 3: Ao receber evento online ou trigger manual syncNow(), replayOfflineQueue drena a fila em ordem estrita; erros de rede preservam status "offline" e falhas remotas marcam "error" retentável sem perder pendências.
+```
+
+#### Comportamento
+- O app passa a expor `manifest.webmanifest`, ícones e Service Worker registrados automaticamente em build de produção.
+- Operações realizadas offline (ou durante queda de conexão) nos 4 domínios sobrevivem ao reload da página e sincronizam em ordem na reconexão.
+- `useSyncStore` expõe reativamente os 4 estados (`offline`, `syncing`, `synced`, `error`) e `pendingCount` para consumo da UI.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando integralmente (incluindo simulação pós-reload com `fake-indexeddb`)
+- [x] `npm run build` e `npm run build:server` gerando `dist/manifest.webmanifest` e `dist/sw.js`
+
 ### 📝 (30/12/2026) Auditoria `updated_by` e RPC Transacional de Ajuste Retroativo de Compra (GH #153 / APE-2987)
 
 #### Arquitetura

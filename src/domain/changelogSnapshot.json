@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.53.0",
+    "date": "2026-12-30",
+    "features": [
+      "✨ configurar alertas de validade em /profile e integrar UI (Closes [#152](https://github.com/ApenasGabs/meuestoque/issues/152))"
+    ],
+    "fixes": []
+  },
+  {
+    "version": "1.52.0",
+    "date": "2026-12-30",
+    "features": [
+      "**pwa:** ✨ configura manifest, Service Worker e fila offline em IndexedDB (Refs [#150](https://github.com/ApenasGabs/meuestoque/issues/150))"
+    ],
+    "fixes": [
+      "**sync:** 🔧 resolve merge com main e corrige computeIdleStatus em syncStore (Refs [#150](https://github.com/ApenasGabs/meuestoque/issues/150))"
+    ]
+  },
+  {
     "version": "1.51.0",
     "date": "2026-12-30",
     "features": [
@@ -151,26 +169,6 @@
     "features": [],
     "fixes": [
       "**mcp:** tratar PGRST205 (tabela beverage_items ausente) nas tools da Adega (Closes [#128](https://github.com/ApenasGabs/meuestoque/issues/128))"
-    ]
-  },
-  {
-    "version": "1.43.0",
-    "date": "2026-12-22",
-    "features": [
-      "✨ aba Perdas e Incidentes na HistoryPage, Resumo Mensal e exclusão de perdas no ConsumptionHistoryDrawer (Closes [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
-    ],
-    "fixes": [
-      "**ux:** 🎨 corrigir contraste do rótulo Perdas evitáveis no tema Dark (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
-    ]
-  },
-  {
-    "version": "1.42.0",
-    "date": "2026-12-22",
-    "features": [
-      "✨ adicionar migration beverage_items, domínio e tools MCP de bebidas (Closes [#113](https://github.com/ApenasGabs/meuestoque/issues/113), Refs [#112](https://github.com/ApenasGabs/meuestoque/issues/112))"
-    ],
-    "fixes": [
-      "🐛 reforçar invariantes de bebidas e validações MCP do code review (Refs [#113](https://github.com/ApenasGabs/meuestoque/issues/113))"
     ]
   }
 ]

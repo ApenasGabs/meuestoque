@@ -45,8 +45,10 @@ import { useIsDesktop } from "./hooks/useIsDesktop";
 import { AdegaPage } from "./pages/AdegaPage";
 import { FreezerPage } from "./pages/FreezerPage";
 import { useBeverageStore } from "./stores/beverageStore";
+import { useExpiryAlertStore } from "./stores/expiryAlertStore";
 import { useFreezerStore } from "./stores/freezerStore";
 import { useSuggestionsStore } from "./stores/suggestionsStore";
+import { useSyncStore } from "./stores/syncStore";
 import type { UserSuggestion } from "./domain/suggestions";
 import { countStockAlerts } from "./utils/stockStatus";
 
@@ -117,15 +119,51 @@ export const ComprasWebShell = () => {
   const closeSuggestionModal = useSuggestionsStore((state) => state.closeModal);
   const dismissSuggestionToast = useSuggestionsStore((state) => state.dismissToast);
   const resetSuggestions = useSuggestionsStore((state) => state.reset);
+  const expiryAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
+  const expiryAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
+  const fetchExpiryAlertPreferences = useExpiryAlertStore((state) => state.fetchPreferences);
+  const clearExpiryAlertPreferences = useExpiryAlertStore((state) => state.clearPreferences);
   const unreadAlarmCount = groupId
     ? priceAlarmNotifications.filter((n) => n.groupId === groupId && !n.read).length
     : 0;
   const freezerAlertCount = groupId
-    ? computeFreezerSummary(freezerItems.filter((item) => item.group_id === groupId)).alertCount
+    ? computeFreezerSummary(
+        freezerItems.filter((item) => item.group_id === groupId),
+        undefined,
+        { expiringSoonDays: expiryAlertDays, urgentHours: expiryAlertHours },
+      ).alertCount
     : 0;
   const beverageAlertCount = groupId
-    ? computeBeverageSummary(beverageItems.filter((item) => item.group_id === groupId)).alertCount
+    ? computeBeverageSummary(
+        beverageItems.filter((item) => item.group_id === groupId),
+        undefined,
+        { expiringSoonDays: expiryAlertDays, openUrgentHours: expiryAlertHours },
+      ).alertCount
     : 0;
+
+  useEffect(() => {
+    const cleanup = useSyncStore.getState().initSyncListeners();
+    return cleanup;
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !userId || !groupId) return;
+    const registerDomainSyncListener = useSyncStore.getState().registerDomainSyncListener;
+    const unsubStock = registerDomainSyncListener("stock", () =>
+      useStockStore.getState().fetchItems(groupId),
+    );
+    const unsubFreezer = registerDomainSyncListener("freezer", () =>
+      useFreezerStore.getState().fetchItems(groupId),
+    );
+    const unsubBeverage = registerDomainSyncListener("beverage", () =>
+      useBeverageStore.getState().fetchItems(groupId),
+    );
+    return () => {
+      unsubStock();
+      unsubFreezer();
+      unsubBeverage();
+    };
+  }, [ready, userId, groupId]);
 
   useEffect(() => {
     if (!ready || !userId || !groupId) return;
@@ -219,10 +257,12 @@ export const ComprasWebShell = () => {
     if (!userId) {
       resetAppUpdates();
       resetSuggestions();
+      clearExpiryAlertPreferences();
       return;
     }
     void checkUnreadUpdates(userId);
     void checkUnreadAttendedSuggestions(userId);
+    void fetchExpiryAlertPreferences(userId);
   }, [
     ready,
     userId,
@@ -230,6 +270,8 @@ export const ComprasWebShell = () => {
     resetAppUpdates,
     checkUnreadAttendedSuggestions,
     resetSuggestions,
+    fetchExpiryAlertPreferences,
+    clearExpiryAlertPreferences,
   ]);
 
   useEffect(() => {

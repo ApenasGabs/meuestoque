@@ -3,6 +3,8 @@
 !docs/guide/assets/*.png
 !docs/prototipo/antes/*.png
 !docs/prototipo/telas/*.png
+!docs/prototipo/estoque-arquivar/telas/*.png
+!public/*.png
 *.webp
 *.txt
 logs

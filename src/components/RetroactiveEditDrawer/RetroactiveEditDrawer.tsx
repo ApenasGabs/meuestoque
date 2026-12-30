@@ -271,7 +271,7 @@ export const RetroactiveEditDrawer = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="w-full sm:max-w-[480px] max-h-[90dvh] sm:max-h-[85vh] bg-base-100 text-base-content rounded-t-2xl sm:rounded-2xl border border-base-300 shadow-2xl flex flex-col overflow-hidden outline-none"
+        className="w-full sm:max-w-[480px] max-h-[90dvh] sm:max-h-[85dvh] bg-base-100 text-base-content rounded-t-2xl sm:rounded-2xl border border-base-300 shadow-2xl flex flex-col overflow-hidden outline-none"
         data-testid="retroactive-edit-drawer"
       >
         <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">

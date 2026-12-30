@@ -14,6 +14,7 @@ import {
   FREEZER_COMPARTMENT_LABELS,
   getTotalAvailablePortions,
   type FreezerCompartment,
+  type FreezerExpiryAlertOptions,
   type FreezerFilterChip,
   type FreezerItem,
   type FreezerItemInput,
@@ -26,6 +27,7 @@ import { FreezerItemCard } from "../features/freezer/components/FreezerItemCard"
 import { FreezerItemModal } from "../features/freezer/components/FreezerItemModal";
 import { sendFreezerItemToShoppingList } from "../services/freezerService";
 import { useAuthStore } from "../stores/authStore";
+import { useExpiryAlertStore } from "../stores/expiryAlertStore";
 import { useFreezerStore } from "../stores/freezerStore";
 import { useGroupStore } from "../stores/groupStore";
 
@@ -48,6 +50,16 @@ export const FreezerPage = (): ReactElement => {
   const navigate = useNavigate();
   const groupId = useGroupStore((state) => state.groupId);
   const userId = useAuthStore((state) => state.userId);
+  const expiryAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
+  const expiryAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
+
+  const alertOptions = useMemo<FreezerExpiryAlertOptions>(
+    () => ({
+      expiringSoonDays: expiryAlertDays,
+      urgentHours: expiryAlertHours,
+    }),
+    [expiryAlertDays, expiryAlertHours],
+  );
 
   const allItems = useFreezerStore((state) => state.items);
   const loading = useFreezerStore((state) => state.loading);
@@ -92,7 +104,10 @@ export const FreezerPage = (): ReactElement => {
     [allItems, groupId],
   );
 
-  const summary = useMemo(() => computeFreezerSummary(groupItems), [groupItems]);
+  const summary = useMemo(
+    () => computeFreezerSummary(groupItems, undefined, alertOptions),
+    [groupItems, alertOptions],
+  );
 
   const visibleItems = useMemo(
     () =>
@@ -100,8 +115,9 @@ export const FreezerPage = (): ReactElement => {
         search: debouncedSearch,
         chip: activeChip,
         compartment: activeChip === "por_gaveta" ? selectedCompartment : null,
+        alertOptions,
       }),
-    [groupItems, debouncedSearch, activeChip, selectedCompartment],
+    [groupItems, debouncedSearch, activeChip, selectedCompartment, alertOptions],
   );
 
   const handleSaveItem = useCallback(
@@ -416,6 +432,7 @@ export const FreezerPage = (): ReactElement => {
                   onEdit={handleEditItem}
                   onDiscard={handleDiscard}
                   onDelete={handleDelete}
+                  alertOptions={alertOptions}
                 />
               ))}
             </div>

@@ -8,7 +8,7 @@ import {
   type PriceAlarm,
 } from "../../../../services/priceAlarmService";
 import { SyncOutlined } from "@ant-design/icons";
-import { countStockAlerts } from "../../../../utils/stockStatus";
+import { countStockAlerts, type ExpiryAlertWindow } from "../../../../utils/stockStatus";
 import { ProductCard } from "../productCard/ProductCard";
 
 interface CategorySectionProps {
@@ -23,6 +23,7 @@ interface CategorySectionProps {
   onViewHistory?: (product: InventoryProduct) => void;
   priceAlarms?: PriceAlarm[];
   onConfigureAlarm?: (product: InventoryProduct) => void;
+  expiryAlertWindow?: Partial<ExpiryAlertWindow>;
 }
 
 /**
@@ -53,6 +54,7 @@ export const CategorySection = ({
   onViewHistory,
   priceAlarms = [],
   onConfigureAlarm,
+  expiryAlertWindow,
 }: CategorySectionProps): ReactElement => {
   const [expanded, setExpanded] = useState<boolean>(true);
   const { lowCount: lowStockCount, outCount: outOfStockCount } = countStockAlerts(products);
@@ -114,6 +116,7 @@ export const CategorySection = ({
                 onViewHistory={onViewHistory}
                 priceAlarm={matchingAlarm}
                 onConfigureAlarm={onConfigureAlarm}
+                expiryAlertWindow={expiryAlertWindow}
               />
             );
           })}
