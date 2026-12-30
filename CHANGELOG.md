@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.50.0](https://github.com/ApenasGabs/meuestoque/compare/v1.49.0...v1.50.0) (2026-12-30)
+
+### ✨ Features
+
+* ✨ adicionar preferências de alerta de validade no Supabase, domínio e tools MCP (Refs [#152](https://github.com/ApenasGabs/meuestoque/issues/152)) ([acb7e0b](https://github.com/ApenasGabs/meuestoque/commit/acb7e0bb5537b102103217caee008201078b2308))
+
+### 🔧 Chores
+
+* 🔀 resolver conflitos com main, renomear migration para 20261230_02 e logar erro em preferences ([8447357](https://github.com/ApenasGabs/meuestoque/commit/8447357acd445ed20fed615fb385aff0f4df0128))
+
 ## [1.49.0](https://github.com/ApenasGabs/meuestoque/compare/v1.48.2...v1.49.0) (2026-12-30)
 
 ### ✨ Features
