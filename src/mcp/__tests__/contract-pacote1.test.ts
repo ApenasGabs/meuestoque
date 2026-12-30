@@ -47,9 +47,9 @@ const collectAll26Tools = (): Map<string, RegisteredTool> => {
 };
 
 describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
-  it("registers all 37 tools with coherent annotations and clean JSON Schemas", () => {
+  it("registers all 38 tools with coherent annotations and clean JSON Schemas", () => {
     const tools = collectAll26Tools();
-    expect(tools.size).toBe(37);
+    expect(tools.size).toBe(38);
 
     const readOnlyTools = new Set([
       "get_context",

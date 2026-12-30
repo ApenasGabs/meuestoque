@@ -3,9 +3,13 @@ import { normalizeInviteCode } from "../domain/listRules";
 import { pickActiveGroup } from "../domain/sessionRules";
 import {
   addListItem,
+  archiveStockItem,
+  archiveStockItemsBulk,
   loadListItems,
   updateListItemName,
   duplicateShoppingListToActive,
+  getArchivedStockItems,
+  getStockItems,
   registerStockLoss,
   getStockIncidents,
   createStockIncident,
@@ -13,6 +17,8 @@ import {
   getStockConsumptionSummary,
   getUserExpiryAlertPreferences,
   updateUserExpiryAlertPreferences,
+  unarchiveStockItem,
+  unarchiveStockItemsBulk,
 } from "./webData";
 import { supabase } from "./supabase";
 
@@ -654,6 +660,178 @@ describe("web data helpers", () => {
     expect(insertMock).toHaveBeenCalledTimes(2);
     expect(insertMock.mock.calls[0][0]).toHaveProperty("urgente", true);
     expect(insertMock.mock.calls[1][0]).not.toHaveProperty("urgente");
+  });
+
+  it("getStockItems filtra arquivados por padrão, aceita includeArchived e faz fallback sem coluna archived_at", async () => {
+    const orderMock = vi.fn().mockResolvedValueOnce({
+      data: [{ id: "si-1", nome: "Arroz", archived_at: null }],
+      error: null,
+    });
+    const isMock = vi.fn().mockReturnValueOnce({ order: orderMock });
+    const eqMock = vi.fn().mockReturnValueOnce({ is: isMock });
+    const selectMock = vi.fn().mockReturnValueOnce({ eq: eqMock });
+
+    vi.spyOn(supabase, "from").mockReturnValueOnce({
+      select: selectMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const activeItems = await getStockItems("group-1");
+    expect(isMock).toHaveBeenCalledWith("archived_at", null);
+    expect(activeItems).toHaveLength(1);
+    expect(activeItems[0].archived_at).toBeNull();
+
+    // includeArchived: true não aplica .is("archived_at", null)
+    const orderAllMock = vi.fn().mockResolvedValueOnce({
+      data: [
+        { id: "si-1", nome: "Arroz", archived_at: null },
+        { id: "si-2", nome: "Panetone", archived_at: "2026-12-30T10:00:00Z" },
+      ],
+      error: null,
+    });
+    vi.spyOn(supabase, "from").mockReturnValueOnce({
+      select: vi.fn().mockReturnValueOnce({
+        eq: vi.fn().mockReturnValueOnce({ order: orderAllMock }),
+      }),
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const allItems = await getStockItems("group-1", { includeArchived: true });
+    expect(allItems).toHaveLength(2);
+    expect(allItems[1].archived_at).toBe("2026-12-30T10:00:00Z");
+
+    // Fallback quando coluna archived_at não existe (42703)
+    const fallbackOrderMock = vi.fn().mockResolvedValueOnce({
+      data: [{ id: "si-legacy", nome: "Café" }],
+      error: null,
+    });
+    const missingOrderMock = vi.fn().mockResolvedValueOnce({
+      data: null,
+      error: { code: "42703", message: "column stock_items.archived_at does not exist" },
+    });
+
+    let callIdx = 0;
+    vi.spyOn(supabase, "from").mockImplementation(() => {
+      callIdx++;
+      if (callIdx === 1) {
+        return {
+          select: vi.fn().mockReturnValueOnce({
+            eq: vi.fn().mockReturnValueOnce({
+              is: vi.fn().mockReturnValueOnce({ order: missingOrderMock }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      return {
+        select: vi.fn().mockReturnValueOnce({
+          eq: vi.fn().mockReturnValueOnce({ order: fallbackOrderMock }),
+        }),
+      } as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    const fallbackItems = await getStockItems("group-1");
+    expect(fallbackItems).toEqual([{ id: "si-legacy", nome: "Café", archived_at: null }]);
+  });
+
+  it("getArchivedStockItems lista apenas itens arquivados e retorna [] quando schema não tem archived_at", async () => {
+    const orderMock = vi.fn().mockResolvedValueOnce({
+      data: [{ id: "si-arch", nome: "Sazonal", archived_at: "2026-12-30T12:00:00Z" }],
+      error: null,
+    });
+    const notMock = vi.fn().mockReturnValueOnce({ order: orderMock });
+
+    vi.spyOn(supabase, "from").mockReturnValueOnce({
+      select: vi.fn().mockReturnValueOnce({
+        eq: vi.fn().mockReturnValueOnce({ not: notMock }),
+      }),
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const archived = await getArchivedStockItems("group-1");
+    expect(notMock).toHaveBeenCalledWith("archived_at", "is", null);
+    expect(archived).toHaveLength(1);
+
+    vi.spyOn(supabase, "from").mockReturnValueOnce({
+      select: vi.fn().mockReturnValueOnce({
+        eq: vi.fn().mockReturnValueOnce({
+          not: vi.fn().mockReturnValueOnce({
+            order: vi.fn().mockResolvedValueOnce({
+              data: null,
+              error: { code: "PGRST204", message: "Could not find the 'archived_at' column" },
+            }),
+          }),
+        }),
+      }),
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const emptyFallback = await getArchivedStockItems("group-1");
+    expect(emptyFallback).toEqual([]);
+  });
+
+  it("archiveStockItem, unarchiveStockItem e ações bulk preservam histórico e usam RPC com fallback", async () => {
+    const archivedTs = "2026-12-30T15:00:00.000Z";
+    vi.spyOn(supabase, "from")
+      .mockReturnValueOnce({
+        select: vi.fn().mockReturnValueOnce({
+          eq: vi.fn().mockReturnValueOnce({
+            maybeSingle: vi.fn().mockResolvedValueOnce({
+              data: { id: "si-1", nome: "Arroz", archived_at: null },
+              error: null,
+            }),
+          }),
+        }),
+      } as unknown as ReturnType<typeof supabase.from>)
+      .mockReturnValueOnce({
+        update: vi.fn().mockReturnValueOnce({
+          eq: vi.fn().mockReturnValueOnce({
+            select: vi.fn().mockReturnValueOnce({
+              maybeSingle: vi.fn().mockResolvedValueOnce({
+                data: { id: "si-1", nome: "Arroz", archived_at: archivedTs },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      } as unknown as ReturnType<typeof supabase.from>)
+      .mockReturnValueOnce({
+        update: vi.fn().mockReturnValueOnce({
+          eq: vi.fn().mockReturnValueOnce({
+            select: vi.fn().mockReturnValueOnce({
+              maybeSingle: vi.fn().mockResolvedValueOnce({
+                data: { id: "si-1", nome: "Arroz", archived_at: null },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      } as unknown as ReturnType<typeof supabase.from>);
+
+    const archived = await archiveStockItem("si-1");
+    expect(archived.archived_at).toBe(archivedTs);
+
+    const restored = await unarchiveStockItem("si-1");
+    expect(restored.archived_at).toBeNull();
+
+    const rpcSpy = vi
+      .spyOn(supabase, "rpc")
+      .mockResolvedValueOnce({ data: [], error: null } as never)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "PGRST202", message: "Could not find the function public.rpc_archive_stock_items" },
+      } as never);
+
+    await archiveStockItemsBulk(["si-1", "si-2"]);
+    expect(rpcSpy).toHaveBeenCalledWith("rpc_archive_stock_items", {
+      p_item_ids: ["si-1", "si-2"],
+      p_archived: true,
+    });
+
+    const inMock = vi.fn().mockResolvedValueOnce({ error: null });
+    const updateMock = vi.fn().mockReturnValueOnce({ in: inMock });
+    vi.spyOn(supabase, "from").mockReturnValueOnce({
+      update: updateMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    await unarchiveStockItemsBulk(["si-1", "si-2"]);
+    expect(updateMock).toHaveBeenCalledWith({ archived_at: null });
+    expect(inMock).toHaveBeenCalledWith("id", ["si-1", "si-2"]);
   });
 
   it("getUserExpiryAlertPreferences le configuracao de profiles e faz fallback para 7 dias", async () => {

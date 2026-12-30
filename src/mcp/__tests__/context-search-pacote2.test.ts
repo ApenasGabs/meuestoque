@@ -92,7 +92,8 @@ describe("MCP Pacote 2/3 — Context, Search, Pagination & Compact Mode (Issue #
     const fakeSupabase = {
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: rows, error: null }),
+        eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockResolvedValue({ data: rows, error: null }),
       })),
     };
     const extra = {
@@ -281,7 +282,8 @@ describe("MCP Pacote 2/3 — Context, Search, Pagination & Compact Mode (Issue #
       rpc: rpcMock,
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: dupItems, error: null }),
+        eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockResolvedValue({ data: dupItems, error: null }),
       })),
     };
     const extra = {

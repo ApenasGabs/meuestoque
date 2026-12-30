@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { computeExpiryWindowCutoff } from "../../utils/stockStatus";
+import { type AuthenticatedContext } from "../auth";
+import { fetchUserExpiryAlertPreferences } from "../preferences";
 import { registerBeverageTools } from "../tools/beverages";
 import { registerContextTools } from "../tools/contextTools";
 import { registerFreezerTools } from "../tools/freezer";
@@ -149,10 +151,18 @@ describe("MCP Expiry Alert Preferences (GH #152)", () => {
           }),
           lte: vi.fn((col: string, val: string) => {
             lteStockCalls.push([col, val]);
-            return Promise.resolve({
-              data: [{ id: "i1", nome: "Leite", quantidade: 1, data_validade_alerta: val }],
-              error: null,
-            });
+            return chain;
+          }),
+          is: vi.fn().mockResolvedValue({
+            data: [
+              {
+                id: "i1",
+                nome: "Leite",
+                quantidade: 1,
+                data_validade_alerta: lteStockCalls[lteStockCalls.length - 1]?.[1] ?? "2026-12-20",
+              },
+            ],
+            error: null,
           }),
           order: vi.fn().mockResolvedValue({
             data: [{ id: "i1", nome: "Leite", quantidade: 1, data_validade_alerta: "2026-12-20" }],
@@ -204,6 +214,7 @@ describe("MCP Expiry Alert Preferences (GH #152)", () => {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           gt: vi.fn().mockReturnThis(),
+          is: vi.fn().mockReturnThis(),
           lte: vi.fn((col: string, val: string) => {
             expiringLteCalls.push([col, val]);
             return {
@@ -499,5 +510,54 @@ describe("MCP Expiry Alert Preferences (GH #152)", () => {
       "Suco Natural",
       "Vinho Aberto",
     ]);
+  });
+
+  it("fetchUserExpiryAlertPreferences registra console.warn em erros inesperados e silencia ausencia de coluna", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const missingColCtx = {
+        userId: "u1",
+        groups: [],
+        scopes: ["read"],
+        supabase: {
+          from: vi.fn().mockReturnValue({
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: null,
+                error: { code: "PGRST204", message: "Could not find the 'expiry_alert_days' column" },
+              }),
+            }),
+          }),
+        },
+      } as unknown as AuthenticatedContext;
+
+      const missingRes = await fetchUserExpiryAlertPreferences(missingColCtx);
+      expect(missingRes).toEqual({ days: 7, hours: null });
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      const unexpectedErrCtx = {
+        userId: "u1",
+        groups: [],
+        scopes: ["read"],
+        supabase: {
+          from: vi.fn().mockReturnValue({
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: null,
+                error: { code: "42501", message: "permission denied for table profiles" },
+              }),
+            }),
+          }),
+        },
+      } as unknown as AuthenticatedContext;
+
+      const unexpectedRes = await fetchUserExpiryAlertPreferences(unexpectedErrCtx);
+      expect(unexpectedRes).toEqual({ days: 7, hours: null });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

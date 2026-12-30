@@ -1,4 +1,4 @@
--- Migration: 20261230_01_profiles_expiry_alert_preferences.sql
+-- Migration: 20261230_02_profiles_expiry_alert_preferences.sql
 -- Objetivo: Persistir preferencias de alerta de validade (dias e janela curta opcional em horas) em public.profiles (Refs #152).
 -- Mantem RLS existente e garante politica de INSERT/UPDATE proprio sem escalacao de privilegios.
 

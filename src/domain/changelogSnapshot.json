@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.49.0",
+    "date": "2026-12-30",
+    "features": [
+      "✨ adiciona arquivamento em stock_items, RPCs e tools MCP (Refs [#151](https://github.com/ApenasGabs/meuestoque/issues/151))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.48.2",
     "date": "2026-12-26",
     "features": [],
@@ -163,17 +171,6 @@
     "features": [],
     "fixes": [
       "**docs:** reconciliar PR [#119](https://github.com/ApenasGabs/meuestoque/issues/119) com origin/main preservando código e ajustando links dos PNGs (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
-    ]
-  },
-  {
-    "version": "1.40.0",
-    "date": "2026-12-22",
-    "features": [
-      "✨ adiciona tabela stock_incidents, RPC rpc_register_stock_loss e domínio (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))",
-      "✨ expõe tools MCP register_stock_incident, list_stock_incidents e incident_id (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
-    ],
-    "fixes": [
-      "🐛 alinha contrato rpc_register_stock_loss das tools MCP com a main (Refs [#115](https://github.com/ApenasGabs/meuestoque/issues/115))"
     ]
   }
 ]

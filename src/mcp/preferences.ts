@@ -15,6 +15,20 @@ const DEFAULT_WINDOW: ExpiryAlertWindow = {
   hours: null,
 };
 
+const isMissingExpiryAlertColumnError = (error: unknown): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const errObj = error as { code?: string; message?: string };
+  const code = errObj.code ?? "";
+  const message = (errObj.message ?? "").toLowerCase();
+  if (code === "42703" || code === "PGRST204") {
+    return true;
+  }
+  return (
+    (message.includes("expiry_alert_days") || message.includes("expiry_alert_hours")) &&
+    (message.includes("does not exist") || message.includes("schema cache"))
+  );
+};
+
 /**
  * Fetches the user's configured expiry alert thresholds from `public.profiles`.
  * Safely falls back to `{ days: 7, hours: null }` when unconfigured, when columns
@@ -52,7 +66,21 @@ export const fetchUserExpiryAlertPreferences = async (
       return { ...DEFAULT_WINDOW };
     }
 
-    if (!result || result.error || !result.data) {
+    if (!result) {
+      return { ...DEFAULT_WINDOW };
+    }
+
+    if (result.error) {
+      if (!isMissingExpiryAlertColumnError(result.error)) {
+        console.warn(
+          "[mcp:preferences] Failed to load expiry alert preferences, falling back to default:",
+          result.error,
+        );
+      }
+      return { ...DEFAULT_WINDOW };
+    }
+
+    if (!result.data) {
       return { ...DEFAULT_WINDOW };
     }
 
@@ -69,7 +97,13 @@ export const fetchUserExpiryAlertPreferences = async (
       days: row.expiry_alert_days,
       hours: row.expiry_alert_hours,
     });
-  } catch {
+  } catch (err) {
+    if (!isMissingExpiryAlertColumnError(err)) {
+      console.warn(
+        "[mcp:preferences] Unexpected error loading expiry alert preferences, falling back to default:",
+        err,
+      );
+    }
     return { ...DEFAULT_WINDOW };
   }
 };

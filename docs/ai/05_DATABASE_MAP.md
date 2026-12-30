@@ -55,3 +55,9 @@ RLS: apenas `SELECT` do próprio usuário. Escritas somente via RPCs (`04_RPC_CO
 | `expiry_alert_hours` | `integer NULL` | CHECK `1..168`. Janela curta opcional em horas para itens altamente perecíveis. |
 
 RLS: `profiles_select_authenticated`, `profiles_insert_own`, `profiles_update_own` (`(SELECT auth.uid()) = id`), mantendo proteção de `is_admin` via trigger.
+
+## `stock_items.archived_at` (issue #151)
+
+| Tabela | Coluna | Tipo / Notas |
+|---|---|---|
+| `stock_items` | `archived_at` | `timestamptz` nullable (`NULL` = item ativo na operação diária; preenchido = item arquivado preservando `stock_lots` e `stock_movements`). Índices parciais `idx_stock_items_group_active` e `idx_stock_items_group_archived`. |

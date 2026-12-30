@@ -23,6 +23,31 @@ const READ_ONLY_ANNOTATIONS = {
   destructiveHint: false,
   idempotentHint: true,
 } as const;
+
+const isMissingArchivedAtColumnError = (error: unknown): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const errObj = error as { code?: string; message?: string };
+  const code = errObj.code ?? "";
+  const message = (errObj.message ?? "").toLowerCase();
+  if (!message.includes("archived_at")) return false;
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    message.includes("does not exist") ||
+    message.includes("schema cache")
+  );
+};
+
+const isMissingRpcFunctionError = (error: unknown, rpcName: string): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const errObj = error as { code?: string; message?: string };
+  const code = errObj.code ?? "";
+  const message = (errObj.message ?? "").toLowerCase();
+  return (
+    (code === "42883" || code === "PGRST202" || message.includes("could not find the function")) &&
+    message.includes(rpcName.toLowerCase())
+  );
+};
 import { toUnit } from "../../types/inventory.types";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -254,12 +279,21 @@ export const registerStockTools = (server: unknown) => {
     {
       title: "Get Stock Items",
       description:
-        "Lista itens do estoque baseados num filtro (todos, em_estoque, baixo, vencendo, vencido, sem_validade, zerado)",
+        "Lista itens do estoque baseados num filtro (todos, em_estoque, baixo, vencendo, vencido, sem_validade, zerado, arquivados). Por padrão oculta itens arquivados, exceto com include_archived=true ou filtro='arquivados'.",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         filtro: z
-          .enum(["todos", "em_estoque", "baixo", "vencendo", "vencido", "sem_validade", "zerado"])
+          .enum([
+            "todos",
+            "em_estoque",
+            "baixo",
+            "vencendo",
+            "vencido",
+            "sem_validade",
+            "zerado",
+            "arquivados",
+          ])
           .default("todos"),
         dias_vencimento: z
           .number()
@@ -269,6 +303,12 @@ export const registerStockTools = (server: unknown) => {
           .optional()
           .describe(
             "Janela em dias para o filtro 'vencendo' (padrão: preferência configurada no perfil do usuário ou 7 dias).",
+          ),
+        include_archived: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Se true, inclui itens arquivados na listagem (padrão false; ignorado quando filtro='arquivados')",
           ),
         ...paginationInputFields,
       }),
@@ -287,44 +327,91 @@ export const registerStockTools = (server: unknown) => {
 
       const filtro = (args as { filtro?: string }).filtro ?? "todos";
       const explicitDays = (args as { dias_vencimento?: number }).dias_vencimento;
+      const includeArchived = Boolean((args as { include_archived?: boolean }).include_archived);
 
-      let query = supabase
-        .from("stock_items")
-        .select(
-          "id, nome, categoria, quantidade, quantidade_minima, unidade, data_compra, data_validade, data_validade_alerta, auto_adicionar_lista, validade_nao_aplica",
-        )
-        .eq("group_id", groupId);
+      const typedArgs = args as {
+        search?: string;
+        limit?: number;
+        offset?: number;
+        compact?: boolean;
+      };
 
-      if (filtro === "em_estoque") {
-        query = query.gt("quantidade", 0);
-      } else if (filtro === "baixo") {
-        // O filtro "baixo" é refinado em memória abaixo pois PostgREST não compara duas colunas diretamente sem RPC.
-      } else if (filtro === "zerado") {
-        query = query.lte("quantidade", 0);
-      } else if (filtro === "sem_validade") {
-        query = query
-          .gt("quantidade", 0)
-          .eq("validade_nao_aplica", false)
-          .is("data_validade_alerta", null);
-      } else if (filtro === "vencendo") {
+      let vencendoCutoffIsoDate: string | null = null;
+      if (filtro === "vencendo") {
         const alertWindow =
           explicitDays !== undefined
             ? { days: explicitDays, hours: null }
             : await fetchUserExpiryAlertPreferences(context);
-        const { cutoffIsoDate } = computeExpiryWindowCutoff(alertWindow);
-        query = query
-          .gt("quantidade", 0)
-          .eq("validade_nao_aplica", false)
-          .lte("data_validade_alerta", cutoffIsoDate);
-      } else if (filtro === "vencido") {
-        const today = new Date().toISOString().slice(0, 10);
-        query = query
-          .gt("quantidade", 0)
-          .eq("validade_nao_aplica", false)
-          .lt("data_validade_alerta", today);
+        vencendoCutoffIsoDate = computeExpiryWindowCutoff(alertWindow).cutoffIsoDate;
       }
 
-      const { data, error } = await query;
+      const executeQuery = async (withArchivedSupport: boolean) => {
+        let query = withArchivedSupport
+          ? supabase
+              .from("stock_items")
+              .select(
+                "id, nome, categoria, quantidade, quantidade_minima, unidade, data_compra, data_validade, data_validade_alerta, auto_adicionar_lista, validade_nao_aplica, archived_at",
+              )
+              .eq("group_id", groupId)
+          : supabase
+              .from("stock_items")
+              .select(
+                "id, nome, categoria, quantidade, quantidade_minima, unidade, data_compra, data_validade, data_validade_alerta, auto_adicionar_lista, validade_nao_aplica",
+              )
+              .eq("group_id", groupId);
+
+        if (filtro === "em_estoque") {
+          query = query.gt("quantidade", 0);
+        } else if (filtro === "baixo") {
+          // O filtro "baixo" é refinado em memória abaixo pois PostgREST não compara duas colunas diretamente sem RPC.
+        } else if (filtro === "zerado") {
+          query = query.lte("quantidade", 0);
+        } else if (filtro === "sem_validade") {
+          query = query
+            .gt("quantidade", 0)
+            .eq("validade_nao_aplica", false)
+            .is("data_validade_alerta", null);
+        } else if (filtro === "vencendo" && vencendoCutoffIsoDate) {
+          query = query
+            .gt("quantidade", 0)
+            .eq("validade_nao_aplica", false)
+            .lte("data_validade_alerta", vencendoCutoffIsoDate);
+        } else if (filtro === "vencido") {
+          const today = new Date().toISOString().slice(0, 10);
+          query = query
+            .gt("quantidade", 0)
+            .eq("validade_nao_aplica", false)
+            .lt("data_validade_alerta", today);
+        }
+
+        if (withArchivedSupport) {
+          if (filtro === "arquivados") {
+            query = query.not("archived_at", "is", null);
+          } else if (!includeArchived) {
+            query = query.is("archived_at", null);
+          }
+        }
+
+        return await query;
+      };
+
+      let { data, error } = await executeQuery(true);
+      if (error && isMissingArchivedAtColumnError(error)) {
+        if (filtro === "arquivados") {
+          const emptyPaged = paginateItems([], typedArgs.limit, typedArgs.offset);
+          return mcpJsonResult({
+            total: 0,
+            limit: emptyPaged.limit,
+            offset: emptyPaged.offset,
+            has_more: false,
+            items: [],
+          });
+        }
+        const fallbackRes = await executeQuery(false);
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
+
       if (error) {
         return mcpDatabaseErrorResult(
           "get_stock_items",
@@ -345,38 +432,46 @@ export const registerStockTools = (server: unknown) => {
         data_validade_alerta?: string | null;
         auto_adicionar_lista?: boolean | null;
         validade_nao_aplica?: boolean | null;
+        archived_at?: string | null;
       };
 
       const rows = (Array.isArray(data) ? data : []) as StockListRow[];
+      const filteredByArchive =
+        filtro === "arquivados"
+          ? rows.filter((item) => Boolean(item.archived_at))
+          : includeArchived
+            ? rows
+            : rows.filter((item) => !item.archived_at);
+
       const filteredByStatus =
         filtro === "baixo"
-          ? rows.filter(
+          ? filteredByArchive.filter(
               (item) =>
                 (item.quantidade_minima ?? 0) > 0 &&
                 (item.quantidade ?? 0) <= (item.quantidade_minima ?? 0),
             )
-          : rows;
+          : filteredByArchive;
 
-      const typedArgs = args as {
-        search?: string;
-        limit?: number;
-        offset?: number;
-        compact?: boolean;
-      };
       const filteredRows = filteredByStatus.filter((item) =>
         matchesSearchQuery(typedArgs.search, item.nome, item.categoria),
       );
       const paged = paginateItems(filteredRows, typedArgs.limit, typedArgs.offset);
       const isCompact = typedArgs.compact !== false;
       const items = isCompact
-        ? paged.items.map((item) => ({
-            id: item.id,
-            nome: item.nome,
-            categoria: item.categoria ?? null,
-            quantidade: item.quantidade ?? 0,
-            unidade: item.unidade ?? "Un",
-            data_validade_alerta: item.data_validade_alerta ?? null,
-          }))
+        ? paged.items.map((item) => {
+            const compactItem: Record<string, unknown> = {
+              id: item.id,
+              nome: item.nome,
+              categoria: item.categoria ?? null,
+              quantidade: item.quantidade ?? 0,
+              unidade: item.unidade ?? "Un",
+              data_validade_alerta: item.data_validade_alerta ?? null,
+            };
+            if (item.archived_at) {
+              compactItem.archived_at = item.archived_at;
+            }
+            return compactItem;
+          })
         : paged.items;
 
       return mcpJsonResult({
@@ -836,16 +931,8 @@ export const registerStockTools = (server: unknown) => {
       const apenasVencidos = Boolean(typedArgs.apenas_vencidos);
       const today = new Date().toISOString().slice(0, 10);
 
-      let baseQuery = supabase
-        .from("stock_items")
-        .select("id, nome, quantidade, unidade, data_validade_alerta")
-        .eq("group_id", groupId)
-        .eq("validade_nao_aplica", false)
-        .gt("quantidade", 0);
-
-      if (apenasVencidos) {
-        baseQuery = baseQuery.lt("data_validade_alerta", today);
-      } else {
+      let cutoffIsoDate: string | null = null;
+      if (!apenasVencidos) {
         const alertPrefs =
           typedArgs.dias !== undefined && typedArgs.horas !== undefined
             ? { days: typedArgs.dias, hours: typedArgs.horas }
@@ -855,11 +942,36 @@ export const registerStockTools = (server: unknown) => {
           hours:
             typedArgs.horas ?? (typedArgs.dias !== undefined ? null : alertPrefs.hours),
         };
-        const { cutoffIsoDate } = computeExpiryWindowCutoff(effectiveWindow);
-        baseQuery = baseQuery.lte("data_validade_alerta", cutoffIsoDate);
+        cutoffIsoDate = computeExpiryWindowCutoff(effectiveWindow).cutoffIsoDate;
       }
 
-      const { data, error } = await baseQuery.order("data_validade_alerta", { ascending: true });
+      const executeExpiringQuery = async (withArchivedFilter: boolean) => {
+        let baseQuery = supabase
+          .from("stock_items")
+          .select("id, nome, quantidade, unidade, data_validade_alerta")
+          .eq("group_id", groupId)
+          .eq("validade_nao_aplica", false)
+          .gt("quantidade", 0);
+
+        if (withArchivedFilter) {
+          baseQuery = baseQuery.is("archived_at", null);
+        }
+
+        if (apenasVencidos) {
+          baseQuery = baseQuery.lt("data_validade_alerta", today);
+        } else if (cutoffIsoDate) {
+          baseQuery = baseQuery.lte("data_validade_alerta", cutoffIsoDate);
+        }
+
+        return await baseQuery.order("data_validade_alerta", { ascending: true });
+      };
+
+      let { data, error } = await executeExpiringQuery(true);
+      if (error && isMissingArchivedAtColumnError(error)) {
+        const fallbackRes = await executeExpiringQuery(false);
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
 
       if (error) {
         return mcpDatabaseErrorResult(
@@ -894,11 +1006,26 @@ export const registerStockTools = (server: unknown) => {
       }
       const { groupId } = groupResolution;
 
-      const { data, error } = await supabase
-        .from("stock_items")
-        .select("id, nome, quantidade, quantidade_minima, unidade, categoria")
-        .eq("group_id", groupId)
-        .gt("quantidade_minima", 0);
+      const executeLowStockQuery = async (withArchivedFilter: boolean) => {
+        let query = supabase
+          .from("stock_items")
+          .select("id, nome, quantidade, quantidade_minima, unidade, categoria")
+          .eq("group_id", groupId)
+          .gt("quantidade_minima", 0);
+
+        if (withArchivedFilter) {
+          query = query.is("archived_at", null);
+        }
+
+        return await query;
+      };
+
+      let { data, error } = await executeLowStockQuery(true);
+      if (error && isMissingArchivedAtColumnError(error)) {
+        const fallbackRes = await executeLowStockQuery(false);
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
 
       if (error) {
         return mcpDatabaseErrorResult(
@@ -1487,6 +1614,12 @@ export const registerStockTools = (server: unknown) => {
           .boolean()
           .optional()
           .describe("Se deve adicionar automaticamente à lista de compras quando o estoque baixar"),
+        arquivado: z
+          .boolean()
+          .optional()
+          .describe(
+            "Se true, arquiva o item preservando lotes e movimentações; se false, restaura o item arquivado",
+          ),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -1545,10 +1678,16 @@ export const registerStockTools = (server: unknown) => {
         );
       }
 
+      if ((args as { arquivado?: boolean }).arquivado !== undefined) {
+        updatePayload.archived_at = (args as { arquivado?: boolean }).arquivado
+          ? new Date().toISOString()
+          : null;
+      }
+
       if (Object.keys(updatePayload).length === 0) {
         return mcpErrorResult(
           "INVALID_INPUT",
-          "Informe ao menos um campo para atualizar (nome, categoria, unidade, quantidade_minima ou auto_adicionar_lista).",
+          "Informe ao menos um campo para atualizar (nome, categoria, unidade, quantidade_minima, auto_adicionar_lista ou arquivado).",
         );
       }
 
@@ -1692,6 +1831,206 @@ export const registerStockTools = (server: unknown) => {
   );
 
   (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
+    "archive_stock_item",
+    {
+      title: "Archive Stock Item",
+      description:
+        "Arquiva ou restaura itens do estoque preservando lotes e histórico. Use quando: ocultar item fora de uso (arquivado=true) ou restaurar (arquivado=false). Não use quando: excluir definitivamente (delete_stock_item) ou dar baixa de consumo (consume_stock_item).",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      inputSchema: z.object({
+        group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
+        item_id: z
+          .string()
+          .uuid()
+          .optional()
+          .describe("ID de um único item de estoque"),
+        item_ids: z
+          .array(z.string().uuid())
+          .min(1)
+          .optional()
+          .describe("Lista de IDs de itens de estoque para operação em lote"),
+        arquivado: z
+          .boolean()
+          .default(true)
+          .describe("true para arquivar (padrão) ou false para restaurar (desarquivar)"),
+        dry_run: z
+          .boolean()
+          .default(false)
+          .describe("Se true, simula a operação sem alterar o banco"),
+      }),
+    },
+    async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
+      const context = extractWriteContext(extra);
+      const { supabase } = context;
+      const typedArgs = args as {
+        group_id?: string;
+        item_id?: string;
+        item_ids?: string[];
+        arquivado?: boolean;
+        dry_run?: boolean;
+      };
+
+      if (typedArgs.group_id) {
+        const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
+        if ("errorResult" in groupResolution) {
+          return groupResolution.errorResult;
+        }
+      }
+
+      const targetIds = Array.from(
+        new Set([
+          ...(Array.isArray(typedArgs.item_ids) ? typedArgs.item_ids : []),
+          ...(typedArgs.item_id ? [typedArgs.item_id] : []),
+        ]),
+      );
+
+      if (targetIds.length === 0) {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Informe ao menos um item ('item_id' ou 'item_ids') para arquivar ou restaurar.",
+        );
+      }
+
+      if (!targetIds.every((id) => UUID_REGEX.test(id))) {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Todos os IDs de itens informados devem ser UUIDs válidos.",
+        );
+      }
+
+      const arquivado = typedArgs.arquivado !== false;
+
+      const { data: foundData, error: fetchError } = await supabase
+        .from("stock_items")
+        .select("id, group_id, nome, categoria, quantidade, unidade, archived_at")
+        .in("id", targetIds);
+
+      if (fetchError) {
+        return mcpDatabaseErrorResult(
+          "archive_stock_item.fetch",
+          "Falha ao consultar itens de estoque.",
+          fetchError,
+        );
+      }
+
+      type ArchiveTargetRow = {
+        id: string;
+        group_id: string;
+        nome: string;
+        categoria?: string | null;
+        quantidade?: number | null;
+        unidade?: string | null;
+        archived_at?: string | null;
+      };
+
+      const foundItems = (Array.isArray(foundData) ? foundData : []) as ArchiveTargetRow[];
+      if (foundItems.length !== targetIds.length) {
+        return mcpErrorResult("NOT_FOUND", "Um ou mais itens de estoque não foram encontrados.");
+      }
+
+      for (const item of foundItems) {
+        const accessErr = verifyItemGroupAccessOrError(
+          item.group_id,
+          context.groups,
+          typedArgs.group_id,
+        );
+        if (accessErr) return accessErr;
+      }
+
+      if (typedArgs.dry_run) {
+        return mcpJsonResult({
+          dry_run: true,
+          action: arquivado ? "archive_stock_item" : "unarchive_stock_item",
+          arquivado,
+          preserves_history: true,
+          items: foundItems.map((item) => ({
+            id: item.id,
+            nome: item.nome,
+            categoria: item.categoria ?? null,
+            quantidade: item.quantidade ?? 0,
+            unidade: item.unidade ?? "Un",
+            archived_at: item.archived_at ?? null,
+          })),
+        });
+      }
+
+      let persistedViaRpc = false;
+      if (typeof supabase.rpc === "function") {
+        const { error: rpcError } = await supabase.rpc("rpc_archive_stock_items", {
+          p_item_ids: targetIds,
+          p_archived: arquivado,
+        });
+
+        if (!rpcError) {
+          persistedViaRpc = true;
+        } else if (!isMissingRpcFunctionError(rpcError, "rpc_archive_stock_items")) {
+          return mcpDatabaseErrorResult(
+            "rpc_archive_stock_items",
+            arquivado
+              ? "Falha ao arquivar itens de estoque."
+              : "Falha ao restaurar itens de estoque.",
+            rpcError,
+          );
+        }
+      }
+
+      if (!persistedViaRpc) {
+        if (arquivado) {
+          const toArchiveIds = foundItems
+            .filter((item) => !item.archived_at)
+            .map((item) => item.id);
+          if (toArchiveIds.length > 0) {
+            const { error: updateError } = await supabase
+              .from("stock_items")
+              .update({ archived_at: new Date().toISOString() })
+              .in("id", toArchiveIds);
+
+            if (updateError) {
+              return mcpDatabaseErrorResult(
+                "archive_stock_item.update",
+                "Falha ao arquivar itens de estoque.",
+                updateError,
+              );
+            }
+          }
+        } else {
+          const { error: updateError } = await supabase
+            .from("stock_items")
+            .update({ archived_at: null })
+            .in("id", targetIds);
+
+          if (updateError) {
+            return mcpDatabaseErrorResult(
+              "archive_stock_item.restore",
+              "Falha ao restaurar itens de estoque.",
+              updateError,
+            );
+          }
+        }
+      }
+
+      const itemNames = foundItems.map((item) => item.nome).join(", ");
+      const actionVerb = arquivado ? "arquivado(s)" : "restaurado(s)";
+      const message =
+        foundItems.length === 1
+          ? `Item '${foundItems[0].nome}' ${arquivado ? "arquivado" : "restaurado"} com sucesso (histórico em stock_lots e stock_movements preservado).`
+          : `${foundItems.length} itens ${actionVerb} com sucesso (${itemNames}) com histórico preservado.`;
+
+      return mcpTextResult(message, {
+        ok: true,
+        arquivado,
+        count: foundItems.length,
+        item_ids: targetIds,
+        preserves_history: true,
+      });
+    },
+  );
+
+  (server as { registerTool: (name: string, config: unknown, handler: unknown) => void }).registerTool(
     "find_duplicate_stock_items",
     {
       title: "Find Duplicate Stock Items",
@@ -1706,6 +2045,10 @@ export const registerStockTools = (server: unknown) => {
           .max(1)
           .default(0.75)
           .describe("Limiar de similaridade entre 0.5 e 1.0 (padrão 0.75)"),
+        include_archived: z
+          .boolean()
+          .default(false)
+          .describe("Se true, inclui itens arquivados na análise de duplicados (padrão false)"),
         ...paginationInputFields,
       }),
     },
@@ -1725,13 +2068,29 @@ export const registerStockTools = (server: unknown) => {
       const threshold = Number(
         (args as { limiar_similaridade?: number }).limiar_similaridade ?? 0.75,
       );
+      const includeArchived = Boolean((args as { include_archived?: boolean }).include_archived);
 
-      const { data, error } = await supabase
-        .from("stock_items")
-        .select(
-          "id, nome, categoria, quantidade, quantidade_minima, unidade, data_validade_alerta, validade_nao_aplica",
-        )
-        .eq("group_id", groupId);
+      const executeDuplicateQuery = async (withArchivedFilter: boolean) => {
+        let query = supabase
+          .from("stock_items")
+          .select(
+            "id, nome, categoria, quantidade, quantidade_minima, unidade, data_validade_alerta, validade_nao_aplica",
+          )
+          .eq("group_id", groupId);
+
+        if (withArchivedFilter && !includeArchived) {
+          query = query.is("archived_at", null);
+        }
+
+        return await query;
+      };
+
+      let { data, error } = await executeDuplicateQuery(true);
+      if (error && isMissingArchivedAtColumnError(error)) {
+        const fallbackRes = await executeDuplicateQuery(false);
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
 
       if (error) {
         return mcpDatabaseErrorResult(

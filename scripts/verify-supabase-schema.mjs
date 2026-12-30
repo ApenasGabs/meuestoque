@@ -45,7 +45,7 @@ export const REQUIRED_SCHEMA_CHECKS = [
   {
     table: "profiles",
     select: "id,last_seen_app_version,last_seen_mcp_version,is_admin,expiry_alert_days,expiry_alert_hours",
-    migration: "20261230_01_profiles_expiry_alert_preferences.sql",
+    migration: "20261230_02_profiles_expiry_alert_preferences.sql",
   },
   {
     table: "user_suggestions",
@@ -61,6 +61,11 @@ export const REQUIRED_SCHEMA_CHECKS = [
     table: "beverage_items",
     select: "id,group_id,nome",
     migration: "20261220_02_create_beverage_items.sql",
+  },
+  {
+    table: "stock_items",
+    select: "id,archived_at",
+    migration: "20261230_01_add_archived_at_to_stock_items.sql",
   },
 ];
 
