@@ -183,3 +183,27 @@ Registra perdas, descartes e incidentes em massa atomicamente (GH #115).
    - Limpa `data_validade` e `data_validade_alerta` em `stock_items` se o saldo zerar.
    - Opcionalmente adiciona o item na `shopping_lists` ativa sem duplicar (case-insensitive) e marca `stock_items.na_lista = true`.
 4. Atualiza `stock_incidents.custo_total_estimado` com o custo acumulado.
+
+## `rpc_archive_stock_items(p_item_ids uuid[], p_archived boolean DEFAULT true) -> table` (`20261230_01_add_archived_at_to_stock_items.sql`)
+
+Arquiva ou restaura um ou mais itens de `public.stock_items` de forma atômica e idempotente (GH #151), preservando `stock_lots` e `stock_movements`.
+
+### Parâmetros
+
+| Nome | Tipo | Default | Descrição |
+|---|---|---|---|
+| `p_item_ids` | `uuid[]` | — | UUIDs em `stock_items` a arquivar ou restaurar. |
+| `p_archived` | `boolean` | `true` | `true` arquiva (`coalesce(archived_at, now())`); `false` restaura (`null`). |
+
+### Validações de segurança
+
+- Exige `auth.uid()` não-nulo.
+- Verifica `is_group_member()` para cada UUID em `p_item_ids` antes de atualizar.
+
+### Retorno
+
+| Coluna | Tipo |
+|---|---|
+| `id` | `uuid` |
+| `nome` | `text` |
+| `archived_at` | `timestamptz` |
