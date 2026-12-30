@@ -181,9 +181,15 @@ const server = http.createServer(async (req, res) => {
     ) {
       const ext = path.extname(candidatePath).toLowerCase();
       const contentType = MIME_TYPES[ext] || "application/octet-stream";
-      const cacheControl = pathname.startsWith("/assets/")
-        ? "public, max-age=31536000, immutable"
-        : "public, max-age=3600";
+      const isServiceWorkerAsset =
+        pathname === "/sw.js" ||
+        pathname === "/registerSW.js" ||
+        pathname.startsWith("/workbox-");
+      const cacheControl = isServiceWorkerAsset
+        ? "no-cache, no-store, must-revalidate"
+        : pathname.startsWith("/assets/")
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=3600";
       res.writeHead(200, {
         "Content-Type": contentType,
         "Cache-Control": cacheControl,

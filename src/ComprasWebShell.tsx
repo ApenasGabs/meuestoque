@@ -47,6 +47,7 @@ import { FreezerPage } from "./pages/FreezerPage";
 import { useBeverageStore } from "./stores/beverageStore";
 import { useFreezerStore } from "./stores/freezerStore";
 import { useSuggestionsStore } from "./stores/suggestionsStore";
+import { useSyncStore } from "./stores/syncStore";
 import type { UserSuggestion } from "./domain/suggestions";
 import { countStockAlerts } from "./utils/stockStatus";
 
@@ -126,6 +127,30 @@ export const ComprasWebShell = () => {
   const beverageAlertCount = groupId
     ? computeBeverageSummary(beverageItems.filter((item) => item.group_id === groupId)).alertCount
     : 0;
+
+  useEffect(() => {
+    const cleanup = useSyncStore.getState().initSyncListeners();
+    return cleanup;
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !userId || !groupId) return;
+    const registerDomainSyncListener = useSyncStore.getState().registerDomainSyncListener;
+    const unsubStock = registerDomainSyncListener("stock", () =>
+      useStockStore.getState().fetchItems(groupId),
+    );
+    const unsubFreezer = registerDomainSyncListener("freezer", () =>
+      useFreezerStore.getState().fetchItems(groupId),
+    );
+    const unsubBeverage = registerDomainSyncListener("beverage", () =>
+      useBeverageStore.getState().fetchItems(groupId),
+    );
+    return () => {
+      unsubStock();
+      unsubFreezer();
+      unsubBeverage();
+    };
+  }, [ready, userId, groupId]);
 
   useEffect(() => {
     if (!ready || !userId || !groupId) return;
