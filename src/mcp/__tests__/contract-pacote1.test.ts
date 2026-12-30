@@ -47,9 +47,9 @@ const collectAll26Tools = (): Map<string, RegisteredTool> => {
 };
 
 describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
-  it("registers all 38 tools with coherent annotations and clean JSON Schemas", () => {
+  it("registers all 40 tools with coherent annotations and clean JSON Schemas", () => {
     const tools = collectAll26Tools();
-    expect(tools.size).toBe(38);
+    expect(tools.size).toBe(40);
 
     const readOnlyTools = new Set([
       "get_context",
@@ -63,6 +63,7 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
       "get_spending_summary",
       "get_price_trend",
       "get_purchase_history",
+      "get_shopping_history",
       "get_stock_as_of",
       "list_freezer_items",
       "get_freezer_alerts",
