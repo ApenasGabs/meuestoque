@@ -5,9 +5,11 @@ import "./index.css";
 import App from "./App.tsx";
 import { SessionBootstrap } from "./components/SessionBootstrap";
 import { applyStoredPreferences } from "./hooks/usePreferences";
+import { registerPwaServiceWorker } from "./lib/pwa";
 import { Analytics } from "@vercel/analytics/react";
 
 applyStoredPreferences();
+registerPwaServiceWorker();
 
 const isVercelAnalyticsEnabled =
   import.meta.env.VITE_ENABLE_VERCEL_ANALYTICS === "true" ||

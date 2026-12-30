@@ -15,6 +15,11 @@ import {
   type UserSuggestion,
 } from "../../domain/suggestions";
 import { UNITS } from "../../types/inventory.types";
+import {
+  DEFAULT_EXPIRY_ALERT_DAYS,
+  normalizeExpiryAlertWindow,
+  type ExpiryAlertWindow,
+} from "../../utils/stockStatus";
 import { BEVERAGE_ENUMS_CONTEXT } from "./beverages";
 import { type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
@@ -42,35 +47,78 @@ interface McpServerLike {
   registerTool: (name: string, config: unknown, handler: unknown) => void;
 }
 
-interface ProfileVersionRow {
+interface ProfileContextRow {
   last_seen_mcp_version?: string | null;
+  expiry_alert_days?: number | null;
+  expiry_alert_hours?: number | null;
 }
 
-const fetchLastSeenMcpVersion = async (
+interface ProfileContextData {
+  lastSeenMcpVersion: string | null;
+  alertWindow: ExpiryAlertWindow;
+}
+
+const DEFAULT_PROFILE_CONTEXT: ProfileContextData = {
+  lastSeenMcpVersion: null,
+  alertWindow: { days: DEFAULT_EXPIRY_ALERT_DAYS, hours: null },
+};
+
+const fetchProfileContext = async (
   context: AuthenticatedContext,
-): Promise<string | null> => {
+): Promise<ProfileContextData> => {
   if (!context.userId || typeof context.supabase?.from !== "function") {
-    return null;
+    return DEFAULT_PROFILE_CONTEXT;
   }
 
   try {
     const { data, error } = await context.supabase
       .from("profiles")
-      .select("last_seen_mcp_version")
+      .select("last_seen_mcp_version, expiry_alert_days, expiry_alert_hours")
       .eq("id", context.userId);
 
     if (error) {
-      console.warn("[MCP] Nao foi possivel carregar last_seen_mcp_version:", error);
-      return null;
+      const msg = (error.message ?? "").toLowerCase();
+      if (
+        error.code === "42703" ||
+        error.code === "PGRST204" ||
+        msg.includes("expiry_alert_")
+      ) {
+        const fallbackRes = await context.supabase
+          .from("profiles")
+          .select("last_seen_mcp_version")
+          .eq("id", context.userId);
+        if (!fallbackRes.error) {
+          const fallbackRow = (
+            Array.isArray(fallbackRes.data) ? fallbackRes.data[0] : fallbackRes.data
+          ) as ProfileContextRow | null | undefined;
+          return {
+            lastSeenMcpVersion:
+              typeof fallbackRow?.last_seen_mcp_version === "string" &&
+              fallbackRow.last_seen_mcp_version.trim()
+                ? fallbackRow.last_seen_mcp_version.trim()
+                : null,
+            alertWindow: { days: DEFAULT_EXPIRY_ALERT_DAYS, hours: null },
+          };
+        }
+      }
+      console.warn("[MCP] Nao foi possivel carregar contexto do perfil:", error);
+      return DEFAULT_PROFILE_CONTEXT;
     }
 
-    const row = (Array.isArray(data) ? data[0] : data) as ProfileVersionRow | null | undefined;
-    return typeof row?.last_seen_mcp_version === "string" && row.last_seen_mcp_version.trim()
-      ? row.last_seen_mcp_version.trim()
-      : null;
+    const row = (Array.isArray(data) ? data[0] : data) as ProfileContextRow | null | undefined;
+    return {
+      lastSeenMcpVersion:
+        typeof row?.last_seen_mcp_version === "string" && row.last_seen_mcp_version.trim()
+          ? row.last_seen_mcp_version.trim()
+          : null,
+      alertWindow: normalizeExpiryAlertWindow({
+        days: row?.expiry_alert_days,
+        hours: row?.expiry_alert_hours,
+      }),
+    };
   } catch (err) {
-    console.warn("[MCP] Falha inesperada ao consultar last_seen_mcp_version:", err);
-    return null;
+    console.warn("[MCP] Falha inesperada ao consultar contexto do perfil:", err);
+    return DEFAULT_PROFILE_CONTEXT;
   }
 };
 
@@ -131,7 +179,7 @@ export const registerContextTools = (server: unknown): void => {
     {
       title: "Get Context",
       description:
-        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas, enums válidos de estoque, freezer e bebidas (Adega), novidades do aplicativo (app_updates) e sugestões atendidas pendentes de leitura (attended_suggestions).",
+        "Retorna contexto leve do ambiente: grupos acessíveis, categorias existentes no estoque, unidades usadas, preferências de alerta de validade, enums válidos de estoque, freezer e bebidas (Adega), novidades do aplicativo (app_updates) e sugestões atendidas pendentes de leitura (attended_suggestions).",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
@@ -186,8 +234,8 @@ export const registerContextTools = (server: unknown): void => {
         unidadesUsadas = buildSortedUniqueStrings(rows.map((r) => r.unidade));
       }
 
-      const [lastSeenMcpVersion, unreadAttendedSuggestions] = await Promise.all([
-        fetchLastSeenMcpVersion(context),
+      const [profileContext, unreadAttendedSuggestions] = await Promise.all([
+        fetchProfileContext(context),
         fetchUnreadAttendedSuggestions(context),
       ]);
 
@@ -198,6 +246,10 @@ export const registerContextTools = (server: unknown): void => {
         categorias_estoque: categoriasEstoque,
         unidades_usadas: unidadesUsadas,
         unidades_estoque: UNITS,
+        preferencias_alerta: {
+          dias_antecedencia: profileContext.alertWindow.days,
+          horas_antecedencia: profileContext.alertWindow.hours,
+        },
         freezer: {
           categorias: Object.entries(FREEZER_CATEGORY_PRESETS).map(([value, preset]) => ({
             value,
@@ -228,7 +280,7 @@ export const registerContextTools = (server: unknown): void => {
           })),
         },
         bebidas: BEVERAGE_ENUMS_CONTEXT,
-        app_updates: buildAppUpdatesPayload(lastSeenMcpVersion),
+        app_updates: buildAppUpdatesPayload(profileContext.lastSeenMcpVersion),
         attended_suggestions: buildAttendedSuggestionsContextPayload(unreadAttendedSuggestions),
       });
     },
@@ -259,10 +311,10 @@ export const registerContextTools = (server: unknown): void => {
       const context = extractContext(extra);
       const typed = args as { limit?: number; include_technical?: boolean };
       const limit = typeof typed.limit === "number" ? typed.limit : DEFAULT_CHANGELOG_LIMIT;
-      const lastSeenMcpVersion = await fetchLastSeenMcpVersion(context);
+      const profileContext = await fetchProfileContext(context);
 
       return mcpJsonResult(
-        buildAppUpdatesPayload(lastSeenMcpVersion, limit, {
+        buildAppUpdatesPayload(profileContext.lastSeenMcpVersion, limit, {
           includeTechnical: typed.include_technical === true,
         }),
       );
