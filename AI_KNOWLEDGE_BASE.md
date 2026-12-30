@@ -43,6 +43,52 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (30/12/2026) Preferências de Alerta de Validade (Dias/Horas) em Supabase e Tools MCP (Refs #152)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["public.profiles (expiry_alert_days, expiry_alert_hours)"] --> B["src/lib/webData.ts (get/updateUserExpiryAlertPreferences)"]
+    A --> C["src/mcp/preferences.ts (fetchUserExpiryAlertPreferences)"]
+    D["src/utils/stockStatus.ts (computeExpiryWindowCutoff, isStockExpiring, isStockItemExpiring)"] --> B
+    D --> E["src/mcp/tools/stock.ts (get_stock_items, get_expiring_items)"]
+    C --> F["src/mcp/tools/contextTools.ts (get_context)"]
+    C --> E
+    C --> G["src/mcp/tools/freezer.ts (get_freezer_alerts)"]
+    C --> H["src/mcp/tools/beverages.ts (get_beverage_alerts)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261230_01_profiles_expiry_alert_preferences.sql` | Adiciona colunas `expiry_alert_days` (`NOT NULL DEFAULT 7`, check `0..365`) e `expiry_alert_hours` (`NULL`, check `1..168`) em `public.profiles`, além de policies idempotentes `profiles_insert_own` e `profiles_update_own` |
+| `scripts/verify-supabase-schema.mjs` | Inclui `expiry_alert_days` e `expiry_alert_hours` no check de `profiles` |
+| `docs/ai/05_DATABASE_MAP.md` | Documenta novas colunas e políticas RLS de `public.profiles` |
+| `src/utils/stockStatus.ts` + `.test.ts` | Adiciona `normalizeExpiryAlertWindow`, `computeExpiryWindowCutoff`, `isStockItemExpiring` e suporte a `ExpiryAlertOptions` em `isStockExpiring` (dias + horas opcionais e exclusão de `quantidade <= 0` / `validade_nao_aplica`) |
+| `src/domain/freezerRules.ts` & `src/domain/beverageRules.ts` | Estende `getFreezerExpiryAlert` e `getBeverageAlert` com opções configuráveis de dias/horas e ignora itens com `quantidade <= 0` |
+| `src/lib/webData.ts` + `.test.ts` | Expõe `getUserExpiryAlertPreferences` e `updateUserExpiryAlertPreferences` com validação de limites e fallback resiliente para `7` dias |
+| `src/mcp/preferences.ts` | Helper `fetchUserExpiryAlertPreferences` compartilhado pelas tools MCP com fallback seguro para `7` dias (`hours: null`) |
+| `src/mcp/tools/contextTools.ts`, `stock.ts`, `freezer.ts`, `beverages.ts` | Atualiza `get_context` (`preferencias_alerta`), `get_stock_items`, `get_expiring_items`, `get_freezer_alerts` e `get_beverage_alerts` para usar a preferência do usuário quando omitida, mantendo `7` dias como fallback padrão |
+| `src/mcp/__tests__/expiry-alert-preferences.test.ts` | Testes unitários cobrindo todas as 5 tools MCP, fallback de schema pendente, override explícito e exclusão de `quantidade <= 0` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: As preferências residem em public.profiles (expiry_alert_days DEFAULT 7, expiry_alert_hours NULL) para acompanhar o usuário em modo solo, multi-grupo e discovery via get_context sem exigir group_id.
+REGRA 2: O cutoff efetivo combina dias e horas via max(inicio_do_dia + dias, referencia + horas) em computeExpiryWindowCutoff, preservando compatibilidade com datas YYYY-MM-DD e estendendo alertas curtos de itens altamente perecíveis.
+REGRA 3: Itens com quantidade <= 0 ou validade_nao_aplica = true são sempre ignorados nos alertas de validade (estoque, freezer e Adega).
+REGRA 4: Tools MCP usam a preferência do usuário quando o argumento de janela é omitido, respeitam overrides explícitos e mantêm 7 dias como fallback padrão.
+```
+
+#### Comportamento
+- `get_context` retorna `preferencias_alerta: { dias_antecedencia, horas_antecedencia }` junto ao contexto do usuário.
+- `get_stock_items` (`filtro: "vencendo"`), `get_expiring_items`, `get_freezer_alerts` e `get_beverage_alerts` aplicam automaticamente a janela configurada no perfil (ou 7 dias por padrão) e permitem sobrescrita por parâmetro na chamada.
+- `getUserExpiryAlertPreferences` e `updateUserExpiryAlertPreferences` ficam prontos em `src/lib/webData.ts` para consumo pela camada de UI na próxima fatia.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (78 arquivos, 568 testes)
+- [x] `npm run build` e `npm run build:server` concluídos sem erros
+
 ### 📝 (25/12/2026) Correção de Vazamento de Memória e Streaming HTTP no Servidor MCP/Node (GH #148)
 
 #### Arquitetura
