@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdegaPage } from "./AdegaPage";
 import * as beverageService from "../services/beverageService";
 import { useAuthStore } from "../stores/authStore";
 import { useBeverageStore } from "../stores/beverageStore";
+import { useExpiryAlertStore } from "../stores/expiryAlertStore";
 import { useGroupStore } from "../stores/groupStore";
 
 vi.mock("../services/beverageService", async () => {
@@ -35,6 +36,7 @@ describe("AdegaPage", () => {
     useAuthStore.getState().setUser("user-1", "Gabriel");
     useGroupStore.getState().setGroup("group-1", "Casa", "ABC123");
     useBeverageStore.getState().clearBeverages();
+    useExpiryAlertStore.getState().clearPreferences();
     vi.mocked(beverageService.loadBeverageItemsFromSupabase).mockResolvedValue(null);
     vi.mocked(beverageService.upsertBeverageItemInSupabase).mockResolvedValue(true);
     vi.mocked(beverageService.deleteBeverageItemInSupabase).mockResolvedValue(true);
@@ -230,5 +232,56 @@ describe("AdegaPage", () => {
 
     const expiredAlert = screen.getByTestId(`beverage-alert-badge-${expiredItem.id}`);
     expect(expiredAlert).toHaveClass("text-red-800");
+  });
+
+  it("aplica preferencia de dias configurada no KPI, banner, filtro Vencendo e badge da Adega", async () => {
+    const now = new Date();
+    const in10Days = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 10);
+    const iso10d = `${in10Days.getFullYear()}-${String(in10Days.getMonth() + 1).padStart(2, "0")}-${String(in10Days.getDate()).padStart(2, "0")}`;
+
+    const item10d = await useBeverageStore.getState().saveItem(
+      {
+        nome: "IPA Artesanal 10d",
+        marca: null,
+        classificacao: "alcoolica",
+        tipo_bebida: "cerveja",
+        teor_alcoolico: 6.2,
+        quantidade: 2,
+        volume_ml: 473,
+        dose_padrao_ml: 473,
+        tipo_embalagem: "lata",
+        local_armazenamento: "geladeira",
+        estado_termico: "gelada",
+        data_validade: iso10d,
+        validade_nao_aplica: false,
+        dias_validade_aberta: null,
+        tags: [],
+        observacoes: null,
+      },
+      "group-1",
+    );
+
+    useExpiryAlertStore.setState({ expiryAlertDays: 7, expiryAlertHours: null });
+    renderPage();
+
+    expect(screen.getByTestId("adega-stat-alerts")).toHaveTextContent("0 abertas");
+    expect(screen.queryByTestId(`beverage-alert-badge-${item10d.id}`)).not.toBeInTheDocument();
+
+    act(() => {
+      useExpiryAlertStore.setState({ expiryAlertDays: 14, expiryAlertHours: null });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("adega-stat-alerts")).toHaveTextContent("1 atenção");
+      expect(screen.getByTestId(`beverage-alert-badge-${item10d.id}`)).toHaveTextContent(
+        "Vence em 10 dia(s)",
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("adega-filter-vencendo"));
+    expect(screen.getByTestId("adega-alerts-banner")).toHaveTextContent(
+      "1 bebida precisa de atenção",
+    );
+    expect(screen.getByText("IPA Artesanal 10d")).toBeInTheDocument();
   });
 });

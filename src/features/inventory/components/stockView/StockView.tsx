@@ -5,7 +5,13 @@ import { Drawer } from "../../../../components/Drawer/Drawer";
 import { ArchiveIcon } from "../../../../components/Icons/ArchiveIcon";
 import { Input } from "../../../../components/Input/Input";
 import type { InventoryCategory, InventoryProduct, StockFilter } from "../../types";
-import { countStockAlerts, isStockExpiring, isStockLow, isStockOut } from "../../../../utils/stockStatus";
+import {
+  countStockAlerts,
+  isStockItemExpiring,
+  isStockLow,
+  isStockOut,
+  type ExpiryAlertWindow,
+} from "../../../../utils/stockStatus";
 import type { PriceAlarm } from "../../../../services/priceAlarmService";
 import { ArchiveConfirmModal } from "../archiveConfirmModal/ArchiveConfirmModal";
 import { CategorySection } from "../categorySection/CategorySection";
@@ -16,6 +22,7 @@ import { ProductFormModal } from "../productFormModal/ProductFormModal";
 import type { RegisterStockLossResult } from "../../../../lib/webData";
 import { useAuthStore } from "../../../../stores/authStore";
 import { useBulkStore } from "../../../../stores/bulkStore";
+import { useExpiryAlertStore } from "../../../../stores/expiryAlertStore";
 import { useGroupStore } from "../../../../stores/groupStore";
 import { XOutlined, DeleteOutlined, WarningOutlined } from "@ant-design/icons";
 
@@ -51,6 +58,7 @@ interface StockViewProps {
   onConfigureAlarm?: (product: InventoryProduct) => void;
   onOpenPriceAlarms?: () => void;
   triggeredAlarmsCount?: number;
+  expiryAlertWindow?: Partial<ExpiryAlertWindow>;
 }
 
 /**
@@ -104,6 +112,7 @@ export const StockView = ({
   onClearScannedProduct,
   priceAlarms = [],
   onConfigureAlarm,
+  expiryAlertWindow,
 }: StockViewProps): ReactElement => {
   const [openForm, setOpenForm] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<InventoryProduct | null>(null);
@@ -124,6 +133,18 @@ export const StockView = ({
 
   const storeGroupId = useGroupStore((state) => state.groupId);
   const userId = useAuthStore((state) => state.userId);
+  const storeAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
+  const storeAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
+  const resolvedAlertWindow = useMemo<ExpiryAlertWindow>(
+    () => ({
+      days: expiryAlertWindow?.days ?? storeAlertDays,
+      hours:
+        expiryAlertWindow?.hours !== undefined
+          ? expiryAlertWindow.hours
+          : storeAlertHours,
+    }),
+    [expiryAlertWindow, storeAlertDays, storeAlertHours],
+  );
   const activeGroupId = groupIdProp ?? storeGroupId;
   const [overwriteConflictMode, setOverwriteConflictMode] = useState<
     "only_missing" | "overwrite_all"
@@ -165,14 +186,14 @@ export const StockView = ({
     return pending.filter((product) => {
       const isLow = isStockLow(product.quantity, product.minStock);
       const isOut = isStockOut(product.quantity);
-      const isExpiring = isStockExpiring(product.validityDate);
+      const isExpiring = isStockItemExpiring(product, resolvedAlertWindow);
       return (
         (filters.includes("low") && isLow) ||
         (filters.includes("out") && isOut) ||
         (filters.includes("expiring") && isExpiring)
       );
     });
-  }, [products, hasFilters, filters]);
+  }, [products, hasFilters, filters, resolvedAlertWindow]);
 
   const filteredProducts = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -186,7 +207,7 @@ export const StockView = ({
         normalizedSearch.length === 0 || product.name.toLowerCase().includes(normalizedSearch);
       const isLow = isStockLow(product.quantity, product.minStock);
       const isOut = isStockOut(product.quantity);
-      const isExpiring = isStockExpiring(product.validityDate);
+      const isExpiring = isStockItemExpiring(product, resolvedAlertWindow);
       const matchesFilter =
         !hasFilters ||
         (filters.includes("low") && isLow) ||
@@ -195,7 +216,7 @@ export const StockView = ({
 
       return matchesSearch && matchesFilter;
     });
-  }, [filters, hasFilters, products, search]);
+  }, [filters, hasFilters, products, search, resolvedAlertWindow]);
 
   const groupedProducts = useMemo(() => {
     const grouped = new Map<string, InventoryProduct[]>();
@@ -239,8 +260,8 @@ export const StockView = ({
     [products],
   );
   const expiringCount = useMemo(
-    () => products.filter((product) => isStockExpiring(product.validityDate)).length,
-    [products],
+    () => products.filter((product) => isStockItemExpiring(product, resolvedAlertWindow)).length,
+    [products, resolvedAlertWindow],
   );
 
   const selectedProductsDetails = useMemo(() => {
@@ -532,6 +553,7 @@ export const StockView = ({
                 onViewHistory={(product) => setHistoryProduct(product)}
                 priceAlarms={priceAlarms}
                 onConfigureAlarm={onConfigureAlarm}
+                expiryAlertWindow={resolvedAlertWindow}
               />
             )}
 
@@ -573,6 +595,7 @@ export const StockView = ({
                     onViewHistory={(product) => setHistoryProduct(product)}
                     priceAlarms={priceAlarms}
                     onConfigureAlarm={onConfigureAlarm}
+                    expiryAlertWindow={resolvedAlertWindow}
                   />
                 );
               })
@@ -709,6 +732,7 @@ export const StockView = ({
         onAddCategory={onAddCategory}
         onArchive={onArchiveProduct}
         onRestore={onRestoreProduct}
+        expiryAlertWindow={resolvedAlertWindow}
       />
       {historyProduct && (
         <ConsumptionHistoryDrawer

@@ -150,4 +150,47 @@ describe("ProductFormModal - Alarme de Preço", () => {
       expect(onClose).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("exibe badge de validade no modal conforme limiar configurado e oculta quando quantidade <= 0", () => {
+    const today = new Date();
+    const in10Days = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 10);
+    const validity10d = `${in10Days.getFullYear()}-${String(in10Days.getMonth() + 1).padStart(2, "0")}-${String(in10Days.getDate()).padStart(2, "0")}`;
+
+    const { rerender } = render(
+      <ProductFormModal
+        open={true}
+        product={{ ...baseProduct, quantity: 2, validityDate: validity10d, needsValidity: false }}
+        categories={[{ id: "cat-1", name: "Grãos", order: 0 }]}
+        expiryAlertWindow={{ days: 7, hours: null }}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onAddCategory={() => "cat-1"}
+      />,
+    );
+
+    expect(screen.queryByTestId("product-form-expiry-badge")).not.toBeInTheDocument();
+    expect(screen.getByTestId("product-form-expiry-window-hint")).toHaveTextContent(
+      "Limiar de alerta ativo: 7d",
+    );
+
+    rerender(
+      <ProductFormModal
+        open={true}
+        product={{ ...baseProduct, quantity: 2, validityDate: validity10d, needsValidity: false }}
+        categories={[{ id: "cat-1", name: "Grãos", order: 0 }]}
+        expiryAlertWindow={{ days: 14, hours: 48 }}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onAddCategory={() => "cat-1"}
+      />,
+    );
+
+    expect(screen.getByTestId("product-form-expiry-badge")).toHaveTextContent("Vence em 10d");
+    expect(screen.getByTestId("product-form-expiry-window-hint")).toHaveTextContent(
+      "Limiar de alerta ativo: 14d · 48h urgente",
+    );
+
+    fireEvent.change(screen.getByTestId("product-quantity"), { target: { value: "0" } });
+    expect(screen.queryByTestId("product-form-expiry-badge")).not.toBeInTheDocument();
+  });
 });

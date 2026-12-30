@@ -15,15 +15,18 @@ import {
 } from "@ant-design/icons";
 import { formatDecimalPtBr } from "../../../../utils/formatters";
 import {
+  getStockExpiryBadgeInfo,
   getStockPercent,
   getStockProgressColor,
   isStockLow,
   isStockOut,
+  type ExpiryAlertWindow,
 } from "../../../../utils/stockStatus";
 import { ArchiveIcon } from "../../../../components/Icons/ArchiveIcon";
 import { ArchiveRestoreIcon } from "../../../../components/Icons/ArchiveRestoreIcon";
 import { ArchiveConfirmModal } from "../archiveConfirmModal/ArchiveConfirmModal";
 import { useBulkStore } from "../../../../stores/bulkStore";
+import { useExpiryAlertStore } from "../../../../stores/expiryAlertStore";
 import { Checkbox } from "../../../../components/Checkbox/Checkbox";
 import {
   formatCurrencyBrl,
@@ -44,6 +47,7 @@ interface ProductCardProps {
   onViewHistory?: (product: InventoryProduct) => void;
   priceAlarm?: PriceAlarm | null;
   onConfigureAlarm?: (product: InventoryProduct) => void;
+  expiryAlertWindow?: Partial<ExpiryAlertWindow>;
 }
 
 /**
@@ -78,6 +82,7 @@ export const ProductCard = ({
   onViewHistory,
   priceAlarm = null,
   onConfigureAlarm,
+  expiryAlertWindow,
 }: ProductCardProps): ReactElement => {
   const longPressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggeredRef = useRef<boolean>(false);
@@ -89,24 +94,32 @@ export const ProductCard = ({
 
   const { isBulkMode, isSelected, toggleItemSelection, enterBulkMode } = useBulkStore();
   const isArchived = Boolean(product.archivedAt);
+  const storeAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
+  const storeAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
   const selected = !isArchived && isSelected(product.id);
 
   const isOut = isStockOut(product.quantity);
   const isLow = isStockLow(product.quantity, product.minStock);
   const isPendingValidity = !isArchived && Boolean(product.needsValidity);
 
-  // Calculate expiry proximity for badge display
-  const expiryInfo = (() => {
-    if (!product.validityDate) return null;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const expiry = new Date(product.validityDate + "T00:00:00");
-    const diffMs = expiry.getTime() - today.getTime();
-    const diffDays = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
-    if (diffDays <= 0) return { label: "Vencido!", variant: "error" as const };
-    if (diffDays <= 7) return { label: `Vence em ${diffDays}d`, variant: "warning" as const };
-    return null;
-  })();
+  const resolvedAlertWindow: ExpiryAlertWindow = {
+    days: expiryAlertWindow?.days ?? storeAlertDays,
+    hours:
+      expiryAlertWindow?.hours !== undefined
+        ? expiryAlertWindow.hours
+        : storeAlertHours,
+  };
+
+  const expiryInfo = isArchived
+    ? null
+    : getStockExpiryBadgeInfo(
+        {
+          quantity: product.quantity,
+          validityDate: product.validityDate,
+          validadeNaoAplica: product.naoAplicaValidade,
+        },
+        resolvedAlertWindow,
+      );
 
   const handleConsumePointerDown = (): void => {
     longPressTriggeredRef.current = false;
@@ -254,7 +267,11 @@ export const ProductCard = ({
                     </Badge>
                   )}
                   {expiryInfo && !isPendingValidity && (
-                    <Badge variant={expiryInfo.variant} size="sm">
+                    <Badge
+                      variant={expiryInfo.variant}
+                      size="sm"
+                      data-testid={`product-expiry-badge-${product.id}`}
+                    >
                       {expiryInfo.label}
                     </Badge>
                   )}

@@ -1,5 +1,6 @@
 import type { FormEvent, ReactElement } from "react";
 import { useState } from "react";
+import { Badge } from "../../../../components/Badge/Badge";
 import { Button } from "../../../../components/Button/Button";
 import { Checkbox } from "../../../../components/Checkbox/Checkbox";
 import { Drawer } from "../../../../components/Drawer/Drawer";
@@ -16,11 +17,17 @@ import {
   findMatchingAlarmForItem,
   formatCurrencyBrl,
 } from "../../../../services/priceAlarmService";
+import { useExpiryAlertStore } from "../../../../stores/expiryAlertStore";
 import { useGroupStore } from "../../../../stores/groupStore";
 import { usePriceAlarmStore } from "../../../../stores/priceAlarmStore";
 import { useStockStore } from "../../../../stores/stockStore";
 import type { Unit } from "../../../../types/inventory.types";
 import { toUnit, UNITS } from "../../../../types/inventory.types";
+import {
+  getStockExpiryBadgeInfo,
+  normalizeExpiryAlertWindow,
+  type ExpiryAlertWindow,
+} from "../../../../utils/stockStatus";
 
 interface ProductFormModalProps {
   open: boolean;
@@ -38,6 +45,7 @@ interface ProductFormModalProps {
   onArchive?: (productId: string) => Promise<void> | void;
   /** Optional callback to restore an archived stock item */
   onRestore?: (productId: string) => Promise<void> | void;
+  expiryAlertWindow?: Partial<ExpiryAlertWindow>;
 }
 
 /**
@@ -94,6 +102,7 @@ export const ProductFormModal = ({
   onMarkPerishable,
   onArchive,
   onRestore,
+  expiryAlertWindow,
 }: ProductFormModalProps): ReactElement => {
   const [name, setName] = useState<string>(product?.name ?? "");
   const [quantity, setQuantity] = useState<string>(String(product?.quantity ?? 0));
@@ -115,6 +124,15 @@ export const ProductFormModal = ({
   const [archiveActionPending, setArchiveActionPending] = useState<boolean>(false);
 
   const groupId = useGroupStore((state) => state.groupId);
+  const storeAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
+  const storeAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
+  const resolvedAlertWindow = normalizeExpiryAlertWindow({
+    days: expiryAlertWindow?.days ?? storeAlertDays,
+    hours:
+      expiryAlertWindow?.hours !== undefined
+        ? expiryAlertWindow.hours
+        : storeAlertHours,
+  });
   const stockItems = useStockStore((state) => state.items);
   const priceAlarms = usePriceAlarmStore((state) => state.alarms);
   const upsertAlarm = usePriceAlarmStore((state) => state.upsertAlarm);
@@ -154,6 +172,18 @@ export const ProductFormModal = ({
         Math.max(0.0001, Number(portionSize) || 1),
       )
     : null;
+
+  const expiryPreview =
+    !needsValidity && !product?.naoAplicaValidade
+      ? getStockExpiryBadgeInfo(
+          {
+            quantity: Number(quantity),
+            validityDate: validityDate.trim() || null,
+            validadeNaoAplica: product?.naoAplicaValidade,
+          },
+          resolvedAlertWindow,
+        )
+      : null;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -451,7 +481,18 @@ export const ProductFormModal = ({
             color="error"
           />
           <div>
-            <Label htmlFor="product-validity-date">Data de validade</Label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <Label htmlFor="product-validity-date">Data de validade</Label>
+              {expiryPreview && (
+                <Badge
+                  variant={expiryPreview.variant}
+                  size="sm"
+                  data-testid="product-form-expiry-badge"
+                >
+                  {expiryPreview.label}
+                </Badge>
+              )}
+            </div>
             <Input
               id="product-validity-date"
               type="date"
@@ -465,6 +506,15 @@ export const ProductFormModal = ({
             />
             <p className="text-xs text-base-content/60 mt-1">
               Marque como pendente para pinhar o item no topo até a validade ser informada.
+            </p>
+            <p
+              className="text-xs text-base-content/65 mt-1"
+              data-testid="product-form-expiry-window-hint"
+            >
+              Limiar de alerta ativo: {resolvedAlertWindow.days}d
+              {resolvedAlertWindow.hours !== null
+                ? ` · ${resolvedAlertWindow.hours}h urgente`
+                : ""}
             </p>
           </div>
         </Fieldset>
