@@ -1,7 +1,7 @@
 # Inventário de Telas — Protótipo PWA Offline (APE-2981)
 
-> FigCraft Hub: [`https://design.apenasgabs.dev/files/22c277b9-ecc2-4184-a588-ddabe29669f6`](https://design.apenasgabs.dev/files/22c277b9-ecc2-4184-a588-ddabe29669f6)
-> Revisão v2 — 30/12/2026 (corrige 5 itens do audit da PR #154)
+> FigCraft Hub: [`https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549`](https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549)
+> Revisão v3 — 30/12/2026 (5 bloqueantes Lens: sidebar, 5 abas, emoji→ASCII, audit 98/100, SH-04 dark)
 
 ---
 
@@ -22,17 +22,18 @@ Preview: [`telas/tokens-design-system.png`](./telas/tokens-design-system.png)
 
 ## Página 2 — Shell Atual (Antes)
 
-Referência 1:1 do `src/ComprasWebShell.tsx` (4 abas: Lista, Estoque, Congelados, Perfil — sem indicador de sync).
+Referência 1:1 do `src/ComprasWebShell.tsx` (5 abas: Lista, Estoque, Congelados, Adega, Perfil — sem indicador de sync).
 
 | ID | Frame | Viewport | Tema | Print |
 |---|---|---|---|---|
 | `SH-01` | `shell-antes-360-light` | 360×680 | Light | `antes/shell-antes-360-light.png` |
 | `SH-02` | `shell-antes-360-dark` | 360×680 | Dark | `antes/shell-antes-360-dark.png` |
 | `SH-03` | `shell-antes-375-light` | 375×812 | Light | `antes/shell-antes-375-light.png` |
-| `SH-04` | `shell-antes-768-light` | 768×1024 | Light | `antes/shell-antes-768-light.png` |
-| `SH-05` | `shell-antes-768-dark` | 768×1024 | Dark | `antes/shell-antes-768-dark.png` |
-| `SH-06` | `shell-antes-1440-light` | 1440×900 | Light | `antes/shell-antes-1440-light.png` |
-| `SH-07` | `shell-antes-1440-dark` | 1440×900 | Dark | `antes/shell-antes-1440-dark.png` |
+| `SH-04` | `shell-antes-375-dark` | 375×812 | Dark | `antes/shell-antes-375-dark.png` |
+| `SH-05` | `shell-antes-768-light` | 768×1024 | Light | `antes/shell-antes-768-light.png` |
+| `SH-06` | `shell-antes-768-dark` | 768×1024 | Dark | `antes/shell-antes-768-dark.png` |
+| `SH-07` | `shell-antes-1440-light` | 1440×900 | Light | `antes/shell-antes-1440-light.png` |
+| `SH-08` | `shell-antes-1440-dark` | 1440×900 | Dark | `antes/shell-antes-1440-dark.png` |
 
 > Visão geral: [`antes/shell-atual-antes.png`](./antes/shell-atual-antes.png)
 

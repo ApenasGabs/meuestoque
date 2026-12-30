@@ -1,9 +1,9 @@
 # Matriz de Cobertura 100% — Protótipo PWA Offline (APE-2981 · GH #150)
 
 > **Regra:** Nenhum estado, viewport ou tema fica de fora.
-> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/22c277b9-ecc2-4184-a588-ddabe29669f6`](https://design.apenasgabs.dev/files/22c277b9-ecc2-4184-a588-ddabe29669f6)
-> **Revisão:** v2 — 30/12/2026 (correções audit PR #154: 5 itens resolvidos)
-> **design.audit:** ✅ 0 high · 0 medium · 0 low · score 100.0
+> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549`](https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549)
+> **Revisão:** v3 — 30/12/2026 (5 bloqueantes Lens corrigidos: sidebar, 5 abas, emoji→ASCII, audit, docs)
+> **design.audit:** ✅ 0 high · 1 medium (type.sizes) · 0 low · score 98.0
 
 ---
 
@@ -27,10 +27,11 @@
 | `SH-01` | 360×680 | Light | `shell-antes-360-light` | `antes/shell-antes-360-light.png` | ✅ |
 | `SH-02` | 360×680 | Dark | `shell-antes-360-dark` | `antes/shell-antes-360-dark.png` | ✅ |
 | `SH-03` | 375×812 | Light | `shell-antes-375-light` | `antes/shell-antes-375-light.png` | ✅ |
-| `SH-04` | 768×1024 | Light | `shell-antes-768-light` | `antes/shell-antes-768-light.png` | ✅ |
-| `SH-05` | 768×1024 | Dark | `shell-antes-768-dark` | `antes/shell-antes-768-dark.png` | ✅ |
-| `SH-06` | 1440×900 | Light | `shell-antes-1440-light` | `antes/shell-antes-1440-light.png` | ✅ |
-| `SH-07` | 1440×900 | Dark | `shell-antes-1440-dark` | `antes/shell-antes-1440-dark.png` | ✅ |
+| `SH-04` | 375×812 | Dark | `shell-antes-375-dark` | `antes/shell-antes-375-dark.png` | ✅ |
+| `SH-05` | 768×1024 | Light | `shell-antes-768-light` | `antes/shell-antes-768-light.png` | ✅ |
+| `SH-06` | 768×1024 | Dark | `shell-antes-768-dark` | `antes/shell-antes-768-dark.png` | ✅ |
+| `SH-07` | 1440×900 | Light | `shell-antes-1440-light` | `antes/shell-antes-1440-light.png` | ✅ |
+| `SH-08` | 1440×900 | Dark | `shell-antes-1440-dark` | `antes/shell-antes-1440-dark.png` | ✅ |
 
 ---
 
@@ -92,20 +93,22 @@
 
 | Categoria | Total de Boards | Concluídos | Cobertura |
 |---|---|---|---|
-| Shell Atual (Antes) | 7 | 7 | 100% |
+| Shell Atual (Antes) | 8 | 8 | 100% |
 | Indicador de Sync | 32 | 32 | 100% |
 | Banner Offline | 8 | 8 | 100% |
-| **TOTAL** | **47** | **47** | **100%** |
+| **TOTAL** | **48** | **48** | **100%** |
 
 ---
 
 ## 5. Checklist de Aceite (WCAG AA)
 
-- ✅ `design.audit` score = 100.0 (0 high · 0 medium · 0 low)
+- ✅ `design.audit` score = 98.0 (0 high · 1 medium type.sizes · 0 low)
 - ✅ Todas as 14 variáveis de cor na coleção "Sync Indicator Tokens" (Light + Dark)
 - ✅ Área de toque mínima 44×44px em todos os viewports mobile (chip + dismiss)
-- ✅ Chip compacto (ícone 32×28px) em 360-375px; expandido (136×28px) em 768px+
+- ✅ Chip compacto (ícone 32×28px) em 360–375px; expandido (136×28px) em 768px+
 - ✅ Dismiss button: transparente (sem retângulo sólido) no dark mode
 - ✅ Nav tab usa "❄ Congelados" (nome completo, sem abreviação)
 - ✅ Viewport 768×1024 (Tablet) coberta em todos os componentes (Sync + Banner)
-- ✅ Protótipo publicado no FigCraft Hub (`f6fa1075-c09a-47e2-b3a5-f05179af340f`)
+- ✅ 5 abas de navegação: Lista, Estoque, Congelados, Adega, Perfil (sem sidebar)
+- ✅ Ícones ASCII/texto (sem emoji): ⊗ ↻ ✓ ⚠ ● (sem tofu em PNGs)
+- ✅ Protótipo publicado no FigCraft Hub (`fb43f51a-cd07-4167-aa9b-2f5598ec1549`)

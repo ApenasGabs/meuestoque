@@ -4,8 +4,8 @@
 > **Trilha:** A — Evolução (app existente)
 > **Responsável:** Kraken Drafter
 > **Data:** 30/12/2026
-> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/22c277b9-ecc2-4184-a588-ddabe29669f6`](https://design.apenasgabs.dev/files/22c277b9-ecc2-4184-a588-ddabe29669f6)
-> **Revisão:** v2 — 30/12/2026 (5 itens de audit corrigidos · design.audit score 100.0)
+> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549`](https://design.apenasgabs.dev/files/fb43f51a-cd07-4167-aa9b-2f5598ec1549)
+> **Revisão:** v3 — 30/12/2026 (5 bloqueantes Lens: sidebar removida, 5 abas, ícones ASCII, audit 98/100)
 
 ---
 
@@ -45,7 +45,7 @@ Posicionado à direita da Navbar, antes do botão de Alarmes (🔔).
 ### Especificações do Chip
 
 - **Área de toque mínima:** 44×44px (WCAG 2.1 AA)
-- **Chip visual:** 42×28px, border-radius 14px
+- **Chip visual:** 32×28px (compacto) · 136×28px (expandido com rótulo), border-radius 14px
 - **Mobile (360–375px):** somente ícone (modo compacto)
 - **Desktop (768px+):** ícone + rótulo de texto
 - **Contraste:** todos os pares fundo/texto atendem WCAG AA (≥ 4.5:1)
