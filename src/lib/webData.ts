@@ -3,6 +3,14 @@ import { pickActiveGroup, type GroupRecord } from "../domain/sessionRules";
 import { supabase } from "./supabase";
 import { toUnit, type Unit } from "../types/inventory.types";
 import { extractProductParts } from "../services/brandDictionaryService";
+import {
+  DEFAULT_EXPIRY_ALERT_DAYS,
+  MAX_EXPIRY_ALERT_DAYS,
+  MAX_EXPIRY_ALERT_HOURS,
+  MIN_EXPIRY_ALERT_DAYS,
+  MIN_EXPIRY_ALERT_HOURS,
+  normalizeExpiryAlertWindow,
+} from "../utils/stockStatus";
 
 export interface UserSessionData {
   id: string;
@@ -2315,3 +2323,157 @@ export async function getStockIncidentDetails(incidentId: string): Promise<{
     }>,
   };
 }
+
+export interface ExpiryAlertPreferences {
+  expiryAlertDays: number;
+  expiryAlertHours: number | null;
+}
+
+interface ProfileExpiryAlertRow {
+  expiry_alert_days?: number | null;
+  expiry_alert_hours?: number | null;
+}
+
+const isMissingExpiryAlertColumnError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean => {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    error.code === "42703" ||
+    error.code === "PGRST204" ||
+    msg.includes("expiry_alert_days") ||
+    msg.includes("expiry_alert_hours")
+  );
+};
+
+/**
+ * Loads the user's configured expiration alert thresholds from `public.profiles`.
+ * Falls back to 7 days and null hours when unset or if the migration is pending.
+ *
+ * @param userId - Authenticated user UUID
+ * @returns Normalized expiry alert preferences
+ */
+export const getUserExpiryAlertPreferences = async (
+  userId: string,
+): Promise<ExpiryAlertPreferences> => {
+  if (!userId.trim()) {
+    return { expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS, expiryAlertHours: null };
+  }
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("expiry_alert_days, expiry_alert_hours")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingExpiryAlertColumnError(error)) {
+      return { expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS, expiryAlertHours: null };
+    }
+    throw new Error(error.message);
+  }
+
+  const row = (data as ProfileExpiryAlertRow | null) ?? null;
+  const normalized = normalizeExpiryAlertWindow({
+    days: row?.expiry_alert_days,
+    hours: row?.expiry_alert_hours,
+  });
+
+  return {
+    expiryAlertDays: normalized.days,
+    expiryAlertHours: normalized.hours,
+  };
+};
+
+/**
+ * Updates the user's expiration alert thresholds in `public.profiles`.
+ *
+ * @param userId - Authenticated user UUID
+ * @param preferences - Days (0..365) and optional short window in hours (1..168 or null)
+ * @returns Persisted and normalized preferences
+ */
+export const updateUserExpiryAlertPreferences = async (
+  userId: string,
+  preferences: { expiryAlertDays: number; expiryAlertHours?: number | null },
+): Promise<ExpiryAlertPreferences> => {
+  const cleanUserId = userId.trim();
+  if (!cleanUserId) {
+    throw new Error("userId é obrigatório");
+  }
+
+  if (
+    typeof preferences.expiryAlertDays !== "number" ||
+    !Number.isInteger(preferences.expiryAlertDays) ||
+    preferences.expiryAlertDays < MIN_EXPIRY_ALERT_DAYS ||
+    preferences.expiryAlertDays > MAX_EXPIRY_ALERT_DAYS
+  ) {
+    throw new Error(
+      `Dias de antecedência deve ser um inteiro entre ${MIN_EXPIRY_ALERT_DAYS} e ${MAX_EXPIRY_ALERT_DAYS}.`,
+    );
+  }
+
+  if (
+    preferences.expiryAlertHours !== undefined &&
+    preferences.expiryAlertHours !== null &&
+    (typeof preferences.expiryAlertHours !== "number" ||
+      !Number.isInteger(preferences.expiryAlertHours) ||
+      preferences.expiryAlertHours < MIN_EXPIRY_ALERT_HOURS ||
+      preferences.expiryAlertHours > MAX_EXPIRY_ALERT_HOURS)
+  ) {
+    throw new Error(
+      `Janela curta em horas deve ser um inteiro entre ${MIN_EXPIRY_ALERT_HOURS} e ${MAX_EXPIRY_ALERT_HOURS}.`,
+    );
+  }
+
+  const normalized = normalizeExpiryAlertWindow({
+    days: preferences.expiryAlertDays,
+    hours: preferences.expiryAlertHours ?? null,
+  });
+
+  const payload = {
+    expiry_alert_days: normalized.days,
+    expiry_alert_hours: normalized.hours,
+  };
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .update(payload)
+    .eq("id", cleanUserId)
+    .select("expiry_alert_days, expiry_alert_hours")
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (data) {
+    const row = data as ProfileExpiryAlertRow;
+    const saved = normalizeExpiryAlertWindow({
+      days: row.expiry_alert_days,
+      hours: row.expiry_alert_hours,
+    });
+    return { expiryAlertDays: saved.days, expiryAlertHours: saved.hours };
+  }
+
+  const { data: upsertData, error: upsertError } = await supabase
+    .from("profiles")
+    .upsert({ id: cleanUserId, ...payload }, { onConflict: "id" })
+    .select("expiry_alert_days, expiry_alert_hours")
+    .maybeSingle();
+
+  if (upsertError) {
+    throw new Error(upsertError.message);
+  }
+
+  const savedRow = (upsertData as ProfileExpiryAlertRow | null) ?? payload;
+  const saved = normalizeExpiryAlertWindow({
+    days: savedRow.expiry_alert_days,
+    hours: savedRow.expiry_alert_hours,
+  });
+
+  return {
+    expiryAlertDays: saved.days,
+    expiryAlertHours: saved.hours,
+  };
+};
