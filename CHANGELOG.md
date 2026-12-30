@@ -5,6 +5,22 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.54.1](https://github.com/ApenasGabs/meuestoque/compare/v1.54.0...v1.54.1) (2026-12-30)
+
+### 🐛 Bug Fixes
+
+* **design:** corrige 5 bloqueantes Lens — sidebar, 5 abas, emoji→ASCII, audit 98/100 (APE-2981) ([984c78b](https://github.com/ApenasGabs/meuestoque/commit/984c78b8d630f637b04ac22289ac62709cafd727)), closes [#94A3B8](https://github.com/ApenasGabs/meuestoque/issues/94A3B8) [#A78BFA](https://github.com/ApenasGabs/meuestoque/issues/A78BFA)
+* **design:** corrige 5 itens de audit na PR [#154](https://github.com/ApenasGabs/meuestoque/issues/154) — sync indicator / banner offline (APE-2981) ([9042c6f](https://github.com/ApenasGabs/meuestoque/commit/9042c6f2d8ab853d43cca2c3e00cda85ab5fe11f)), closes [#FFFFFF](https://github.com/ApenasGabs/meuestoque/issues/FFFFFF)
+* **design:** corrigir paridade do shell, ícones SVG, colisões e design.audit 100.0 (APE-2981) ([5a4a47f](https://github.com/ApenasGabs/meuestoque/commit/5a4a47f3fb9a0e9607100f6ae37e2c9edce3ad9c))
+
+### 📚 Documentation
+
+* ✨ protótipo indicador de sincronização (4 estados) e banner offline no FigCraft Hub ([282cb0b](https://github.com/ApenasGabs/meuestoque/commit/282cb0b49c3a5a1b70ba2da2f65cf879b9b69235)), closes [#150](https://github.com/ApenasGabs/meuestoque/issues/150)
+
+### 🔧 Chores
+
+* 🔀 resolver conflito com origin/main em AI_KNOWLEDGE_BASE.md (Refs [#150](https://github.com/ApenasGabs/meuestoque/issues/150)) ([73460e4](https://github.com/ApenasGabs/meuestoque/commit/73460e4598e395280bd50c00431966852d71a648))
+
 ## [1.54.0](https://github.com/ApenasGabs/meuestoque/compare/v1.53.0...v1.54.0) (2026-12-30)
 
 ### ✨ Features
