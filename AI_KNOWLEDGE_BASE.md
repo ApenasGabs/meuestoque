@@ -43,6 +43,48 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (30/12/2026) UI de Preferências Configuráveis de Alerta de Validade em `/profile` e Integração em Estoque, Freezer e Adega (Closes #152)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["ProfilePage + ExpiryAlertSettings (/profile)"] --> B["useExpiryAlertStore (Zustand + localStorage + webData.ts)"]
+    C["ComprasWebShell (load on auth + nav badges)"] --> B
+    B --> D["StockView + ProductCard + ProductFormModal (isStockItemExpiring, getStockExpiryBadgeInfo)"]
+    B --> E["FreezerPage + FreezerItemCard (computeFreezerSummary, filterFreezerItems, getFreezerExpiryAlert)"]
+    B --> F["AdegaPage + BeverageItemCard (computeBeverageSummary, filterBeverageItems, getBeverageAlert)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/stores/expiryAlertStore.ts` + `.test.ts` | Store Zustand com hidratação por cache local, sincronização via `getUserExpiryAlertPreferences`/`updateUserExpiryAlertPreferences` e rollback em falha |
+| `src/components/ExpiryAlertSettings/ExpiryAlertSettings.tsx` | Card "Alertas de Validade" com presets de dias (`3d`, `5d`, `7d`, `14d`, `30d`) e janela curta em horas (`12h`, `24h`, `48h`, `72h`) com toggle e `data-testid` |
+| `src/pages/ProfilePage.tsx` + `.test.tsx` | Integra `ExpiryAlertSettings` em grid responsivo (1/2/3 colunas) logo após "Preferências do app" e limpa preferências ao sair |
+| `src/utils/stockStatus.ts` + `.test.ts` | Adiciona `EXPIRY_ALERT_DAY_PRESETS`, `EXPIRY_ALERT_HOUR_PRESETS`, `getStockExpiryBadgeInfo` e suporte a `naoAplicaValidade` em `StockExpiringItemCandidate` |
+| `src/features/inventory/useInventoryFeatureWeb.ts` | Mapeia `naoAplicaValidade` (`validade_nao_aplica`) para `InventoryProduct` |
+| `src/features/inventory/components/stockView/StockView.tsx`, `CategorySection.tsx`, `ProductCard.tsx`, `ProductFormModal.tsx` + testes | Conectam `useExpiryAlertStore` nos contadores (`expiringCount`), chip `Vencendo`, badges de card e preview no modal, ignorando `quantidade <= 0` e não perecíveis |
+| `src/domain/freezerRules.ts`, `src/features/freezer/components/FreezerItemCard.tsx`, `src/pages/FreezerPage.tsx` + `.test.tsx` | Aceita `FreezerExpiryAlertOptions` em `computeFreezerSummary` e `filterFreezerItems` e aplica a janela configurada em KPIs, filtro e badges |
+| `src/domain/beverageRules.ts`, `src/features/beverages/components/BeverageItemCard.tsx`, `src/pages/AdegaPage.tsx` + `.test.tsx` | Aceita `BeverageAlertOptions` em `computeBeverageSummary` e `filterBeverageItems` e aplica a janela configurada em KPIs, banner, filtro e badges |
+| `src/ComprasWebShell.tsx` | Carrega preferências de alerta na sessão autenticada e aplica nos badges de alerta do Freezer e da Adega na navegação |
+
+#### Lógica de Decisão
+```text
+REGRA 1: A store useExpiryAlertStore centraliza dias (padrão 7d) e janela curta opcional em horas (padrão null), propagando alterações de /profile imediatamente para Estoque, Freezer, Adega e badges de navegação.
+REGRA 2: Todos os contadores, filtros e badges de validade (StockView, ProductCard, ProductFormModal, FreezerPage, AdegaPage) ignoram itens com quantidade <= 0 ou marcados como validade não aplicável.
+REGRA 3: Na UI de /profile, clicar em um chip de hora já ativo (ou no botão Desativar horas) limpa expiry_alert_hours para null mantendo a compatibilidade com o contrato do banco e MCP.
+```
+
+#### Comportamento
+- O usuário ajusta o limiar de aviso antecipado (`3d/5d/7d/14d/30d`) e opcionalmente uma janela curta urgente (`12h/24h/48h/72h`) no card "Alertas de Validade" em `/profile`.
+- Os contadores, chips de filtro (`Vencendo`, `Vencendo no Freezer`), badges nos cards e o preview no modal de produto refletem imediatamente a janela configurada.
+- Itens zerados (`quantidade <= 0`) ou não perecíveis não exibem alertas nem inflam contadores.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (81 arquivos, 590 testes)
+- [x] `npm run build` concluído sem erros
+
 ### 📝 (30/12/2026) PWA Manifest, Service Worker (`vite-plugin-pwa`) e Fila Offline Persistida em IndexedDB (Refs #150)
 
 #### Arquitetura

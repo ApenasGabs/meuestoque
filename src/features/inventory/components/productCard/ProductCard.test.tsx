@@ -118,4 +118,61 @@ describe("ProductCard - layout da linha de quantidade/percentual", () => {
     expect(footer.className).toContain("flex-wrap");
     expect(actions.className).toContain("flex-wrap");
   });
+
+  it("respeita expiryAlertWindow configuravel e oculta alerta de validade quando quantity <= 0 ou naoAplicaValidade", () => {
+    const today = new Date();
+    const in10Days = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 10);
+    const yyyy = in10Days.getFullYear();
+    const mm = String(in10Days.getMonth() + 1).padStart(2, "0");
+    const dd = String(in10Days.getDate()).padStart(2, "0");
+    const validity10d = `${yyyy}-${mm}-${dd}`;
+
+    const { rerender } = render(
+      <ProductCard
+        product={{ ...product, quantity: 2, validityDate: validity10d }}
+        expiryAlertWindow={{ days: 7, hours: null }}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId(`product-expiry-badge-${product.id}`)).not.toBeInTheDocument();
+
+    rerender(
+      <ProductCard
+        product={{ ...product, quantity: 2, validityDate: validity10d }}
+        expiryAlertWindow={{ days: 14, hours: null }}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId(`product-expiry-badge-${product.id}`)).toHaveTextContent("Vence em 10d");
+
+    rerender(
+      <ProductCard
+        product={{ ...product, quantity: 0, validityDate: validity10d }}
+        expiryAlertWindow={{ days: 14, hours: null }}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId(`product-expiry-badge-${product.id}`)).not.toBeInTheDocument();
+
+    rerender(
+      <ProductCard
+        product={{ ...product, quantity: 2, validityDate: validity10d, naoAplicaValidade: true }}
+        expiryAlertWindow={{ days: 14, hours: null }}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId(`product-expiry-badge-${product.id}`)).not.toBeInTheDocument();
+  });
 });
