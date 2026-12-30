@@ -1,0 +1,188 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useBulkStore } from "../../../../stores/bulkStore";
+import type { InventoryCategory, InventoryProduct } from "../../types";
+import { StockView } from "./StockView";
+
+const categories: InventoryCategory[] = [
+  { id: "Grãos", name: "Grãos", order: 0 },
+  { id: "Limpeza", name: "Limpeza", order: 1 },
+];
+
+const activeProducts: InventoryProduct[] = [
+  {
+    id: "p-active-1",
+    name: "Arroz Integral",
+    quantity: 3,
+    minStock: 1,
+    categoryId: "Grãos",
+    unit: "Kg",
+    validityDate: "2027-05-01",
+    needsValidity: false,
+  },
+  {
+    id: "p-active-2",
+    name: "Detergente Neutro",
+    quantity: 2,
+    minStock: 1,
+    categoryId: "Limpeza",
+    unit: "Un",
+    validityDate: "2027-08-01",
+    needsValidity: false,
+  },
+];
+
+const archivedProducts: InventoryProduct[] = [
+  {
+    id: "p-arch-1",
+    name: "Panetone",
+    quantity: 1,
+    minStock: 0,
+    categoryId: "Grãos",
+    unit: "Un",
+    archivedAt: "2026-12-28T10:00:00Z",
+  },
+  {
+    id: "p-arch-2",
+    name: "Bacalhau",
+    quantity: 0,
+    minStock: 1,
+    categoryId: "Grãos",
+    unit: "Kg",
+    archivedAt: "2026-12-29T10:00:00Z",
+  },
+];
+
+describe("StockView - Arquivados e Bulk Mode", () => {
+  beforeEach(() => {
+    useBulkStore.getState().exitBulkMode();
+    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    });
+    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    });
+  });
+
+  it("oculta chip Arquivados quando nao ha itens arquivados e exibe quando ha", () => {
+    const { rerender } = render(
+      <StockView
+        products={activeProducts}
+        archivedProducts={[]}
+        categories={categories}
+        search=""
+        filters={[]}
+        onSearchChange={vi.fn()}
+        onToggleFilter={vi.fn()}
+        onClearFilters={vi.fn()}
+        onAddProduct={vi.fn()}
+        onUpdateProduct={vi.fn()}
+        onRemoveProduct={vi.fn()}
+        onAddToShoppingList={vi.fn()}
+        onAddCategory={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("filter-archived")).not.toBeInTheDocument();
+
+    const onToggleFilter = vi.fn();
+    rerender(
+      <StockView
+        products={activeProducts}
+        archivedProducts={archivedProducts}
+        categories={categories}
+        search=""
+        filters={[]}
+        onSearchChange={vi.fn()}
+        onToggleFilter={onToggleFilter}
+        onClearFilters={vi.fn()}
+        onAddProduct={vi.fn()}
+        onUpdateProduct={vi.fn()}
+        onRemoveProduct={vi.fn()}
+        onAddToShoppingList={vi.fn()}
+        onAddCategory={vi.fn()}
+      />,
+    );
+
+    const chip = screen.getByTestId("filter-archived");
+    expect(chip).toHaveTextContent("Arquivados (2)");
+    fireEvent.click(chip);
+    expect(onToggleFilter).toHaveBeenCalledWith("archived");
+  });
+
+  it("exibe apenas itens arquivados, banner de filtro ativo e permite restaurar", async () => {
+    const onRestoreProduct = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <StockView
+        products={activeProducts}
+        archivedProducts={archivedProducts}
+        categories={categories}
+        search=""
+        filters={["archived"]}
+        onSearchChange={vi.fn()}
+        onToggleFilter={vi.fn()}
+        onClearFilters={vi.fn()}
+        onAddProduct={vi.fn()}
+        onUpdateProduct={vi.fn()}
+        onRemoveProduct={vi.fn()}
+        onRestoreProduct={onRestoreProduct}
+        onAddToShoppingList={vi.fn()}
+        onAddCategory={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("archived-filter-banner")).toHaveTextContent(
+      "2 itens arquivados · Filtro ativo",
+    );
+    expect(screen.getByTestId("archived-products-grid")).toBeInTheDocument();
+    expect(screen.queryByText("Arroz Integral")).not.toBeInTheDocument();
+    expect(screen.getByText("Panetone")).toBeInTheDocument();
+    expect(screen.getByText("Bacalhau")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("product-restore-button-p-arch-1"));
+    await waitFor(() => {
+      expect(onRestoreProduct).toHaveBeenCalledWith("p-arch-1");
+    });
+  });
+
+  it("exibe Arquivar (N) no Bulk Mode e confirma arquivamento em lote", async () => {
+    const onBulkArchive = vi.fn().mockResolvedValue(undefined);
+    useBulkStore.getState().enterBulkMode("inventory", "p-active-1");
+    useBulkStore.getState().toggleItemSelection("p-active-2");
+
+    render(
+      <StockView
+        products={activeProducts}
+        archivedProducts={[]}
+        categories={categories}
+        search=""
+        filters={[]}
+        onSearchChange={vi.fn()}
+        onToggleFilter={vi.fn()}
+        onClearFilters={vi.fn()}
+        onAddProduct={vi.fn()}
+        onUpdateProduct={vi.fn()}
+        onRemoveProduct={vi.fn()}
+        onBulkArchive={onBulkArchive}
+        onAddToShoppingList={vi.fn()}
+        onAddCategory={vi.fn()}
+        groupId="group-1"
+      />,
+    );
+
+    const bulkArchiveBtn = screen.getByTestId("bulk-archive-btn");
+    expect(bulkArchiveBtn).toHaveTextContent("Arquivar (2)");
+    fireEvent.click(bulkArchiveBtn);
+
+    expect(screen.getByTestId("archive-confirm-modal")).toBeInTheDocument();
+    expect(screen.getByText("Arquivar 2 itens?")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("archive-confirm-submit-btn"));
+
+    await waitFor(() => {
+      expect(onBulkArchive).toHaveBeenCalledWith(["p-active-1", "p-active-2"]);
+      expect(useBulkStore.getState().isBulkMode).toBe(false);
+    });
+  });
+});

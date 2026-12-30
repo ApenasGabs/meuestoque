@@ -1,23 +1,31 @@
-import { WarningOutlined } from "@ant-design/icons";
+import { DeleteOutlined, ShoppingCartOutlined, WarningOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../components/Alert/Alert";
+import { Badge } from "../components/Badge/Badge";
 import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
+import { ArchiveIcon } from "../components/Icons/ArchiveIcon";
+import { ArchiveRestoreIcon } from "../components/Icons/ArchiveRestoreIcon";
+import { Modal } from "../components/Modal/Modal";
 import { Toast } from "../components/Toast/Toast";
 import { formatBrl } from "../domain/lossCalculation";
+import { ArchiveConfirmModal } from "../features/inventory/components/archiveConfirmModal/ArchiveConfirmModal";
 import { RegisterLossDrawer } from "../features/inventory/components/loss/RegisterLossDrawer";
 import {
   getStockLotsByStockItem,
   getStockMovements,
   getStockConsumptionSummary,
   getStockItemById,
+  recordStockMovement,
+  setStockItemInShoppingList,
   type StockLotRecord,
   type StockMovementRecord,
   type StockConsumptionSummary,
   type StockItemRecord,
 } from "../lib/webData";
 import { useAuthStore } from "../stores/authStore";
+import { useStockStore } from "../stores/stockStore";
 
 const formatNumber = (value: number): string => {
   return value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
@@ -45,6 +53,9 @@ export const StockItemDetailsPage = (): ReactElement => {
   const [lots, setLots] = useState<StockLotRecord[]>([]);
   const [movements, setMovements] = useState<StockMovementRecord[]>([]);
   const [lossDrawerOpen, setLossDrawerOpen] = useState(false);
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const loadDetails = useCallback(async (): Promise<void> => {
@@ -96,31 +107,200 @@ export const StockItemDetailsPage = (): ReactElement => {
     );
   }
 
+  const isArchived = Boolean(item.archived_at);
+  const portionAmount = Math.max(0.0001, item.tamanho_porcao || 1);
+
+  const handleConsume = async (): Promise<void> => {
+    if (isArchived || item.quantidade <= 0) return;
+    setActionBusy(true);
+    try {
+      await recordStockMovement({
+        itemId: item.id,
+        tipo: "saida",
+        quantidade: portionAmount,
+        origem: "quick_consume",
+        createdBy: userId,
+      });
+      setToastMessage(`Consumido -${formatNumber(portionAmount)} ${item.unidade}.`);
+      await loadDetails();
+    } catch (consumeError) {
+      setError(
+        consumeError instanceof Error ? consumeError.message : "Falha ao consumir item",
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleAddToShoppingList = async (): Promise<void> => {
+    if (isArchived || item.na_lista) return;
+    setActionBusy(true);
+    try {
+      const updated = await setStockItemInShoppingList(item.id, true);
+      setItem(updated);
+      setToastMessage(`${item.nome} adicionado à lista de compras!`);
+    } catch (listError) {
+      setError(
+        listError instanceof Error ? listError.message : "Falha ao adicionar à lista",
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleArchiveItem = async (): Promise<void> => {
+    setActionBusy(true);
+    try {
+      const archived = await useStockStore.getState().archiveStockItem(item.id);
+      setItem(archived);
+      setToastMessage("Item arquivado! Você pode restaurá-lo em Arquivados.");
+    } catch (archiveError) {
+      setError(
+        archiveError instanceof Error ? archiveError.message : "Falha ao arquivar item",
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRestoreItem = async (): Promise<void> => {
+    setActionBusy(true);
+    try {
+      const restored = await useStockStore.getState().unarchiveStockItem(item.id);
+      setItem(restored);
+      setToastMessage("Item restaurado para o estoque!");
+    } catch (restoreError) {
+      setError(
+        restoreError instanceof Error ? restoreError.message : "Falha ao restaurar item",
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleDeleteItem = async (): Promise<void> => {
+    setActionBusy(true);
+    try {
+      await useStockStore.getState().removeItem(item.id);
+      setDeleteConfirmOpen(false);
+      navigate("/stock");
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error ? deleteError.message : "Falha ao excluir item",
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   return (
     <main className="page pb-36 sm:pb-28">
       <header className="page-header mb-4">
         <div>
           <h1 className="text-2xl font-bold">Detalhes e consumo</h1>
-          <p>{item.nome}</p>
+          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+            <p>{item.nome}</p>
+            {isArchived && (
+              <Badge
+                variant="default"
+                size="sm"
+                className="archive-surface border font-medium"
+                data-testid="item-details-archived-badge"
+              >
+                Arquivado
+              </Badge>
+            )}
+          </div>
         </div>
         <Button type="button" variant="ghost" onClick={() => navigate("/stock")} data-testid="item-details-back-btn">
           Voltar
         </Button>
       </header>
 
-      <div className="mb-4">
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => setLossDrawerOpen(true)}
-          disabled={item.quantidade <= 0}
-          className="w-full sm:w-auto min-h-11 border border-error/40 bg-error/10 text-error hover:bg-error hover:text-error-content font-semibold gap-2"
-          data-testid="item-details-register-loss-btn"
-        >
-          <WarningOutlined />
-          <span>Registrar perda / descarte</span>
-        </Button>
-      </div>
+      <section className="mb-4 space-y-2.5" aria-label="Ações do item">
+        <h2 className="text-sm font-semibold text-base-content/75">Ações do item</h2>
+        <div className="flex flex-col gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => void handleConsume()}
+            disabled={isArchived || item.quantidade <= 0 || actionBusy}
+            className="w-full min-h-11 font-semibold"
+            data-testid="item-details-consume-btn"
+          >
+            Consumir -{formatNumber(portionAmount)} {item.unidade}
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => void handleAddToShoppingList()}
+            disabled={isArchived || item.na_lista || actionBusy}
+            className="w-full min-h-11 border border-base-300 bg-base-100 hover:bg-base-200 font-medium gap-2"
+            data-testid="item-details-add-list-btn"
+          >
+            <ShoppingCartOutlined />
+            <span>
+              {item.na_lista ? "Na lista de compras" : "+ Adicionar à lista de compras"}
+            </span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setLossDrawerOpen(true)}
+            disabled={isArchived || item.quantidade <= 0 || actionBusy}
+            className="w-full min-h-11 border border-base-300 bg-base-100 hover:bg-base-200 text-base-content font-medium gap-2"
+            data-testid="item-details-register-loss-btn"
+          >
+            <WarningOutlined />
+            <span>Registrar perda / descarte</span>
+          </Button>
+
+          {isArchived ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => void handleRestoreItem()}
+              disabled={actionBusy}
+              className="w-full min-h-11 border archive-chip font-semibold gap-2"
+              data-testid="item-details-restore-btn"
+            >
+              <ArchiveRestoreIcon className="w-4 h-4 shrink-0" />
+              <span>Restaurar item</span>
+            </Button>
+          ) : (
+            <div className="space-y-1">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setArchiveConfirmOpen(true)}
+                disabled={actionBusy}
+                className="w-full min-h-11 border archive-chip font-semibold gap-2"
+                data-testid="item-details-archive-btn"
+              >
+                <ArchiveIcon className="w-4 h-4 shrink-0" />
+                <span>Arquivar item</span>
+              </Button>
+              <p className="text-xs text-base-content/65 px-1">
+                Remove do estoque ativo, preserva histórico. Diferente de Excluir.
+              </p>
+            </div>
+          )}
+
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setDeleteConfirmOpen(true)}
+            disabled={actionBusy}
+            className="w-full min-h-11 border border-error/40 bg-error/10 text-error hover:bg-error hover:text-error-content font-semibold gap-2"
+            data-testid="item-details-delete-btn"
+          >
+            <DeleteOutlined />
+            <span>Excluir permanentemente</span>
+          </Button>
+        </div>
+      </section>
 
       {error && <Alert type="error">{error}</Alert>}
 
@@ -316,6 +496,50 @@ export const StockItemDetailsPage = (): ReactElement => {
           void loadDetails();
         }}
       />
+
+      <ArchiveConfirmModal
+        open={archiveConfirmOpen}
+        onClose={() => setArchiveConfirmOpen(false)}
+        itemName={item.nome}
+        onConfirm={handleArchiveItem}
+      />
+
+      <Modal
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+        title="Excluir permanentemente?"
+        subtitle={item.nome}
+        testId="item-details-delete-modal"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-base-content/80">
+            Tem certeza que deseja excluir <strong>{item.nome}</strong> permanentemente? Esta ação
+            não pode ser desfeita.
+          </p>
+          <div className="grid grid-cols-2 gap-2.5 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={actionBusy}
+              onClick={() => setDeleteConfirmOpen(false)}
+              className="border border-base-300 min-h-11 sm:min-h-10"
+              data-testid="item-details-delete-cancel-btn"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={actionBusy}
+              onClick={() => void handleDeleteItem()}
+              className="bg-error text-error-content hover:bg-error/90 font-semibold min-h-11 sm:min-h-10"
+              data-testid="item-details-delete-confirm-btn"
+            >
+              Excluir
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {toastMessage && (
         <Toast

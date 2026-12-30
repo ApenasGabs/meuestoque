@@ -24,6 +24,8 @@ export interface InventoryProduct extends InventoryProductBulkFlags {
   consumeValue?: number;
   /** Auto-consumption: last auto-consumed timestamp */
   lastAutoConsumedAt?: string | null;
+  /** Timestamp when the stock item was archived (null/undefined if active) */
+  archivedAt?: string | null;
 }
 
 export interface InventoryCategory {
@@ -58,4 +60,4 @@ export interface InventoryShoppingListItem {
 }
 
 export type InventoryTab = "stock" | "list" | "settings";
-export type StockFilter = "low" | "out" | "expiring";
+export type StockFilter = "low" | "out" | "expiring" | "archived";

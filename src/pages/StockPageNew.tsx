@@ -37,12 +37,16 @@ export const StockPageNew = (): ReactElement => {
 
   const {
     products,
+    archivedProducts,
     categories,
     loading,
     addProduct,
     updateProduct,
     removeProduct,
     removeProductsBulk,
+    archiveProduct,
+    unarchiveProduct,
+    archiveProductsBulk,
     updateQuantity,
     toggleInShoppingList,
     lastAutoAddedItemName,
@@ -56,7 +60,7 @@ export const StockPageNew = (): ReactElement => {
       return;
     }
 
-    void fetchItems(groupId);
+    void fetchItems(groupId, { includeArchived: true });
   }, [groupId, fetchItems, navigate]);
 
   const storeItems = useStockStore((state) => state.items);
@@ -121,7 +125,42 @@ export const StockPageNew = (): ReactElement => {
   };
 
   const handleRemoveProduct = async (id: string): Promise<void> => {
+    const remainingArchived = archivedProducts.filter((item) => item.id !== id).length;
     await removeProduct(id);
+    if (remainingArchived === 0) {
+      setFilters((prev) => prev.filter((f) => f !== "archived"));
+    }
+  };
+
+  const handleArchiveProduct = async (id: string): Promise<void> => {
+    try {
+      await archiveProduct(id);
+      setToast({
+        message: "Item arquivado! Você pode restaurá-lo em Arquivados.",
+        type: "success",
+      });
+    } catch (err) {
+      setToast({
+        message: err instanceof Error ? err.message : "Falha ao arquivar item",
+        type: "error",
+      });
+    }
+  };
+
+  const handleRestoreProduct = async (id: string): Promise<void> => {
+    try {
+      const remainingArchived = archivedProducts.filter((item) => item.id !== id).length;
+      await unarchiveProduct(id);
+      if (remainingArchived === 0) {
+        setFilters((prev) => prev.filter((f) => f !== "archived"));
+      }
+      setToast({ message: "Item restaurado para o estoque!", type: "success" });
+    } catch (err) {
+      setToast({
+        message: err instanceof Error ? err.message : "Falha ao restaurar item",
+        type: "error",
+      });
+    }
   };
 
   const handleConsumeProduct = async (
@@ -154,6 +193,11 @@ export const StockPageNew = (): ReactElement => {
     );
   }
 
+  const effectiveFilters =
+    !loading && archivedProducts.length === 0
+      ? filters.filter((f) => f !== "archived")
+      : filters;
+
   const groupAlarms = priceAlarms.filter((alarm) => alarm.groupId === groupId);
   const unreadAlarmCount = priceAlarmNotifications.filter(
     (notification) => notification.groupId === groupId && !notification.read,
@@ -164,19 +208,29 @@ export const StockPageNew = (): ReactElement => {
       <div className={`flex-1 overflow-y-auto ${canUseCamera ? "pb-40" : "pb-28"}`}>
         <StockView
           products={products}
+          archivedProducts={archivedProducts}
           categories={categories}
           search={search}
-          filters={filters}
+          filters={effectiveFilters}
           onSearchChange={setSearch}
           onToggleFilter={(filter) => {
-            setFilters((prev) =>
-              prev.includes(filter) ? prev.filter((f) => f !== filter) : [...prev, filter],
-            );
+            if (filter === "archived") {
+              setFilters((prev) => (prev.includes("archived") ? [] : ["archived"]));
+              return;
+            }
+            setFilters((prev) => {
+              const withoutArchived = prev.filter((f) => f !== "archived");
+              return withoutArchived.includes(filter)
+                ? withoutArchived.filter((f) => f !== filter)
+                : [...withoutArchived, filter];
+            });
           }}
           onClearFilters={() => setFilters([])}
           onAddProduct={handleAddProduct}
           onUpdateProduct={handleUpdateProduct}
           onRemoveProduct={handleRemoveProduct}
+          onArchiveProduct={handleArchiveProduct}
+          onRestoreProduct={handleRestoreProduct}
           onConsumeProduct={(product, portions) => void handleConsumeProduct(product, portions)}
           onAddToShoppingList={handleAddToShoppingList}
           onAddCategory={handleAddCategory}
@@ -190,11 +244,23 @@ export const StockPageNew = (): ReactElement => {
               itemName: product.name,
             })
           }
+          onBulkArchive={async (itemIds: string[]) => {
+            try {
+              await archiveProductsBulk(itemIds);
+              setToast({ message: `${itemIds.length} item(ns) arquivado(s)!`, type: "success" });
+              void fetchItems(groupId, { includeArchived: true });
+            } catch (err) {
+              setToast({
+                message: err instanceof Error ? err.message : "Falha ao arquivar itens",
+                type: "error",
+              });
+            }
+          }}
           onBulkRemove={async (itemIds: string[]) => {
             try {
               await removeProductsBulk(itemIds);
               setToast({ message: `${itemIds.length} item(ns) removido(s)!`, type: "success" });
-              void fetchItems(groupId);
+              void fetchItems(groupId, { includeArchived: true });
             } catch (err) {
               setToast({
                 message: err instanceof Error ? err.message : "Falha ao remover itens",
@@ -206,7 +272,7 @@ export const StockPageNew = (): ReactElement => {
             try {
               await bulkUpdateStockValidity(itemIds, validityDate, naoAplica);
               setToast({ message: `${itemIds.length} item(ns) atualizado(s)!`, type: "success" });
-              void fetchItems(groupId);
+              void fetchItems(groupId, { includeArchived: true });
             } catch (err) {
               setToast({
                 message: err instanceof Error ? err.message : "Falha ao atualizar validade",

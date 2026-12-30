@@ -26,6 +26,13 @@ describe("ProductFormModal - Alarme de Preço", () => {
     useGroupStore.setState({ groupId: "group-1", listId: "list-1", groupName: "Casa" });
     useStockStore.setState({ items: [] });
 
+    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    });
+    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    });
+
     vi.spyOn(webData, "getStockLotsByStockItem").mockResolvedValue([]);
     vi.spyOn(priceAlarmService, "upsertPriceAlarmInSupabase").mockResolvedValue(undefined);
     vi.spyOn(priceAlarmService, "deletePriceAlarmInSupabase").mockResolvedValue(undefined);
@@ -85,6 +92,53 @@ describe("ProductFormModal - Alarme de Preço", () => {
       expect(checkAlarmsSpy).toHaveBeenCalledWith(
         expect.objectContaining({ groupId: "group-1" }),
       );
+    });
+  });
+
+  it("exibe acao secundaria discreta de Arquivar em item ativo e Restaurar em item arquivado", async () => {
+    const onArchive = vi.fn().mockResolvedValue(undefined);
+    const onRestore = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    const { rerender } = render(
+      <ProductFormModal
+        open={true}
+        product={baseProduct}
+        categories={[{ id: "cat-1", name: "Grãos", order: 0 }]}
+        onClose={onClose}
+        onSave={vi.fn()}
+        onAddCategory={() => "cat-1"}
+        onArchive={onArchive}
+        onRestore={onRestore}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("product-form-archive-btn"));
+    expect(screen.getByTestId("archive-confirm-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("archive-confirm-submit-btn"));
+
+    await waitFor(() => {
+      expect(onArchive).toHaveBeenCalledWith("stock-1");
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    rerender(
+      <ProductFormModal
+        open={true}
+        product={{ ...baseProduct, archivedAt: "2026-12-30T10:00:00Z" }}
+        categories={[{ id: "cat-1", name: "Grãos", order: 0 }]}
+        onClose={onClose}
+        onSave={vi.fn()}
+        onAddCategory={() => "cat-1"}
+        onArchive={onArchive}
+        onRestore={onRestore}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("product-form-restore-btn"));
+    await waitFor(() => {
+      expect(onRestore).toHaveBeenCalledWith("stock-1");
+      expect(onClose).toHaveBeenCalledTimes(2);
     });
   });
 });
