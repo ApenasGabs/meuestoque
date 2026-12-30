@@ -88,6 +88,74 @@ REGRA 4: Bulk Mode mantém duas linhas de ação: Linha 1 (Definir Validade, Nã
 - [x] `npm test` passando
 - [x] `npm run build` concluído sem erros
 
+### 📝 (30/12/2026) Design do Indicador de Sincronização PWA (4 Estados) e Banner Offline (GH #150 / APE-2981)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[ComprasWebShell.tsx] --> B[Navbar — direita]
+    B --> C[SyncIndicatorChip]
+    C --> D{Estado}
+    D --> |offline| E["⊗ Chip âmbar · warning"]
+    D --> |sincronizando| F["↻ Chip azul · info"]
+    D --> |sincronizado| G["✓ Chip verde · success"]
+    D --> |erro| H["⚠ Chip vermelho · error"]
+    A --> I["OfflineBanner — sticky sob Navbar"]
+    I --> J["nav.onLine === false && queue.length > 0"]
+    J --> K["Faixa 44px · dismissível · não bloqueante"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `docs/prototipo/pwa-offline/pwa-offline-sync-indicator.figcraft` | Protótipo FigCraft v4 com 4 páginas (Tokens, Antes, Sync Indicator, Banner), 14 variáveis Light/Dark vinculadas e `design.audit = 100.0` |
+| `docs/prototipo/pwa-offline/README.md` | Documentação do protótipo e especificações de design |
+| `docs/prototipo/pwa-offline/TELAS.md` | Inventário completo de todas as telas por viewport e tema (48 boards) |
+| `docs/prototipo/pwa-offline/COBERTURA.md` | Matriz de cobertura 100% (48 boards: 8 Antes + 32 Sync + 8 Banner) + checklist WCAG AA |
+| `docs/prototipo/pwa-offline/antes/shell-atual-antes.png` + `shell-antes-*.png` | Renders do shell atual SEM indicador (360/375/768/1440 × Light/Dark, incluindo `shell-antes-375-dark.png`) |
+| `docs/prototipo/pwa-offline/telas/tokens-design-system.png` | Tokens de cor Light/Dark e especificações dos componentes |
+| `docs/prototipo/pwa-offline/telas/sync-indicator-overview.png` | 4 estados × 2 temas × 4 viewports (360×680, 375×812, 768×1024, 1440×900) |
+| `docs/prototipo/pwa-offline/telas/banner-offline-overview.png` | Banner offline em 4 viewports × 2 temas |
+
+#### Lógica de Decisão
+```text
+INDICADOR DE SYNC:
+- Posição: Navbar direita, antes do botão de Alarmes
+- Mobile (360–375px): chip compacto com apenas ícone (32×28px visual, 44×44px área de toque)
+- Tablet/Desktop (768px+): chip expandido com ícone + rótulo de texto (136×28px)
+- 4 estados mapeados para tokens semânticos Light/Dark (WCAG AA >= 7.0:1): offline/sincronizando/sincronizado/erro
+- Chip usa border-radius 14px (pill shape) para diferenciação visual clara
+
+BANNER OFFLINE:
+- Trigger: navigator.onLine === false E offlineQueue.length > 0
+- NÃO bloqueante: usuário continua navegando normalmente
+- Sticky imediatamente abaixo da Navbar (44px, full-width)
+- Acento lateral de 4px na cor warning para sinal visual rápido
+- Dismiss transparente (sem retângulo sólido no dark mode) com área de toque mínima 44×44px
+- Exibe contagem de ações pendentes
+
+DECISÃO DE DIREÇÃO:
+- Chip compacto preferido sobre toast (toast desaparece) ou modal (bloqueia)
+- Banner sticky preferido sobre snackbar flutuante (sobreposição de conteúdo)
+- Referência: Google Drive offline mode + Notion offline indicator
+```
+
+#### Comportamento
+- O `SyncIndicatorChip` fica permanentemente visível na Navbar quando o usuário está autenticado
+- Em modo offline, o chip mostra `⊗` (âmbar) e o banner aparece abaixo da Navbar
+- Durante sincronização, o chip mostra `↻` (azul) com animação de rotação sugerida
+- Após sync bem-sucedido, o chip mostra `✓` (verde) por ~3s antes de desaparecer ou ficar discreto
+- Em caso de erro de sync, o chip mostra `⚠` (vermelho) persistindo até nova tentativa
+- O banner some quando `navigator.onLine === true` ou quando o usuário fecha (dismiss)
+
+#### Checklist de Aceite
+- [x] 48 boards FigCraft publicados no Hub (`559ce9cd-5d72-4e09-8777-6356d89cabd9`), `design.audit` (`scope: "document"`) = 100.0 (`0 high · 0 medium · 0 low`) e ícones vetoriais SVG sem emojis/tofu
+- [x] Cobertura 100%: 8 Shell Antes + 32 Sync Indicator (4 estados × 4 viewports × 2 temas) + 8 Banner Offline (4 viewports × 2 temas)
+- [x] Área de toque ≥ 44×44px em todos os elementos interativos mobile
+- [x] Contraste WCAG AA (≥ 4.5:1) em todos os pares fundo/texto
+- [x] Navegação preservada com 5 abas (`Lista`, `Estoque`, `Congelados`, `Adega`, `Perfil`) na Bottom Nav em `< 1024px` (360/375/768) e centralizada no Navbar em `1440×900`, com botão `Alarmes` em `sm:+`
+- [x] Docs exportados em `docs/prototipo/pwa-offline/` (README, TELAS, COBERTURA + PNGs)
+
 ### 📝 (30/12/2026) UI de Edição Retroativa em `/history`, Exibição de `updated_by` e Paridade MCP (GH #153 / APE-2991)
 
 #### Arquitetura
