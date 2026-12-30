@@ -24,6 +24,9 @@ export interface ShoppingListRecord {
   closed_purchase_date: string | null;
   total: number | null;
   group_id: string;
+  atualizado_em?: string | null;
+  updated_by?: string | null;
+  updated_by_name?: string | null;
   items?: ItemRecord[];
 }
 
@@ -44,6 +47,9 @@ export interface ItemRecord {
   criado_por: string | null;
   list_id: string;
   criado_em: string | null;
+  atualizado_em?: string | null;
+  updated_by?: string | null;
+  updated_by_name?: string | null;
   data_validade?: string | null;
   nao_aplica_validade?: boolean;
   product_id?: string | null;
@@ -54,6 +60,50 @@ export interface ItemRecord {
   /** Unidade do rendimento (ex: "Kg", "g", "Un") */
   pack_unit?: string | null;
 }
+
+/**
+ * Resolve display names from `public.profiles (id, nome)` for audit UUIDs (`updated_by`).
+ * Never queries `auth.users` directly because it is not exposed via PostgREST.
+ *
+ * @param userIds - List of profile/user UUIDs to resolve
+ * @returns Map of userId -> display name
+ */
+export const loadProfileNamesByIds = async (
+  userIds: Array<string | null | undefined>,
+): Promise<Map<string, string>> => {
+  const uniqueIds = Array.from(
+    new Set(
+      userIds.filter(
+        (id): id is string => typeof id === "string" && id.trim().length > 0,
+      ),
+    ),
+  );
+  if (uniqueIds.length === 0) {
+    return new Map();
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, nome")
+      .in("id", uniqueIds);
+
+    if (error) {
+      return new Map();
+    }
+
+    const nameMap = new Map<string, string>();
+    for (const profile of (data ?? []) as Array<{ id: string; nome: string | null }>) {
+      const trimmed = profile.nome?.trim();
+      if (trimmed) {
+        nameMap.set(profile.id, trimmed);
+      }
+    }
+    return nameMap;
+  } catch {
+    return new Map();
+  }
+};
 
 interface FinalizeShoppingRpcResult {
   next_list_id: string | null;
@@ -267,13 +317,15 @@ export async function ensureActiveListForGroup(groupId: string): Promise<Shoppin
   return data;
 }
 
-const isMissingUrgentColumnError = (
+const isMissingColumnError = (
   error: { code?: string; message?: string } | null | undefined,
+  columnNames: string[],
 ): boolean => {
   if (!error) return false;
   const code = error.code ?? "";
   const message = (error.message ?? "").toLowerCase();
-  if (!message.includes("urgente")) return false;
+  const mentionsColumn = columnNames.some((col) => message.includes(col.toLowerCase()));
+  if (!mentionsColumn) return false;
   return (
     code === "42703" ||
     code === "PGRST204" ||
@@ -282,14 +334,23 @@ const isMissingUrgentColumnError = (
   );
 };
 
+const isMissingUrgentColumnError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean => isMissingColumnError(error, ["urgente"]);
+
+const isMissingAuditColumnError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean => isMissingColumnError(error, ["updated_by", "atualizado_em"]);
+
 const stripUrgente = <T extends { urgente?: boolean }>(payload: T): Omit<T, "urgente"> => {
   const copy = { ...payload };
   delete copy.urgente;
   return copy;
 };
 
-const LIST_ITEMS_SELECT_BASE =
+const LIST_ITEMS_SELECT_CORE =
   "id, nome, marca, produto_base, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, criado_por, list_id, criado_em, data_validade, nao_aplica_validade, product_id, pack_label, pack_size, pack_unit";
+const LIST_ITEMS_SELECT_BASE = `${LIST_ITEMS_SELECT_CORE}, atualizado_em, updated_by`;
 const LIST_ITEMS_SELECT_WITH_URGENT = `${LIST_ITEMS_SELECT_BASE}, urgente`;
 
 export async function loadListItems(listId: string): Promise<ItemRecord[]> {
@@ -299,25 +360,72 @@ export async function loadListItems(listId: string): Promise<ItemRecord[]> {
     .eq("list_id", listId)
     .order("criado_em", { ascending: true });
 
+  let rows: ItemRecord[];
   if (!error) {
-    return (data ?? []) as ItemRecord[];
-  }
+    rows = (data ?? []) as ItemRecord[];
+  } else if (isMissingUrgentColumnError(error)) {
+    const { data: fallbackData, error: fallbackError } = await supabase
+      .from("items")
+      .select(LIST_ITEMS_SELECT_BASE)
+      .eq("list_id", listId)
+      .order("criado_em", { ascending: true });
 
-  if (!isMissingUrgentColumnError(error)) {
+    if (fallbackError) {
+      if (!isMissingAuditColumnError(fallbackError)) {
+        throw new Error(fallbackError.message);
+      }
+      const { data: coreData, error: coreError } = await supabase
+        .from("items")
+        .select(LIST_ITEMS_SELECT_CORE)
+        .eq("list_id", listId)
+        .order("criado_em", { ascending: true });
+      if (coreError) throw new Error(coreError.message);
+      rows = ((coreData ?? []) as ItemRecord[]).map((item) => ({
+        ...item,
+        urgente: false,
+      }));
+    } else {
+      rows = ((fallbackData ?? []) as ItemRecord[]).map((item) => ({
+        ...item,
+        urgente: false,
+      }));
+    }
+  } else if (isMissingAuditColumnError(error)) {
+    const { data: noAuditData, error: noAuditError } = await supabase
+      .from("items")
+      .select(`${LIST_ITEMS_SELECT_CORE}, urgente`)
+      .eq("list_id", listId)
+      .order("criado_em", { ascending: true });
+
+    if (!noAuditError) {
+      rows = (noAuditData ?? []) as ItemRecord[];
+    } else if (isMissingUrgentColumnError(noAuditError)) {
+      const { data: coreData, error: coreError } = await supabase
+        .from("items")
+        .select(LIST_ITEMS_SELECT_CORE)
+        .eq("list_id", listId)
+        .order("criado_em", { ascending: true });
+      if (coreError) throw new Error(coreError.message);
+      rows = ((coreData ?? []) as ItemRecord[]).map((item) => ({
+        ...item,
+        urgente: false,
+      }));
+    } else {
+      throw new Error(noAuditError.message);
+    }
+  } else {
     throw new Error(error.message);
   }
 
-  const { data: fallbackData, error: fallbackError } = await supabase
-    .from("items")
-    .select(LIST_ITEMS_SELECT_BASE)
-    .eq("list_id", listId)
-    .order("criado_em", { ascending: true });
+  const updatedByIds = rows.map((item) => item.updated_by);
+  const profileNames = await loadProfileNamesByIds(updatedByIds);
+  if (profileNames.size === 0) return rows;
 
-  if (fallbackError) throw new Error(fallbackError.message);
-  return ((fallbackData ?? []) as ItemRecord[]).map((item) => ({
-    ...item,
-    urgente: false,
-  }));
+  return rows.map((item) =>
+    item.updated_by
+      ? { ...item, updated_by_name: profileNames.get(item.updated_by) ?? null }
+      : item,
+  );
 }
 
 export interface AddListItemInput {
@@ -1003,17 +1111,63 @@ export async function finishShoppingList(
 }
 
 export async function loadShoppingHistory(groupId: string): Promise<ShoppingListRecord[]> {
+  const historySelectWithAudit =
+    "id, ativa, finalizada_em, closed_purchase_date, total, group_id, updated_by, atualizado_em, items(*)";
+  const historySelectBase =
+    "id, ativa, finalizada_em, closed_purchase_date, total, group_id, items(*)";
+
   const { data, error } = await supabase
     .from("shopping_lists")
-    .select("id, ativa, finalizada_em, closed_purchase_date, total, group_id, items(*)")
+    .select(historySelectWithAudit)
     .eq("group_id", groupId)
     .eq("ativa", false)
     .order("finalizada_em", { ascending: false });
 
-  if (error) throw new Error(error.message);
+  let records: ShoppingListRecord[];
+  if (!error) {
+    records = (data ?? []) as ShoppingListRecord[];
+  } else {
+    if (!isMissingAuditColumnError(error)) {
+      throw new Error(error.message);
+    }
 
-  const records = (data ?? []) as ShoppingListRecord[];
-  return records.sort((first, second) => {
+    const { data: fallbackData, error: fallbackError } = await supabase
+      .from("shopping_lists")
+      .select(historySelectBase)
+      .eq("group_id", groupId)
+      .eq("ativa", false)
+      .order("finalizada_em", { ascending: false });
+
+    if (fallbackError) throw new Error(fallbackError.message);
+    records = (fallbackData ?? []) as ShoppingListRecord[];
+  }
+
+  const auditUserIds: Array<string | null | undefined> = [];
+  for (const list of records) {
+    auditUserIds.push(list.updated_by);
+    for (const item of list.items ?? []) {
+      auditUserIds.push(item.updated_by);
+    }
+  }
+
+  const profileNames = await loadProfileNamesByIds(auditUserIds);
+  const enrichedRecords =
+    profileNames.size === 0
+      ? records
+      : records.map((list) => ({
+          ...list,
+          updated_by_name: list.updated_by
+            ? (profileNames.get(list.updated_by) ?? null)
+            : list.updated_by_name,
+          items: list.items?.map((item) => ({
+            ...item,
+            updated_by_name: item.updated_by
+              ? (profileNames.get(item.updated_by) ?? null)
+              : item.updated_by_name,
+          })),
+        }));
+
+  return enrichedRecords.sort((first, second) => {
     const firstDate = first.finalizada_em ?? first.closed_purchase_date ?? "";
     const secondDate = second.finalizada_em ?? second.closed_purchase_date ?? "";
     return secondDate.localeCompare(firstDate);
@@ -1269,6 +1423,8 @@ export interface StockItemRecord {
   ultimo_consumo_auto_em: string | null;
   criado_em: string;
   atualizado_em: string;
+  updated_by?: string | null;
+  updated_by_name?: string | null;
   pack_label: string | null;
   pack_size: number | null;
   product_id: string | null;
@@ -1314,7 +1470,10 @@ export interface StockMovementRecord {
     | "ajuste_validade_bulk"
     | "estoque_inicial"
     | "perda"
-    | "descarte";
+    | "descarte"
+    | "ajuste_compra_entrada"
+    | "ajuste_compra_saida"
+    | "ajuste_compra_preco";
   quantidade: number;
   unidade: string | null;
   custo_unitario_ref: number | null;
@@ -1531,21 +1690,11 @@ export const runAutoConsumption = async (
 const STOCK_ITEM_SELECT_BASE =
   "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, tamanho_porcao, na_lista, auto_adicionar_lista, consumo_frequencia, consumo_valor, data_compra, data_validade, validade_nao_aplica, ultimo_consumo_auto_em, criado_em, atualizado_em, pack_label, pack_size, product_id";
 const STOCK_ITEM_SELECT_WITH_ARCHIVED = `${STOCK_ITEM_SELECT_BASE}, archived_at`;
+const STOCK_ITEM_SELECT_WITH_AUDIT = `${STOCK_ITEM_SELECT_BASE}, archived_at, updated_by`;
 
 const isMissingArchivedAtColumnError = (
   error: { code?: string; message?: string } | null | undefined,
-): boolean => {
-  if (!error) return false;
-  const code = error.code ?? "";
-  const message = (error.message ?? "").toLowerCase();
-  if (!message.includes("archived_at")) return false;
-  return (
-    code === "42703" ||
-    code === "PGRST204" ||
-    message.includes("does not exist") ||
-    message.includes("schema cache")
-  );
-};
+): boolean => isMissingColumnError(error, ["archived_at"]);
 
 const isMissingRpcFunctionError = (
   error: { code?: string; message?: string } | null | undefined,
@@ -1564,6 +1713,19 @@ export interface GetStockItemsOptions {
   includeArchived?: boolean;
 }
 
+const enrichStockItemsWithProfileNames = async (
+  rows: StockItemRecord[],
+): Promise<StockItemRecord[]> => {
+  const profileNames = await loadProfileNamesByIds(rows.map((item) => item.updated_by));
+  if (profileNames.size === 0) return rows;
+
+  return rows.map((item) =>
+    item.updated_by
+      ? { ...item, updated_by_name: profileNames.get(item.updated_by) ?? null }
+      : item,
+  );
+};
+
 /**
  * Lists stock items for a group.
  * By default (`includeArchived: false`), archived items (`archived_at IS NOT NULL`) are excluded.
@@ -1578,7 +1740,7 @@ export const getStockItems = async (
   const includeArchived = Boolean(options?.includeArchived);
   let query = supabase
     .from("stock_items")
-    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .select(STOCK_ITEM_SELECT_WITH_AUDIT)
     .eq("group_id", groupId);
 
   if (!includeArchived) {
@@ -1587,28 +1749,63 @@ export const getStockItems = async (
 
   const { data, error } = await query.order("nome", { ascending: true });
 
+  let rows: StockItemRecord[];
   if (!error) {
-    return ((data ?? []) as StockItemRecord[]).map((item) => ({
+    rows = ((data ?? []) as StockItemRecord[]).map((item) => ({
       ...item,
       archived_at: item.archived_at ?? null,
     }));
-  }
+  } else if (isMissingAuditColumnError(error)) {
+    let noAuditQuery = supabase
+      .from("stock_items")
+      .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+      .eq("group_id", groupId);
 
-  if (!isMissingArchivedAtColumnError(error)) {
+    if (!includeArchived) {
+      noAuditQuery = noAuditQuery.is("archived_at", null);
+    }
+
+    const { data: noAuditData, error: noAuditError } = await noAuditQuery.order("nome", {
+      ascending: true,
+    });
+
+    if (!noAuditError) {
+      rows = ((noAuditData ?? []) as StockItemRecord[]).map((item) => ({
+        ...item,
+        archived_at: item.archived_at ?? null,
+      }));
+    } else if (isMissingArchivedAtColumnError(noAuditError)) {
+      const { data: fallbackData, error: fallbackError } = await supabase
+        .from("stock_items")
+        .select(STOCK_ITEM_SELECT_BASE)
+        .eq("group_id", groupId)
+        .order("nome", { ascending: true });
+
+      if (fallbackError) throw new Error(fallbackError.message);
+      rows = ((fallbackData ?? []) as StockItemRecord[]).map((item) => ({
+        ...item,
+        archived_at: null,
+      }));
+    } else {
+      throw new Error(noAuditError.message);
+    }
+  } else if (isMissingArchivedAtColumnError(error)) {
+    const { data: fallbackData, error: fallbackError } = await supabase
+      .from("stock_items")
+      .select(STOCK_ITEM_SELECT_BASE)
+      .eq("group_id", groupId)
+      .order("nome", { ascending: true });
+
+    if (fallbackError) throw new Error(fallbackError.message);
+    rows = ((fallbackData ?? []) as StockItemRecord[]).map((item) => ({
+      ...item,
+      archived_at: null,
+    }));
+  } else {
     throw new Error(error.message);
   }
 
-  const { data: fallbackData, error: fallbackError } = await supabase
-    .from("stock_items")
-    .select(STOCK_ITEM_SELECT_BASE)
-    .eq("group_id", groupId)
-    .order("nome", { ascending: true });
-
-  if (fallbackError) throw new Error(fallbackError.message);
-  return ((fallbackData ?? []) as StockItemRecord[]).map((item) => ({
-    ...item,
-    archived_at: null,
-  }));
+  return enrichStockItemsWithProfileNames(rows);
 };
 
 /**
@@ -1619,13 +1816,30 @@ export const getStockItems = async (
 export const getArchivedStockItems = async (groupId: string): Promise<StockItemRecord[]> => {
   const { data, error } = await supabase
     .from("stock_items")
-    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .select(STOCK_ITEM_SELECT_WITH_AUDIT)
     .eq("group_id", groupId)
     .not("archived_at", "is", null)
     .order("archived_at", { ascending: false });
 
   if (!error) {
-    return (data ?? []) as StockItemRecord[];
+    return enrichStockItemsWithProfileNames((data ?? []) as StockItemRecord[]);
+  }
+
+  if (isMissingAuditColumnError(error)) {
+    const { data: noAuditData, error: noAuditError } = await supabase
+      .from("stock_items")
+      .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+      .eq("group_id", groupId)
+      .not("archived_at", "is", null)
+      .order("archived_at", { ascending: false });
+
+    if (!noAuditError) {
+      return (noAuditData ?? []) as StockItemRecord[];
+    }
+    if (isMissingArchivedAtColumnError(noAuditError)) {
+      return [];
+    }
+    throw new Error(noAuditError.message);
   }
 
   if (isMissingArchivedAtColumnError(error)) {
@@ -1638,26 +1852,61 @@ export const getArchivedStockItems = async (groupId: string): Promise<StockItemR
 export const getStockItemById = async (itemId: string): Promise<StockItemRecord | null> => {
   const { data, error } = await supabase
     .from("stock_items")
-    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .select(STOCK_ITEM_SELECT_WITH_AUDIT)
     .eq("id", itemId)
     .maybeSingle();
 
+  let row: StockItemRecord | null = null;
   if (!error) {
-    return data ? ({ ...(data as StockItemRecord), archived_at: (data as StockItemRecord).archived_at ?? null }) : null;
-  }
+    row = data
+      ? { ...(data as StockItemRecord), archived_at: (data as StockItemRecord).archived_at ?? null }
+      : null;
+  } else if (isMissingAuditColumnError(error)) {
+    const { data: noAuditData, error: noAuditError } = await supabase
+      .from("stock_items")
+      .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+      .eq("id", itemId)
+      .maybeSingle();
 
-  if (!isMissingArchivedAtColumnError(error)) {
+    if (!noAuditError) {
+      row = noAuditData
+        ? {
+            ...(noAuditData as StockItemRecord),
+            archived_at: (noAuditData as StockItemRecord).archived_at ?? null,
+          }
+        : null;
+    } else if (isMissingArchivedAtColumnError(noAuditError)) {
+      const { data: fallbackData, error: fallbackError } = await supabase
+        .from("stock_items")
+        .select(STOCK_ITEM_SELECT_BASE)
+        .eq("id", itemId)
+        .maybeSingle();
+
+      if (fallbackError) throw new Error(fallbackError.message);
+      row = fallbackData ? { ...(fallbackData as StockItemRecord), archived_at: null } : null;
+    } else {
+      throw new Error(noAuditError.message);
+    }
+  } else if (isMissingArchivedAtColumnError(error)) {
+    const { data: fallbackData, error: fallbackError } = await supabase
+      .from("stock_items")
+      .select(STOCK_ITEM_SELECT_BASE)
+      .eq("id", itemId)
+      .maybeSingle();
+
+    if (fallbackError) throw new Error(fallbackError.message);
+    row = fallbackData ? { ...(fallbackData as StockItemRecord), archived_at: null } : null;
+  } else {
     throw new Error(error.message);
   }
 
-  const { data: fallbackData, error: fallbackError } = await supabase
-    .from("stock_items")
-    .select(STOCK_ITEM_SELECT_BASE)
-    .eq("id", itemId)
-    .maybeSingle();
+  if (!row || !row.updated_by) return row;
 
-  if (fallbackError) throw new Error(fallbackError.message);
-  return fallbackData ? ({ ...(fallbackData as StockItemRecord), archived_at: null }) : null;
+  const profileNames = await loadProfileNamesByIds([row.updated_by]);
+  return {
+    ...row,
+    updated_by_name: profileNames.get(row.updated_by) ?? null,
+  };
 };
 
 export const upsertStockItem = async (input: UpsertStockItemInput): Promise<StockItemRecord> => {
@@ -1688,7 +1937,7 @@ export const upsertStockItem = async (input: UpsertStockItemInput): Promise<Stoc
   const { data, error } = await supabase
     .from("stock_items")
     .upsert(payload)
-    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .select(STOCK_ITEM_SELECT_WITH_AUDIT)
     .maybeSingle();
 
   if (!error) {
@@ -1699,7 +1948,25 @@ export const upsertStockItem = async (input: UpsertStockItemInput): Promise<Stoc
     };
   }
 
-  if (!isMissingArchivedAtColumnError(error)) {
+  if (isMissingAuditColumnError(error)) {
+    const { data: noAuditData, error: noAuditError } = await supabase
+      .from("stock_items")
+      .upsert(payload)
+      .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+      .maybeSingle();
+
+    if (!noAuditError) {
+      if (!noAuditData) throw new Error("Nao foi possivel salvar item de estoque");
+      return {
+        ...(noAuditData as StockItemRecord),
+        archived_at: (noAuditData as StockItemRecord).archived_at ?? null,
+      };
+    }
+
+    if (!isMissingArchivedAtColumnError(noAuditError)) {
+      throw new Error(noAuditError.message);
+    }
+  } else if (!isMissingArchivedAtColumnError(error)) {
     throw new Error(error.message);
   }
 
@@ -1939,7 +2206,7 @@ export const setStockItemInShoppingList = async (
     .from("stock_items")
     .update({ na_lista: include })
     .eq("id", itemId)
-    .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+    .select(STOCK_ITEM_SELECT_WITH_AUDIT)
     .maybeSingle();
 
   if (!error) {
@@ -1950,7 +2217,26 @@ export const setStockItemInShoppingList = async (
     };
   }
 
-  if (!isMissingArchivedAtColumnError(error)) {
+  if (isMissingAuditColumnError(error)) {
+    const { data: noAuditData, error: noAuditError } = await supabase
+      .from("stock_items")
+      .update({ na_lista: include })
+      .eq("id", itemId)
+      .select(STOCK_ITEM_SELECT_WITH_ARCHIVED)
+      .maybeSingle();
+
+    if (!noAuditError) {
+      if (!noAuditData) throw new Error("Nao foi possivel atualizar status do item na lista");
+      return {
+        ...(noAuditData as StockItemRecord),
+        archived_at: (noAuditData as StockItemRecord).archived_at ?? null,
+      };
+    }
+
+    if (!isMissingArchivedAtColumnError(noAuditError)) {
+      throw new Error(noAuditError.message);
+    }
+  } else if (!isMissingArchivedAtColumnError(error)) {
     throw new Error(error.message);
   }
 
@@ -2323,6 +2609,117 @@ export async function getStockIncidentDetails(incidentId: string): Promise<{
     }>,
   };
 }
+
+export interface AdjustClosedListItemInput {
+  itemId: string;
+  quantidadeNum?: number | null;
+  precoUnitario?: number | null;
+  precoTotal?: number | null;
+  clearPrice?: boolean;
+  observacao?: string | null;
+}
+
+export interface AdjustClosedListItemResult {
+  item_id: string;
+  list_id: string;
+  stock_item_id: string | null;
+  lot_id: string | null;
+  movement_id: string | null;
+  previous_quantidade_num: number;
+  new_quantidade_num: number;
+  unidade: string;
+  previous_preco_total: number | null;
+  new_preco_total: number | null;
+  new_preco_unitario: number | null;
+  stock_quantity_delta: number;
+  new_stock_quantity: number | null;
+  list_total: number | null;
+  updated_by: string | null;
+}
+
+/**
+ * Edita retroativamente quantidade e/ou preco de um item comprado em uma lista ja fechada
+ * via RPC transacional `rpc_adjust_closed_list_item`, recalculando lotes, saldo de estoque,
+ * total da lista e registrando movimento de ajuste auditavel.
+ *
+ * @param input - Parametros de ajuste retroativo do item
+ * @returns Resumo do ajuste persistido no banco
+ * @throws {Error} Quando os parametros sao invalidos ou a RPC retorna erro
+ */
+export const adjustClosedListItem = async (
+  input: AdjustClosedListItemInput,
+): Promise<AdjustClosedListItemResult> => {
+  if (!input.itemId || input.itemId.trim().length === 0) {
+    throw new Error("itemId é obrigatório");
+  }
+
+  const hasQty = input.quantidadeNum !== undefined && input.quantidadeNum !== null;
+  const hasUnitPrice = input.precoUnitario !== undefined && input.precoUnitario !== null;
+  const hasTotalPrice = input.precoTotal !== undefined && input.precoTotal !== null;
+  const clearPrice = Boolean(input.clearPrice);
+
+  if (hasQty && (!Number.isFinite(input.quantidadeNum) || (input.quantidadeNum as number) <= 0)) {
+    throw new Error("Quantidade deve ser maior que zero");
+  }
+
+  if (
+    hasUnitPrice &&
+    (!Number.isFinite(input.precoUnitario) || (input.precoUnitario as number) < 0)
+  ) {
+    throw new Error("Preço unitário não pode ser negativo");
+  }
+
+  if (hasTotalPrice && (!Number.isFinite(input.precoTotal) || (input.precoTotal as number) < 0)) {
+    throw new Error("Preço total não pode ser negativo");
+  }
+
+  if (!hasQty && !hasUnitPrice && !hasTotalPrice && !clearPrice) {
+    throw new Error("Informe ao menos quantidade ou preço para ajustar o item");
+  }
+
+  const { data, error } = await supabase.rpc("rpc_adjust_closed_list_item", {
+    p_item_id: input.itemId,
+    p_quantidade_num: input.quantidadeNum ?? null,
+    p_preco_unitario: input.precoUnitario ?? null,
+    p_preco_total: input.precoTotal ?? null,
+    p_clear_price: clearPrice,
+    p_observacao: input.observacao ?? null,
+  });
+
+  if (error) throw new Error(error.message);
+
+  const raw = (data ?? {}) as Partial<AdjustClosedListItemResult>;
+  return {
+    item_id: raw.item_id ?? input.itemId,
+    list_id: raw.list_id ?? "",
+    stock_item_id: raw.stock_item_id ?? null,
+    lot_id: raw.lot_id ?? null,
+    movement_id: raw.movement_id ?? null,
+    previous_quantidade_num: Number(raw.previous_quantidade_num ?? 0),
+    new_quantidade_num: Number(raw.new_quantidade_num ?? 0),
+    unidade: raw.unidade ?? "Un",
+    previous_preco_total:
+      raw.previous_preco_total !== undefined && raw.previous_preco_total !== null
+        ? Number(raw.previous_preco_total)
+        : null,
+    new_preco_total:
+      raw.new_preco_total !== undefined && raw.new_preco_total !== null
+        ? Number(raw.new_preco_total)
+        : null,
+    new_preco_unitario:
+      raw.new_preco_unitario !== undefined && raw.new_preco_unitario !== null
+        ? Number(raw.new_preco_unitario)
+        : null,
+    stock_quantity_delta: Number(raw.stock_quantity_delta ?? 0),
+    new_stock_quantity:
+      raw.new_stock_quantity !== undefined && raw.new_stock_quantity !== null
+        ? Number(raw.new_stock_quantity)
+        : null,
+    list_total:
+      raw.list_total !== undefined && raw.list_total !== null ? Number(raw.list_total) : null,
+    updated_by: raw.updated_by ?? null,
+  };
+};
 
 export interface ExpiryAlertPreferences {
   expiryAlertDays: number;
