@@ -9,6 +9,7 @@ import { parseInlineMarkdown } from "./inlineMarkdown";
 import {
   computeExpiryWindowCutoff,
   countStockAlerts,
+  getStockExpiryBadgeInfo,
   getStockPercent,
   getStockProgressColor,
   isStockExpiring,
@@ -110,6 +111,60 @@ describe("stockStatus", () => {
         ref,
       ),
     ).toBe(false);
+  });
+
+  it("getStockExpiryBadgeInfo calcula badge conforme janela e ignora quantidade <= 0 ou nao aplicavel", () => {
+    const ref = new Date("2026-12-08T12:00:00");
+
+    expect(
+      getStockExpiryBadgeInfo(
+        { quantity: 0, validityDate: "2026-12-07" },
+        { days: 7, hours: null },
+        ref,
+      ),
+    ).toBeNull();
+    expect(
+      getStockExpiryBadgeInfo(
+        { quantity: 2, validityDate: "2026-12-07", validadeNaoAplica: true },
+        { days: 7, hours: null },
+        ref,
+      ),
+    ).toBeNull();
+    expect(
+      getStockExpiryBadgeInfo(
+        { quantity: 2, validityDate: "2026-12-07" },
+        { days: 7, hours: null },
+        ref,
+      ),
+    ).toEqual({ label: "Vencido!", variant: "error", daysRemaining: -1 });
+    expect(
+      getStockExpiryBadgeInfo(
+        { quantity: 2, validityDate: "2026-12-08" },
+        { days: 7, hours: null },
+        ref,
+      ),
+    ).toEqual({ label: "Vence hoje!", variant: "error", daysRemaining: 0 });
+    expect(
+      getStockExpiryBadgeInfo(
+        { quantity: 2, validityDate: "2026-12-20" },
+        { days: 7, hours: null },
+        ref,
+      ),
+    ).toBeNull();
+    expect(
+      getStockExpiryBadgeInfo(
+        { quantity: 2, validityDate: "2026-12-20" },
+        { days: 14, hours: null },
+        ref,
+      ),
+    ).toEqual({ label: "Vence em 12d", variant: "warning", daysRemaining: 12 });
+    expect(
+      getStockExpiryBadgeInfo(
+        { quantity: 2, validityDate: "2026-12-09T06:00:00" },
+        { days: 0, hours: 24 },
+        ref,
+      ),
+    ).toEqual({ label: "Vence em 18h", variant: "warning", daysRemaining: 1 });
   });
 });
 

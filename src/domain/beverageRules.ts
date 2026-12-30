@@ -791,6 +791,7 @@ export const computeBeverageConsumption = (
 export const computeBeverageSummary = (
   items: readonly BeverageItem[],
   now: Date = new Date(),
+  options?: BeverageAlertOptions,
 ): BeverageSummary => {
   const active = items.filter((item) => isBeverageActive(item));
   let totalUnits = 0;
@@ -815,7 +816,7 @@ export const computeBeverageSummary = (
     if (item.status === "aberta") {
       openCount += 1;
     }
-    if (getBeverageAlert(item, now).level !== "ok") {
+    if (getBeverageAlert(item, now, options).level !== "ok") {
       alertCount += 1;
     }
   }
@@ -922,6 +923,7 @@ export const filterBeverageItems = (
     search: string;
     chip: BeverageFilterChip;
     location?: BeverageStorageLocation | null;
+    alertOptions?: BeverageAlertOptions;
   },
   now: Date = new Date(),
 ): BeverageItem[] => {
@@ -975,7 +977,7 @@ export const filterBeverageItems = (
       }
 
       if (options.chip === "vencendo") {
-        return getBeverageAlert(item, now).level !== "ok";
+        return getBeverageAlert(item, now, options.alertOptions).level !== "ok";
       }
 
       if (options.chip === "por_local" && options.location) {
@@ -986,7 +988,7 @@ export const filterBeverageItems = (
     })
     .sort((a, b) => {
       const priority = (item: BeverageItem): number => {
-        const alert = getBeverageAlert(item, now);
+        const alert = getBeverageAlert(item, now, options.alertOptions);
         if (alert.level === "error") return 0;
         if (alert.level === "warning") return 1;
         if (item.status === "aberta") return 2;

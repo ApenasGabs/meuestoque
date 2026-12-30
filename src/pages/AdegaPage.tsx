@@ -15,6 +15,7 @@ import {
   formatVolumeMl,
   getRemainingDosesInCurrentUnit,
   getTotalAvailableVolumeMl,
+  type BeverageAlertOptions,
   type BeverageFilterChip,
   type BeverageItem,
   type BeverageItemInput,
@@ -28,6 +29,7 @@ import { BeverageItemModal } from "../features/beverages/components/BeverageItem
 import { sendBeverageToShoppingList } from "../services/beverageService";
 import { useAuthStore } from "../stores/authStore";
 import { useBeverageStore } from "../stores/beverageStore";
+import { useExpiryAlertStore } from "../stores/expiryAlertStore";
 import { useGroupStore } from "../stores/groupStore";
 
 const SEARCH_DEBOUNCE_MS = 200;
@@ -60,6 +62,16 @@ export const AdegaPage = (): ReactElement => {
   const navigate = useNavigate();
   const groupId = useGroupStore((state) => state.groupId);
   const userId = useAuthStore((state) => state.userId);
+  const expiryAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
+  const expiryAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
+
+  const alertOptions = useMemo<BeverageAlertOptions>(
+    () => ({
+      expiringSoonDays: expiryAlertDays,
+      openUrgentHours: expiryAlertHours,
+    }),
+    [expiryAlertDays, expiryAlertHours],
+  );
 
   const allItems = useBeverageStore((state) => state.items);
   const loading = useBeverageStore((state) => state.loading);
@@ -105,15 +117,19 @@ export const AdegaPage = (): ReactElement => {
     [allItems, groupId],
   );
 
-  const summary = useMemo(() => computeBeverageSummary(groupItems), [groupItems]);
+  const summary = useMemo(
+    () => computeBeverageSummary(groupItems, undefined, alertOptions),
+    [groupItems, alertOptions],
+  );
 
   const visibleItems = useMemo(
     () =>
       filterBeverageItems(groupItems, {
         search: debouncedSearch,
         chip: activeChip,
+        alertOptions,
       }),
-    [groupItems, debouncedSearch, activeChip],
+    [groupItems, debouncedSearch, activeChip, alertOptions],
   );
 
   const groupedByLocation = useMemo(() => {
@@ -551,6 +567,7 @@ export const AdegaPage = (): ReactElement => {
                         onSendToList={handleSendToList}
                         onEdit={handleEditItem}
                         onRequestDiscardOrDelete={setDiscardTarget}
+                        alertOptions={alertOptions}
                       />
                     ))}
                   </div>
@@ -571,6 +588,7 @@ export const AdegaPage = (): ReactElement => {
                   onSendToList={handleSendToList}
                   onEdit={handleEditItem}
                   onRequestDiscardOrDelete={setDiscardTarget}
+                  alertOptions={alertOptions}
                 />
               ))}
             </div>

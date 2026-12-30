@@ -514,11 +514,13 @@ export const getFreezerExpiryAlert = (
  *
  * @param items - Lista completa de itens do freezer do grupo
  * @param now - Data de referência opcional
+ * @param options - Limiares opcionais de dias e horas para alertas
  * @returns Totais para os cards de resumo da FreezerPage
  */
 export const computeFreezerSummary = (
   items: FreezerItem[],
   now: Date = new Date(),
+  options?: FreezerExpiryAlertOptions,
 ): FreezerSummary => {
   const activeItems = items.filter(
     (item) => item.status !== "consumido" && item.status !== "descartado",
@@ -533,7 +535,7 @@ export const computeFreezerSummary = (
     totalPortions += getTotalAvailablePortions(item);
     if (item.status === "descongelando") defrostingCount += 1;
     if (item.status === "pronto") readyCount += 1;
-    const alert = getFreezerExpiryAlert(item, now);
+    const alert = getFreezerExpiryAlert(item, now, options);
     if (alert.level === "warning" || alert.level === "error") {
       alertCount += 1;
     }
@@ -562,6 +564,7 @@ export const filterFreezerItems = (
     search: string;
     chip: FreezerFilterChip;
     compartment?: string | null;
+    alertOptions?: FreezerExpiryAlertOptions;
   },
   now: Date = new Date(),
 ): FreezerItem[] => {
@@ -591,7 +594,7 @@ export const filterFreezerItems = (
       }
 
       if (options.chip === "vencendo") {
-        const alert = getFreezerExpiryAlert(item, now);
+        const alert = getFreezerExpiryAlert(item, now, options.alertOptions);
         return alert.level === "warning" || alert.level === "error";
       }
 
@@ -611,7 +614,7 @@ export const filterFreezerItems = (
     })
     .sort((a, b) => {
       const priority = (item: FreezerItem): number => {
-        const alert = getFreezerExpiryAlert(item, now);
+        const alert = getFreezerExpiryAlert(item, now, options.alertOptions);
         if (alert.level === "error") return 0;
         if (item.status === "descongelando" || item.status === "pronto") return 1;
         if (alert.level === "warning") return 2;

@@ -22,9 +22,11 @@ import {
   getCompartmentLabel,
   getFreezerExpiryAlert,
   getTotalAvailablePortions,
+  type FreezerExpiryAlertOptions,
   type FreezerItem,
   type FreezerStatus,
 } from "../../../domain/freezerRules";
+import { useExpiryAlertStore } from "../../../stores/expiryAlertStore";
 
 interface FreezerItemCardProps {
   item: FreezerItem;
@@ -35,6 +37,7 @@ interface FreezerItemCardProps {
   onEdit: (item: FreezerItem) => void;
   onDiscard: (item: FreezerItem) => void;
   onDelete: (item: FreezerItem) => void;
+  alertOptions?: FreezerExpiryAlertOptions;
 }
 
 const getStatusBadgeVariant = (
@@ -76,10 +79,17 @@ export const FreezerItemCard = memo(({
   onEdit,
   onDiscard,
   onDelete,
+  alertOptions,
 }: FreezerItemCardProps): ReactElement => {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const storeAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
+  const storeAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
 
-  const alert = getFreezerExpiryAlert(item);
+  const alert = getFreezerExpiryAlert(
+    item,
+    undefined,
+    alertOptions ?? { expiringSoonDays: storeAlertDays, urgentHours: storeAlertHours },
+  );
   const totalPortions = getTotalAvailablePortions(item);
   const categoryLabel =
     FREEZER_CATEGORY_PRESETS[item.categoria_freezer]?.label ?? item.categoria_freezer;
