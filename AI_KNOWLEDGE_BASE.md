@@ -43,6 +43,47 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (30/12/2026) Auditoria `updated_by` e RPC Transacional de Ajuste Retroativo de Compra (GH #153 / APE-2987)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[Cliente Web / webData.ts] -->|rpc_adjust_closed_list_item| B[(Supabase Postgres)]
+    B --> C[Valida auth.uid, is_group_member, status='closed', comprado=true]
+    C --> D[Atualiza stock_lots + trg_sync_stock_item_quantity -> stock_items]
+    C --> E[Atualiza items + recalcula shopping_lists.total]
+    C --> F[Triggers set_audit_updated_by preenchem updated_by via auth.uid]
+    C --> G[Insere auditoria append-only em stock_movements]
+    A -->|loadShoppingHistory / getStockItems| H[loadProfileNamesByIds -> public.profiles]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261230_02_updated_by_and_retroactive_purchase_rpc.sql` | Adiciona `updated_by uuid` (`auth.users(id)`) em `stock_items`, `items`, `shopping_lists`, `atualizado_em` em `shopping_lists`, triggers `set_audit_updated_by`, constraints/time-travel para `ajuste_compra_*` e RPC `rpc_adjust_closed_list_item` |
+| `src/domain/retroactivePurchaseAdjustment.ts` + `.test.ts` | Validação pura de permissões (`canAdjustClosedListItem`) e cálculo determinístico de ajuste retroativo (`computeRetroactiveItemAdjustment`) |
+| `src/lib/webData.ts` + `.test.ts` | Adiciona `loadProfileNamesByIds` via `public.profiles (id, nome)`, resolução de `updated_by_name` com fallback para drift de schema e wrapper `adjustClosedListItem` |
+| `scripts/verify-supabase-schema.mjs` + `scripts/__tests__/verify-supabase-schema.test.ts` | Inclui checagens de paridade para `stock_items.updated_by`, `items.updated_by`, `shopping_lists.updated_by` e `shopping_lists.atualizado_em` |
+| `docs/ai/04_RPC_CONTRACTS.md`, `docs/ai/05_DATABASE_MAP.md` | Documenta contrato da RPC `rpc_adjust_closed_list_item` e novas colunas/tipos de auditoria |
+
+#### Lógica de Decisão
+```text
+REGRA 1: updated_by referencia auth.users(id) ON DELETE SET NULL e e preenchida automaticamente por trigger quando auth.uid() esta presente; no cliente web (src/lib/webData.ts), o nome de exibicao e resolvido via public.profiles (id, nome), nunca via auth.users.
+REGRA 2: rpc_adjust_closed_list_item aceita apenas listas com status='closed' (ativa=false) e itens com comprado=true, pertencentes a grupo do usuario (is_group_member).
+REGRA 3: Reducoes de quantidade nao podem ficar abaixo do total ja consumido do lote (quantidade_inicial - quantidade_restante) nem gerar saldo negativo em stock_items.
+REGRA 4: Movimentos de ajuste retroativo usam tipos dedicados ('ajuste_compra_entrada', 'ajuste_compra_saida', 'ajuste_compra_preco') e origem 'retroactive_adjustment' para manter o ledger append-only e rpc_get_stock_as_of precisos sem inflar metricas de consumo.
+```
+
+#### Comportamento
+- Atualizações autenticadas em `stock_items`, `items` e `shopping_lists` registram `updated_by` automaticamente via trigger.
+- A RPC `rpc_adjust_closed_list_item` corrige quantidade e/ou preço unitário/total de um item comprado em lista fechada, sincroniza lote/estoque/total da lista e grava trilha auditável em `stock_movements`.
+- `loadShoppingHistory`, `loadListItems`, `getStockItems` e `getStockItemById` resolvem `updated_by_name` via `public.profiles` e degradam com fallback caso a migration ainda não tenha sido aplicada no ambiente remoto.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` passando sem erros
+- [x] `npm test` passando
+- [x] `npm run build` concluído sem erros
+
 ### 📝 (30/12/2026) Suporte a Arquivamento e Restauração em `public.stock_items`, RPCs e Tools MCP (GH #151)
 
 #### Arquitetura

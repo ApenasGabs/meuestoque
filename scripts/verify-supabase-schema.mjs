@@ -67,6 +67,21 @@ export const REQUIRED_SCHEMA_CHECKS = [
     select: "id,archived_at",
     migration: "20261230_01_add_archived_at_to_stock_items.sql",
   },
+  {
+    table: "stock_items",
+    select: "id,updated_by",
+    migration: "20261230_02_updated_by_and_retroactive_purchase_rpc.sql",
+  },
+  {
+    table: "items",
+    select: "id,updated_by",
+    migration: "20261230_02_updated_by_and_retroactive_purchase_rpc.sql",
+  },
+  {
+    table: "shopping_lists",
+    select: "id,updated_by,atualizado_em",
+    migration: "20261230_02_updated_by_and_retroactive_purchase_rpc.sql",
+  },
 ];
 
 const SCHEMA_ERROR_CODES = new Set(["42703", "42P01", "PGRST204", "PGRST205"]);
