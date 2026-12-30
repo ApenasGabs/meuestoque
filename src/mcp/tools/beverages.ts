@@ -3,6 +3,7 @@ import {
   ALCOHOLIC_BEVERAGE_TYPES,
   ALL_BEVERAGE_TYPES,
   BEVERAGE_CLASSIFICATION_LABELS,
+  BEVERAGE_OPEN_URGENT_HOURS,
   BEVERAGE_PACKAGING_LABELS,
   BEVERAGE_STATUS_LABELS,
   BEVERAGE_STORAGE_LABELS,
@@ -21,6 +22,7 @@ import {
   NON_ALCOHOLIC_BEVERAGE_TYPES,
   parseBeverageIsoDate,
   type BeverageAlert,
+  type BeverageAlertOptions,
   type BeverageClassification,
   type BeverageItem,
   type BeveragePackaging,
@@ -32,6 +34,7 @@ import {
 import { type AuthenticatedContext } from "../auth";
 import { logServerEvent } from "../../lib/serverLogger";
 import { extractContext, extractWriteContext } from "../context";
+import { fetchUserExpiryAlertPreferences } from "../preferences";
 import {
   GROUP_ID_DESCRIPTION,
   matchesSearchQuery,
@@ -218,7 +221,11 @@ const mapRowToBeverageItem = (row: BeverageItemRow): BeverageItem => ({
   updated_at: row.updated_at,
 });
 
-const toBeverageMcpView = (item: BeverageItem, now: Date = new Date()): BeverageItemMcpView => {
+const toBeverageMcpView = (
+  item: BeverageItem,
+  now: Date = new Date(),
+  alertOptions?: BeverageAlertOptions,
+): BeverageItemMcpView => {
   const totalVolumeMl = getTotalAvailableVolumeMl(item);
   return {
     id: item.id,
@@ -253,7 +260,7 @@ const toBeverageMcpView = (item: BeverageItem, now: Date = new Date()): Beverage
     limite_consumo_aberta: item.limite_consumo_aberta,
     tags: item.tags,
     observacoes: item.observacoes,
-    alerta: getBeverageAlert(item, now),
+    alerta: getBeverageAlert(item, now, alertOptions),
   };
 };
 
@@ -1208,19 +1215,56 @@ export const registerBeverageTools = (server: unknown): void => {
     {
       title: "Get Beverage Alerts",
       description:
-        "Retorna bebidas da Adega vencidas, vencendo nos próximos 15 dias ou abertas com prazo pós-abertura expirado/urgente.",
+        "Retorna bebidas da Adega vencidas, vencendo na janela configurada (padrão: preferência do usuário ou 7 dias) ou abertas com prazo pós-abertura expirado/urgente.",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
+        expiring_in_days: z
+          .number()
+          .int()
+          .min(0)
+          .max(365)
+          .optional()
+          .describe(
+            "Janela em dias para bebidas vencendo em breve (padrão: preferência configurada no perfil do usuário ou 7 dias).",
+          ),
+        open_urgent_hours: z
+          .number()
+          .int()
+          .min(1)
+          .max(168)
+          .optional()
+          .describe(
+            "Janela curta em horas para bebidas abertas perto do limite de consumo (padrão: preferência configurada no perfil do usuário ou 24h).",
+          ),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
       const context = extractContext(extra);
       const { supabase } = context;
-      const typed = args as { group_id?: string };
+      const typed = args as {
+        group_id?: string;
+        expiring_in_days?: number;
+        open_urgent_hours?: number;
+      };
 
       const groupRes = resolveGroup(context, typed.group_id);
       if ("errorResult" in groupRes) return groupRes.errorResult;
+
+      const alertPrefs =
+        typed.expiring_in_days !== undefined && typed.open_urgent_hours !== undefined
+          ? { days: typed.expiring_in_days, hours: typed.open_urgent_hours }
+          : await fetchUserExpiryAlertPreferences(context);
+      const windowDays = typed.expiring_in_days ?? alertPrefs.days;
+      const urgentHours =
+        typed.open_urgent_hours ??
+        (typed.expiring_in_days !== undefined
+          ? BEVERAGE_OPEN_URGENT_HOURS
+          : (alertPrefs.hours ?? BEVERAGE_OPEN_URGENT_HOURS));
+      const alertOptions: BeverageAlertOptions = {
+        expiringSoonDays: windowDays,
+        openUrgentHours: urgentHours,
+      };
 
       const { data, error } = await supabase
         .from("beverage_items")
@@ -1235,6 +1279,8 @@ export const registerBeverageTools = (server: unknown): void => {
           });
           return mcpJsonResult({
             group_id: groupRes.groupId,
+            janela_dias: windowDays,
+            janela_horas_aberta: urgentHours,
             total_alertas: 0,
             criticos: 0,
             avisos: 0,
@@ -1251,9 +1297,11 @@ export const registerBeverageTools = (server: unknown): void => {
       }
 
       const now = new Date();
-      const items = ((data ?? []) as BeverageItemRow[]).map(mapRowToBeverageItem);
+      const items = ((data ?? []) as BeverageItemRow[])
+        .map(mapRowToBeverageItem)
+        .filter((item) => item.quantidade > 0);
       const alerts = items
-        .map((item) => toBeverageMcpView(item, now))
+        .map((item) => toBeverageMcpView(item, now, alertOptions))
         .filter((view) => view.alerta.level !== "ok")
         .sort((a, b) => {
           if (a.alerta.level === b.alerta.level) return 0;
@@ -1262,6 +1310,8 @@ export const registerBeverageTools = (server: unknown): void => {
 
       return mcpJsonResult({
         group_id: groupRes.groupId,
+        janela_dias: windowDays,
+        janela_horas_aberta: urgentHours,
         total_alertas: alerts.length,
         criticos: alerts.filter((a) => a.alerta.level === "error").length,
         avisos: alerts.filter((a) => a.alerta.level === "warning").length,

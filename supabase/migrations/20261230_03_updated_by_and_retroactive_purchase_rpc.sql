@@ -1,5 +1,5 @@
 -- ====================================================================
--- Migration: 20261230_01_updated_by_and_retroactive_purchase_rpc.sql
+-- Migration: 20261230_03_updated_by_and_retroactive_purchase_rpc.sql
 -- ====================================================================
 -- Refs #153 (APE-2987):
 -- 1. Adiciona coluna `updated_by uuid` (FK auth.users(id) ON DELETE SET NULL)

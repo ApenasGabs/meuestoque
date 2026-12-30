@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { computeExpiryWindowCutoff } from "../../utils/stockStatus";
 import { type AuthenticatedContext, type McpUserGroup } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
+import { fetchUserExpiryAlertPreferences } from "../preferences";
 import {
   GROUP_ID_DESCRIPTION,
   matchesSearchQuery,
@@ -293,7 +295,15 @@ export const registerStockTools = (server: unknown) => {
             "arquivados",
           ])
           .default("todos"),
-        dias_vencimento: z.number().int().min(0).max(365).default(7),
+        dias_vencimento: z
+          .number()
+          .int()
+          .min(0)
+          .max(365)
+          .optional()
+          .describe(
+            "Janela em dias para o filtro 'vencendo' (padrão: preferência configurada no perfil do usuário ou 7 dias).",
+          ),
         include_archived: z
           .boolean()
           .default(false)
@@ -316,7 +326,7 @@ export const registerStockTools = (server: unknown) => {
       const { groupId } = groupResolution;
 
       const filtro = (args as { filtro?: string }).filtro ?? "todos";
-      const diasVencimento = (args as { dias_vencimento?: number }).dias_vencimento ?? 7;
+      const explicitDays = (args as { dias_vencimento?: number }).dias_vencimento;
       const includeArchived = Boolean((args as { include_archived?: boolean }).include_archived);
 
       const typedArgs = args as {
@@ -325,6 +335,15 @@ export const registerStockTools = (server: unknown) => {
         offset?: number;
         compact?: boolean;
       };
+
+      let vencendoCutoffIsoDate: string | null = null;
+      if (filtro === "vencendo") {
+        const alertWindow =
+          explicitDays !== undefined
+            ? { days: explicitDays, hours: null }
+            : await fetchUserExpiryAlertPreferences(context);
+        vencendoCutoffIsoDate = computeExpiryWindowCutoff(alertWindow).cutoffIsoDate;
+      }
 
       const executeQuery = async (withArchivedSupport: boolean) => {
         let query = withArchivedSupport
@@ -352,13 +371,11 @@ export const registerStockTools = (server: unknown) => {
             .gt("quantidade", 0)
             .eq("validade_nao_aplica", false)
             .is("data_validade_alerta", null);
-        } else if (filtro === "vencendo") {
-          const threshold = new Date();
-          threshold.setDate(threshold.getDate() + diasVencimento);
+        } else if (filtro === "vencendo" && vencendoCutoffIsoDate) {
           query = query
             .gt("quantidade", 0)
             .eq("validade_nao_aplica", false)
-            .lte("data_validade_alerta", threshold.toISOString().slice(0, 10));
+            .lte("data_validade_alerta", vencendoCutoffIsoDate);
         } else if (filtro === "vencido") {
           const today = new Date().toISOString().slice(0, 10);
           query = query
@@ -870,7 +887,24 @@ export const registerStockTools = (server: unknown) => {
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
-        dias: z.number().int().min(0).max(90).default(7),
+        dias: z
+          .number()
+          .int()
+          .min(0)
+          .max(365)
+          .optional()
+          .describe(
+            "Janela em dias para itens a vencer (padrão: preferência configurada no perfil do usuário ou 7 dias).",
+          ),
+        horas: z
+          .number()
+          .int()
+          .min(1)
+          .max(168)
+          .optional()
+          .describe(
+            "Janela curta opcional em horas para itens altamente perecíveis (padrão: preferência configurada no perfil do usuário, se definida).",
+          ),
         apenas_vencidos: z
           .boolean()
           .default(false)
@@ -889,9 +923,27 @@ export const registerStockTools = (server: unknown) => {
       }
       const { groupId } = groupResolution;
 
-      const apenasVencidos = Boolean((args as { apenas_vencidos?: boolean }).apenas_vencidos);
-      const dias = (args as { dias?: number }).dias ?? 7;
+      const typedArgs = args as {
+        apenas_vencidos?: boolean;
+        dias?: number;
+        horas?: number;
+      };
+      const apenasVencidos = Boolean(typedArgs.apenas_vencidos);
       const today = new Date().toISOString().slice(0, 10);
+
+      let cutoffIsoDate: string | null = null;
+      if (!apenasVencidos) {
+        const alertPrefs =
+          typedArgs.dias !== undefined && typedArgs.horas !== undefined
+            ? { days: typedArgs.dias, hours: typedArgs.horas }
+            : await fetchUserExpiryAlertPreferences(context);
+        const effectiveWindow = {
+          days: typedArgs.dias ?? alertPrefs.days,
+          hours:
+            typedArgs.horas ?? (typedArgs.dias !== undefined ? null : alertPrefs.hours),
+        };
+        cutoffIsoDate = computeExpiryWindowCutoff(effectiveWindow).cutoffIsoDate;
+      }
 
       const executeExpiringQuery = async (withArchivedFilter: boolean) => {
         let baseQuery = supabase
@@ -907,10 +959,8 @@ export const registerStockTools = (server: unknown) => {
 
         if (apenasVencidos) {
           baseQuery = baseQuery.lt("data_validade_alerta", today);
-        } else {
-          const threshold = new Date();
-          threshold.setDate(threshold.getDate() + dias);
-          baseQuery = baseQuery.lte("data_validade_alerta", threshold.toISOString().slice(0, 10));
+        } else if (cutoffIsoDate) {
+          baseQuery = baseQuery.lte("data_validade_alerta", cutoffIsoDate);
         }
 
         return await baseQuery.order("data_validade_alerta", { ascending: true });

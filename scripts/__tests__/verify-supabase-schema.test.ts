@@ -90,7 +90,7 @@ describe("verify-supabase-schema", () => {
   });
 
   it("includes updated_by and shopping_lists.atualizado_em checks in REQUIRED_SCHEMA_CHECKS", () => {
-    const migration = "20261230_02_updated_by_and_retroactive_purchase_rpc.sql";
+    const migration = "20261230_03_updated_by_and_retroactive_purchase_rpc.sql";
     expect(REQUIRED_SCHEMA_CHECKS).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ table: "stock_items", select: "id,updated_by", migration }),

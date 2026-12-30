@@ -3,9 +3,9 @@ import {
   computeDefrostDeadlineIso,
   computeFreezerSummary,
   computeSuggestedFreezerExpiry,
+  DEFROST_URGENT_DAYS,
   formatLocalIsoDate,
   FREEZER_CATEGORY_PRESETS,
-  FREEZER_EXPIRING_SOON_DAYS,
   getCompartmentLabel,
   getFreezerExpiryAlert,
   getTotalAvailablePortions,
@@ -14,6 +14,7 @@ import {
   type DefrostMethod,
   type FreezerCategory,
   type FreezerExpiryAlert,
+  type FreezerExpiryAlertOptions,
   type FreezerItem,
   type FreezerOrigin,
   type FreezerPackaging,
@@ -22,6 +23,7 @@ import {
 } from "../../domain/freezerRules";
 import { type AuthenticatedContext } from "../auth";
 import { extractContext, extractWriteContext } from "../context";
+import { fetchUserExpiryAlertPreferences } from "../preferences";
 import { GROUP_ID_DESCRIPTION } from "../pagination";
 import {
   mcpDatabaseErrorResult,
@@ -188,8 +190,12 @@ const mapRowToFreezerItem = (row: FreezerItemRow): FreezerItem => ({
   updated_at: row.updated_at,
 });
 
-const formatFreezerItemForMcp = (item: FreezerItem, now: Date): FreezerItemMcpView => {
-  const alert = getFreezerExpiryAlert(item, now);
+const formatFreezerItemForMcp = (
+  item: FreezerItem,
+  now: Date,
+  alertOptions?: FreezerExpiryAlertOptions,
+): FreezerItemMcpView => {
+  const alert = getFreezerExpiryAlert(item, now, alertOptions);
   return {
     id: item.id,
     group_id: item.group_id,
@@ -977,12 +983,20 @@ export const registerFreezerTools = (server: unknown): void => {
         expiring_in_days: z
           .number()
           .int()
-          .min(1)
+          .min(0)
           .max(365)
           .optional()
-          .default(FREEZER_EXPIRING_SOON_DAYS)
           .describe(
-            "Janela em dias para alertas de itens congelados vencendo em breve (padrao: 15)",
+            "Janela em dias para alertas de itens congelados vencendo em breve (padrão: preferência configurada no perfil do usuário ou 7 dias)",
+          ),
+        urgent_hours: z
+          .number()
+          .int()
+          .min(1)
+          .max(168)
+          .optional()
+          .describe(
+            "Janela curta em horas para alertas de itens descongelando/prontos na geladeira (padrão: preferência configurada no perfil do usuário ou 24h)",
           ),
       }),
     },
@@ -995,6 +1009,7 @@ export const registerFreezerTools = (server: unknown): void => {
       const typedArgs = args as {
         group_id?: string;
         expiring_in_days?: number;
+        urgent_hours?: number;
       };
 
       const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
@@ -1003,7 +1018,21 @@ export const registerFreezerTools = (server: unknown): void => {
       }
       const { groupId, groupName } = groupResolution;
 
-      const windowDays = typedArgs.expiring_in_days ?? FREEZER_EXPIRING_SOON_DAYS;
+      const alertPrefs =
+        typedArgs.expiring_in_days !== undefined && typedArgs.urgent_hours !== undefined
+          ? { days: typedArgs.expiring_in_days, hours: typedArgs.urgent_hours }
+          : await fetchUserExpiryAlertPreferences(context);
+      const windowDays = typedArgs.expiring_in_days ?? alertPrefs.days;
+      const defaultDefrostHours = DEFROST_URGENT_DAYS * 24;
+      const urgentHours =
+        typedArgs.urgent_hours ??
+        (typedArgs.expiring_in_days !== undefined
+          ? defaultDefrostHours
+          : (alertPrefs.hours ?? defaultDefrostHours));
+      const alertOptions: FreezerExpiryAlertOptions = {
+        expiringSoonDays: windowDays,
+        urgentHours,
+      };
 
       const { data, error } = await supabase
         .from("freezer_items")
@@ -1021,7 +1050,9 @@ export const registerFreezerTools = (server: unknown): void => {
       }
 
       const now = new Date();
-      const items = ((data ?? []) as FreezerItemRow[]).map(mapRowToFreezerItem);
+      const items = ((data ?? []) as FreezerItemRow[])
+        .map(mapRowToFreezerItem)
+        .filter((item) => item.quantidade > 0);
       const summary = computeFreezerSummary(items, now);
 
       const vencidosNoFreezer: FreezerItemMcpView[] = [];
@@ -1030,13 +1061,13 @@ export const registerFreezerTools = (server: unknown): void => {
       const descongelandoUrgentes: FreezerItemMcpView[] = [];
 
       for (const item of items) {
-        const alert = getFreezerExpiryAlert(item, now);
+        const alert = getFreezerExpiryAlert(item, now, alertOptions);
 
         if (item.status === "descongelando" || item.status === "pronto") {
           if (alert.reason === "defrost_expired") {
-            descongelandoVencidos.push(formatFreezerItemForMcp(item, now));
+            descongelandoVencidos.push(formatFreezerItemForMcp(item, now, alertOptions));
           } else if (alert.reason === "defrost_urgent") {
-            descongelandoUrgentes.push(formatFreezerItemForMcp(item, now));
+            descongelandoUrgentes.push(formatFreezerItemForMcp(item, now, alertOptions));
           }
           continue;
         }
@@ -1045,9 +1076,9 @@ export const registerFreezerTools = (server: unknown): void => {
         if (daysRemaining === null) continue;
 
         if (daysRemaining <= 0) {
-          vencidosNoFreezer.push(formatFreezerItemForMcp(item, now));
+          vencidosNoFreezer.push(formatFreezerItemForMcp(item, now, alertOptions));
         } else if (daysRemaining <= windowDays) {
-          const formatted = formatFreezerItemForMcp(item, now);
+          const formatted = formatFreezerItemForMcp(item, now, alertOptions);
           if (formatted.alerta.reason === "none") {
             formatted.alerta = {
               level: "warning",
@@ -1071,6 +1102,7 @@ export const registerFreezerTools = (server: unknown): void => {
         group_id: groupId,
         group_name: groupName ?? null,
         janela_dias: windowDays,
+        janela_horas_urgencia: urgentHours,
         resumo: {
           total_itens_ativos: summary.totalItems,
           total_porcoes_disponiveis: summary.totalPortions,

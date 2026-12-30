@@ -7,12 +7,15 @@ import {
 } from "./formatters";
 import { parseInlineMarkdown } from "./inlineMarkdown";
 import {
+  computeExpiryWindowCutoff,
   countStockAlerts,
   getStockPercent,
   getStockProgressColor,
   isStockExpiring,
+  isStockItemExpiring,
   isStockLow,
   isStockOut,
+  normalizeExpiryAlertWindow,
 } from "./stockStatus";
 
 describe("stockStatus", () => {
@@ -50,6 +53,63 @@ describe("stockStatus", () => {
     expect(isStockExpiring("2026-12-15", 7, ref)).toBe(true);
     expect(isStockExpiring("2026-12-16", 7, ref)).toBe(false);
     expect(isStockExpiring(null, 7, ref)).toBe(false);
+  });
+
+  it("normaliza janela de alerta e combina dias e horas para altamente pereciveis", () => {
+    expect(normalizeExpiryAlertWindow()).toEqual({ days: 7, hours: null });
+    expect(normalizeExpiryAlertWindow({ days: 500, hours: 0 })).toEqual({
+      days: 365,
+      hours: null,
+    });
+    expect(normalizeExpiryAlertWindow({ days: 0, hours: 12 })).toEqual({
+      days: 0,
+      hours: 12,
+    });
+
+    const ref = new Date(2026, 11, 8, 18, 0, 0);
+    const shortCutoff = computeExpiryWindowCutoff({ days: 0, hours: 12 }, ref);
+    expect(shortCutoff.cutoffIsoDate).toBe("2026-12-09");
+    expect(
+      isStockExpiring("2026-12-09T04:00:00", { days: 0, hours: 12, referenceDate: ref }),
+    ).toBe(true);
+    expect(
+      isStockExpiring("2026-12-09T08:00:00", { days: 0, hours: 12, referenceDate: ref }),
+    ).toBe(false);
+  });
+
+  it("ignora itens com quantidade <= 0 ou validade_nao_aplica em isStockExpiring e isStockItemExpiring", () => {
+    const ref = new Date("2026-12-08T12:00:00");
+    expect(
+      isStockExpiring("2026-12-09", { days: 7, quantity: 0, referenceDate: ref }),
+    ).toBe(false);
+    expect(
+      isStockExpiring("2026-12-09", { days: 7, quantity: -1, referenceDate: ref }),
+    ).toBe(false);
+    expect(
+      isStockExpiring("2026-12-09", { days: 7, validadeNaoAplica: true, referenceDate: ref }),
+    ).toBe(false);
+
+    expect(
+      isStockItemExpiring(
+        { quantidade: 0, data_validade_alerta: "2026-12-09", validade_nao_aplica: false },
+        { days: 7, hours: null },
+        ref,
+      ),
+    ).toBe(false);
+    expect(
+      isStockItemExpiring(
+        { quantidade: 2, data_validade_alerta: "2026-12-20", validade_nao_aplica: false },
+        { days: 15, hours: null },
+        ref,
+      ),
+    ).toBe(true);
+    expect(
+      isStockItemExpiring(
+        { quantidade: 2, data_validade_alerta: "2026-12-09", validade_nao_aplica: true },
+        { days: 15, hours: null },
+        ref,
+      ),
+    ).toBe(false);
   });
 });
 

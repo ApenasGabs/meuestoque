@@ -18,6 +18,8 @@ import {
   createStockIncident,
   getStockIncidentDetails,
   getStockConsumptionSummary,
+  getUserExpiryAlertPreferences,
+  updateUserExpiryAlertPreferences,
   unarchiveStockItem,
   unarchiveStockItemsBulk,
 } from "./webData";
@@ -1054,5 +1056,65 @@ describe("web data helpers", () => {
         quantidadeNum: 2,
       }),
     ).rejects.toThrow("Sem permissão para editar item deste grupo");
+  });
+
+  it("getUserExpiryAlertPreferences le configuracao de profiles e faz fallback para 7 dias", async () => {
+    const maybeSingleMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: { expiry_alert_days: 14, expiry_alert_hours: 12 },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "42703", message: "column expiry_alert_days does not exist" },
+      });
+
+    vi.spyOn(supabase, "from").mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: maybeSingleMock,
+        }),
+      }),
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const loaded = await getUserExpiryAlertPreferences("user-1");
+    expect(loaded).toEqual({ expiryAlertDays: 14, expiryAlertHours: 12 });
+
+    const fallback = await getUserExpiryAlertPreferences("user-1");
+    expect(fallback).toEqual({ expiryAlertDays: 7, expiryAlertHours: null });
+  });
+
+  it("updateUserExpiryAlertPreferences valida limites e persiste em profiles", async () => {
+    await expect(
+      updateUserExpiryAlertPreferences("user-1", { expiryAlertDays: -1 }),
+    ).rejects.toThrow(/Dias de antecedência/);
+    await expect(
+      updateUserExpiryAlertPreferences("user-1", { expiryAlertDays: 7, expiryAlertHours: 200 }),
+    ).rejects.toThrow(/Janela curta em horas/);
+
+    const maybeSingleMock = vi.fn().mockResolvedValueOnce({
+      data: { expiry_alert_days: 10, expiry_alert_hours: 24 },
+      error: null,
+    });
+    const selectMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const eqMock = vi.fn().mockReturnValue({ select: selectMock });
+    const updateMock = vi.fn().mockReturnValue({ eq: eqMock });
+
+    vi.spyOn(supabase, "from").mockReturnValueOnce({
+      update: updateMock,
+    } as unknown as ReturnType<typeof supabase.from>);
+
+    const updated = await updateUserExpiryAlertPreferences("user-1", {
+      expiryAlertDays: 10,
+      expiryAlertHours: 24,
+    });
+
+    expect(updateMock).toHaveBeenCalledWith({
+      expiry_alert_days: 10,
+      expiry_alert_hours: 24,
+    });
+    expect(eqMock).toHaveBeenCalledWith("id", "user-1");
+    expect(updated).toEqual({ expiryAlertDays: 10, expiryAlertHours: 24 });
   });
 });

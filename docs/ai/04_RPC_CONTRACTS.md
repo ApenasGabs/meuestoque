@@ -208,7 +208,7 @@ Arquiva ou restaura um ou mais itens de `public.stock_items` de forma atômica e
 | `nome` | `text` |
 | `archived_at` | `timestamptz` |
 
-## `rpc_adjust_closed_list_item(...) -> jsonb` (`20261230_02_updated_by_and_retroactive_purchase_rpc.sql`)
+## `rpc_adjust_closed_list_item(...) -> jsonb` (`20261230_03_updated_by_and_retroactive_purchase_rpc.sql`)
 
 Edita retroativamente a quantidade e/ou o preço unitário/total de um item comprado em uma lista já fechada (`shopping_lists.status = 'closed'`), mantendo consistência transacional com `stock_lots`, `stock_items`, `shopping_lists.total` e `stock_movements` (GH #153).
 

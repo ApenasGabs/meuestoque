@@ -44,8 +44,8 @@ export const REQUIRED_SCHEMA_CHECKS = [
   },
   {
     table: "profiles",
-    select: "id,last_seen_app_version,last_seen_mcp_version,is_admin",
-    migration: "20261224_01_create_user_suggestions.sql",
+    select: "id,last_seen_app_version,last_seen_mcp_version,is_admin,expiry_alert_days,expiry_alert_hours",
+    migration: "20261230_02_profiles_expiry_alert_preferences.sql",
   },
   {
     table: "user_suggestions",
@@ -70,17 +70,17 @@ export const REQUIRED_SCHEMA_CHECKS = [
   {
     table: "stock_items",
     select: "id,updated_by",
-    migration: "20261230_02_updated_by_and_retroactive_purchase_rpc.sql",
+    migration: "20261230_03_updated_by_and_retroactive_purchase_rpc.sql",
   },
   {
     table: "items",
     select: "id,updated_by",
-    migration: "20261230_02_updated_by_and_retroactive_purchase_rpc.sql",
+    migration: "20261230_03_updated_by_and_retroactive_purchase_rpc.sql",
   },
   {
     table: "shopping_lists",
     select: "id,updated_by,atualizado_em",
-    migration: "20261230_02_updated_by_and_retroactive_purchase_rpc.sql",
+    migration: "20261230_03_updated_by_and_retroactive_purchase_rpc.sql",
   },
 ];
 
