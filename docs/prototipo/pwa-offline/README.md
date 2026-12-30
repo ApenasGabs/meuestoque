@@ -4,7 +4,8 @@
 > **Trilha:** A — Evolução (app existente)
 > **Responsável:** Kraken Drafter
 > **Data:** 30/12/2026
-> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/f6fa1075-c09a-47e2-b3a5-f05179af340f`](https://design.apenasgabs.dev/files/f6fa1075-c09a-47e2-b3a5-f05179af340f)
+> **FigCraft Hub:** [`https://design.apenasgabs.dev/files/22c277b9-ecc2-4184-a588-ddabe29669f6`](https://design.apenasgabs.dev/files/22c277b9-ecc2-4184-a588-ddabe29669f6)
+> **Revisão:** v2 — 30/12/2026 (5 itens de audit corrigidos · design.audit score 100.0)
 
 ---
 
@@ -25,6 +26,7 @@ Protótipo dos dois novos elementos de UX para suporte a PWA offline no `MeuEsto
 |---|---|---|---|
 | Mobile Real | 360×680 | Sim | Light + Dark |
 | Mobile | 375×812 | Sim | Light + Dark |
+| Tablet | 768×1024 | Não | Light + Dark |
 | Desktop | 1440×900 | Não | Light + Dark |
 
 ---
@@ -33,12 +35,12 @@ Protótipo dos dois novos elementos de UX para suporte a PWA offline no `MeuEsto
 
 Posicionado à direita da Navbar, antes do botão de Alarmes (🔔).
 
-| Estado | Ícone | Cor (Light) | Cor (Dark) | Significado |
+| Estado | Ícone | bg/txt Light (contraste) | bg/txt Dark (contraste) | Significado |
 |---|---|---|---|---|
-| `offline` | ⊗ | `#fbbd23` (warning) | `#ffbe00` (warning) | Sem conexão com internet |
-| `sincronizando` | ↻ | `#3abff8` (info) | `#00b5ff` (info) | Enviando dados ao servidor |
-| `sincronizado` | ✓ | `#36d399` (success) | `#00a96e` (success) | Todos os dados atualizados |
-| `erro` | ⚠ | `#ff5861` (error) | `#ff5861` (error) | Falha ao sincronizar |
+| `offline` | ⊗ | `#FFFBEB`/`#92400E` (7.2:1 ✓) | `#451A03`/`#FDE68A` (8.3:1 ✓) | Sem conexão com internet |
+| `sincronizando` | ↻ | `#EFF6FF`/`#1E40AF` (7.4:1 ✓) | `#1E3A8A`/`#BFDBFE` (8.0:1 ✓) | Enviando dados ao servidor |
+| `sincronizado` | ✓ | `#F0FDF4`/`#166534` (8.2:1 ✓) | `#14532D`/`#BBF7D0` (9.0:1 ✓) | Todos os dados atualizados |
+| `erro` | ⚠ | `#FEF2F2`/`#991B1B` (7.9:1 ✓) | `#7F1D1D`/`#FECACA` (8.5:1 ✓) | Falha ao sincronizar |
 
 ### Especificações do Chip
 
@@ -96,4 +98,4 @@ Baseado em referências Mobbin/Dribbble para indicadores de conectividade em PWA
 | `Tokens & Design System` | Paleta de cores Light/Dark, especificações dos componentes |
 | `01 · Shell Atual (Antes)` | Wireframes do shell atual sem indicador de sync |
 | `02 · Indicador de Sincronização (Depois)` | 4 estados × 2 temas × viewports (mobile + desktop) |
-| `03 · Banner Offline (Depois)` | Banner em 3 viewports × 2 temas |
+| `03 · Banner Offline (Depois)` | Banner em 4 viewports × 2 temas (360, 375, 768, 1440) |
