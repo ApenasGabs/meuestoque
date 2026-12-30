@@ -14,21 +14,33 @@ import type { InventoryProduct, InventoryShoppingListItem } from "../features/in
 import {
   addListItem,
   applyReceiptMatchToListItem,
-  deleteListItem,
-  deleteListItemsBulk,
   ensureActiveListForGroup,
   finishShoppingList,
   loadListItems,
-  toggleListItemPurchased,
-  toggleListItemUrgent,
-  updateListItemName,
-  updateListItemPrice,
-  updateListItemUnitPrice,
-  updateListItemQuantity,
-  updateListItemValidityDate,
-  updateListItemPackSize,
   type ItemRecord,
 } from "../lib/webData";
+import {
+  applyPendingListMutations,
+  getCachedListItems,
+  mutateListAddItem,
+  mutateListDeleteItem,
+  mutateListDeleteItemsBulk,
+  mutateListTogglePurchased,
+  mutateListToggleUrgent,
+  mutateListUpdateName,
+  mutateListUpdatePackSize,
+  mutateListUpdatePrice,
+  mutateListUpdateQuantity,
+  mutateListUpdateUnitPrice,
+  mutateListUpdateValidityDate,
+  saveCachedListItems,
+} from "../lib/listOfflineSupport";
+import {
+  getOfflineMutations,
+  isNavigatorOnline,
+  isOfflineOrNetworkError,
+} from "../lib/offlineQueue";
+import { useSyncStore } from "../stores/syncStore";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../stores/authStore";
 import { useGroupStore } from "../stores/groupStore";
@@ -141,9 +153,26 @@ export const ListPageNew = (): ReactElement => {
       return [];
     }
 
-    const loadedItems = await loadListItems(targetListId);
-    setShoppingItems(loadedItems);
-    return loadedItems;
+    const pendingMutations = await getOfflineMutations();
+    let baseItems: ItemRecord[];
+
+    if (!isNavigatorOnline()) {
+      baseItems = getCachedListItems(targetListId);
+    } else {
+      try {
+        baseItems = await loadListItems(targetListId);
+      } catch (loadError) {
+        if (!isOfflineOrNetworkError(loadError)) {
+          throw loadError;
+        }
+        baseItems = getCachedListItems(targetListId);
+      }
+    }
+
+    const merged = applyPendingListMutations(targetListId, baseItems, pendingMutations);
+    saveCachedListItems(targetListId, merged);
+    setShoppingItems(merged);
+    return merged;
   }, []);
 
   useEffect(() => {
@@ -151,6 +180,19 @@ export const ListPageNew = (): ReactElement => {
       navigate("/group");
     }
   }, [groupId, navigate]);
+
+  useEffect(() => {
+    if (!listId || loading) return;
+    saveCachedListItems(listId, shoppingItems);
+  }, [listId, loading, shoppingItems]);
+
+  useEffect(() => {
+    if (!listId) return;
+    const registerListener = useSyncStore.getState().registerDomainSyncListener;
+    return registerListener("list", async () => {
+      await refreshItems(listId);
+    });
+  }, [listId, refreshItems]);
 
   useEffect(() => {
     if (!groupId) return;
@@ -162,10 +204,19 @@ export const ListPageNew = (): ReactElement => {
       setError(null);
 
       try {
-        const activeListId = (await ensureActiveListForGroup(groupId)).id;
+        let activeListId = listId;
+        if (isNavigatorOnline()) {
+          try {
+            activeListId = (await ensureActiveListForGroup(groupId)).id;
+          } catch (ensureError) {
+            if (!activeListId || !isOfflineOrNetworkError(ensureError)) {
+              throw ensureError;
+            }
+          }
+        }
         if (!mounted) return;
 
-        if (listId !== activeListId) {
+        if (activeListId && listId !== activeListId) {
           setListId(activeListId);
         }
 
@@ -317,7 +368,7 @@ export const ListPageNew = (): ReactElement => {
       setError(null);
 
       try {
-        await addListItem({
+        const { item: addedItem, synced } = await mutateListAddItem({
           listId,
           nome: itemName,
           quantidade: quantityLabel,
@@ -330,16 +381,21 @@ export const ListPageNew = (): ReactElement => {
           packLabel: payload.packSize ? "pacote" : null,
         });
 
-        if (pendingEan && groupId) {
+        if (pendingEan && groupId && synced) {
           await saveEanMapping(groupId, pendingEan, itemName, payload.unit, payload.category);
           setPendingEan(null);
         }
 
-        const loadedItems = await refreshItems(listId);
-        if (groupId && payload.price !== null && payload.price > 0) {
-          void checkAlarms({ groupId, listItems: loadedItems, stockItems });
+        if (synced) {
+          const loadedItems = await refreshItems(listId);
+          if (groupId && payload.price !== null && payload.price > 0) {
+            void checkAlarms({ groupId, listItems: loadedItems, stockItems });
+          }
+          setNotice(`"${itemName}" adicionado na lista.`);
+        } else {
+          setShoppingItems((prev) => [...prev, addedItem]);
+          setNotice(`"${itemName}" salvo offline na lista.`);
         }
-        setNotice(`"${itemName}" adicionado na lista.`);
       } catch (addError) {
         setError(addError instanceof Error ? addError.message : "Falha ao adicionar item");
       } finally {
@@ -365,8 +421,7 @@ export const ListPageNew = (): ReactElement => {
       setError(null);
 
       try {
-        await toggleListItemPurchased(itemId, newPurchasedState);
-        // No need to refreshItems — the Supabase real-time channel will sync.
+        await mutateListTogglePurchased(itemId, newPurchasedState);
       } catch (toggleError) {
         // Rollback optimistic update on failure.
         setShoppingItems((prev) =>
@@ -395,7 +450,7 @@ export const ListPageNew = (): ReactElement => {
       setError(null);
 
       try {
-        await toggleListItemUrgent(itemId, newUrgentState);
+        await mutateListToggleUrgent(itemId, newUrgentState);
       } catch (toggleError) {
         setShoppingItems((prev) =>
           prev.map((item) =>
@@ -412,12 +467,17 @@ export const ListPageNew = (): ReactElement => {
     async (itemId: string): Promise<void> => {
       if (!listId) return;
 
+      const previous = shoppingItemsRef.current;
+      setShoppingItems((prev) => prev.filter((item) => item.id !== itemId));
       setError(null);
 
       try {
-        await deleteListItem(itemId);
-        await refreshItems(listId);
+        const synced = await mutateListDeleteItem(itemId);
+        if (synced) {
+          await refreshItems(listId);
+        }
       } catch (deleteError) {
+        setShoppingItems(previous);
         setError(deleteError instanceof Error ? deleteError.message : "Falha ao remover item");
       }
     },
@@ -435,10 +495,21 @@ export const ListPageNew = (): ReactElement => {
       const unit = parsed.unit || "Un";
       const quantityLabel = `${quantity} ${unit}`;
 
+      setShoppingItems((prev) =>
+        prev.map((entry) =>
+          entry.id === itemId
+            ? { ...entry, quantidade: quantityLabel, quantidade_num: quantity, unidade: unit }
+            : entry,
+        ),
+      );
+
       try {
-        await updateListItemQuantity(itemId, quantityLabel);
-        await refreshItems(listId);
+        const synced = await mutateListUpdateQuantity(itemId, quantityLabel);
+        if (synced) {
+          await refreshItems(listId);
+        }
       } catch (error) {
+        await refreshItems(listId);
         setError(error instanceof Error ? error.message : "Falha ao atualizar quantidade");
       }
     },
@@ -456,10 +527,21 @@ export const ListPageNew = (): ReactElement => {
       const quantity = parsed.quantity || 1;
       const quantityLabel = `${quantity} ${unit}`;
 
+      setShoppingItems((prev) =>
+        prev.map((entry) =>
+          entry.id === itemId
+            ? { ...entry, quantidade: quantityLabel, quantidade_num: quantity, unidade: unit }
+            : entry,
+        ),
+      );
+
       try {
-        await updateListItemQuantity(itemId, quantityLabel);
-        await refreshItems(listId);
+        const synced = await mutateListUpdateQuantity(itemId, quantityLabel);
+        if (synced) {
+          await refreshItems(listId);
+        }
       } catch (error) {
+        await refreshItems(listId);
         setError(error instanceof Error ? error.message : "Falha ao atualizar unidade");
       }
     },
@@ -482,7 +564,7 @@ export const ListPageNew = (): ReactElement => {
       setError(null);
 
       try {
-        await updateListItemName(itemId, trimmed);
+        await mutateListUpdateName(itemId, trimmed);
         setNotice(`Item renomeado para "${trimmed}".`);
       } catch (updateError) {
         setShoppingItems((prev) =>
@@ -530,7 +612,7 @@ export const ListPageNew = (): ReactElement => {
         missingItems.map((item) => {
           const neededQuantity = Math.max(item.quantidade_minima - item.quantidade, 1);
 
-          return addListItem({
+          return mutateListAddItem({
             listId,
             nome: item.nome,
             quantidade: `${neededQuantity} ${item.unidade || "un"}`,
@@ -556,14 +638,24 @@ export const ListPageNew = (): ReactElement => {
       if (!listId) return;
 
       setError(null);
+      setShoppingItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId
+            ? { ...item, preco: value, preco_total: value, preco_unitario: null }
+            : item,
+        ),
+      );
 
       try {
-        await updateListItemPrice(itemId, value);
-        const updatedItems = await refreshItems(listId);
-        if (groupId && value !== null && value > 0) {
-          void checkAlarms({ groupId, listItems: updatedItems, stockItems });
+        const synced = await mutateListUpdatePrice(itemId, value);
+        if (synced) {
+          const updatedItems = await refreshItems(listId);
+          if (groupId && value !== null && value > 0) {
+            void checkAlarms({ groupId, listItems: updatedItems, stockItems });
+          }
         }
       } catch (priceError) {
+        await refreshItems(listId);
         setError(priceError instanceof Error ? priceError.message : "Falha ao atualizar preço");
       }
     },
@@ -578,15 +670,29 @@ export const ListPageNew = (): ReactElement => {
       if (!item) return;
 
       const parsed = parseListQuantity(item.quantidade);
+      const total =
+        unitPrice !== null && parsed.quantity > 0
+          ? Math.round(unitPrice * parsed.quantity * 100) / 100
+          : null;
       setError(null);
+      setShoppingItems((prev) =>
+        prev.map((entry) =>
+          entry.id === itemId
+            ? { ...entry, preco_unitario: unitPrice, preco_total: total, preco: total }
+            : entry,
+        ),
+      );
 
       try {
-        await updateListItemUnitPrice(itemId, unitPrice, parsed.quantity);
-        const updatedItems = await refreshItems(listId);
-        if (groupId && unitPrice !== null && unitPrice > 0) {
-          void checkAlarms({ groupId, listItems: updatedItems, stockItems });
+        const synced = await mutateListUpdateUnitPrice(itemId, unitPrice, parsed.quantity);
+        if (synced) {
+          const updatedItems = await refreshItems(listId);
+          if (groupId && unitPrice !== null && unitPrice > 0) {
+            void checkAlarms({ groupId, listItems: updatedItems, stockItems });
+          }
         }
       } catch (priceError) {
+        await refreshItems(listId);
         setError(priceError instanceof Error ? priceError.message : "Falha ao atualizar preço");
       }
     },
@@ -630,10 +736,30 @@ export const ListPageNew = (): ReactElement => {
       if (!listId) return;
 
       setError(null);
+      setShoppingItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                data_validade: validityDate,
+                ...(naoAplicaValidade !== undefined
+                  ? { nao_aplica_validade: naoAplicaValidade }
+                  : {}),
+              }
+            : item,
+        ),
+      );
       try {
-        await updateListItemValidityDate(itemId, validityDate, naoAplicaValidade);
-        await refreshItems(listId);
+        const synced = await mutateListUpdateValidityDate(
+          itemId,
+          validityDate,
+          naoAplicaValidade,
+        );
+        if (synced) {
+          await refreshItems(listId);
+        }
       } catch (err) {
+        await refreshItems(listId);
         setError(err instanceof Error ? err.message : "Falha ao atualizar validade");
       }
     },
@@ -666,7 +792,7 @@ export const ListPageNew = (): ReactElement => {
       );
 
       try {
-        await updateListItemPackSize(itemId, packLabel, packSize, packUnit);
+        await mutateListUpdatePackSize(itemId, packLabel, packSize, packUnit);
       } catch (err) {
         // Rollback on error
         await refreshItems(listId);
@@ -806,7 +932,7 @@ export const ListPageNew = (): ReactElement => {
         );
         void (async () => {
           try {
-            await updateListItemName(itemId, newName);
+            await mutateListUpdateName(itemId, newName);
             fireUpdateItemUnitPrice(itemId, price);
             setNotice(`Marca trocada para "${newName}" e preço atualizado!`);
           } catch (err) {
@@ -1014,22 +1140,31 @@ export const ListPageNew = (): ReactElement => {
           onUpdateValidityDate={fireUpdateValidityDate}
           onUpdatePackSize={fireUpdatePackSize}
           onBulkRemove={async (itemIds: string[]) => {
+            const idSet = new Set(itemIds);
+            setShoppingItems((prev) => prev.filter((item) => !idSet.has(item.id)));
             try {
-              await deleteListItemsBulk(itemIds);
+              const synced = await mutateListDeleteItemsBulk(itemIds);
               setNotice(`${itemIds.length} item(ns) removido(s).`);
-              if (listId) await refreshItems(listId);
+              if (listId && synced) await refreshItems(listId);
             } catch (err) {
+              if (listId) await refreshItems(listId);
               setError(err instanceof Error ? err.message : "Falha ao remover itens");
             }
           }}
           onBulkUpdateValidity={async (itemIds, validityDate, naoAplica) => {
-            // Shopping list items use the per-item RPC since there is no
-            // bulk RPC for the items table; the list is small enough that
-            // sequential updates are acceptable.
+            const nextDate = naoAplica ? null : validityDate;
+            const idSet = new Set(itemIds);
+            setShoppingItems((prev) =>
+              prev.map((item) =>
+                idSet.has(item.id)
+                  ? { ...item, data_validade: nextDate, nao_aplica_validade: naoAplica }
+                  : item,
+              ),
+            );
             for (const id of itemIds) {
-              await updateListItemValidityDate(id, naoAplica ? null : validityDate, naoAplica);
+              await mutateListUpdateValidityDate(id, nextDate, naoAplica);
             }
-            if (listId) await refreshItems(listId);
+            if (listId && isNavigatorOnline()) await refreshItems(listId);
             setNotice(`${itemIds.length} item(ns) atualizado(s).`);
           }}
           onOpenTendaQuotes={() => setTendaDrawerOpen(true)}

@@ -313,6 +313,7 @@ export async function loadListItems(listId: string): Promise<ItemRecord[]> {
 }
 
 export interface AddListItemInput {
+  id?: string;
   listId: string;
   nome: string;
   quantidade: string;
@@ -331,10 +332,21 @@ export interface AddListItemInput {
   packUnit?: string | null;
 }
 
+const isDuplicatePrimaryKeyError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean => {
+  if (!error) return false;
+  return (
+    error.code === "23505" ||
+    (error.message ?? "").toLowerCase().includes("duplicate key value violates unique constraint")
+  );
+};
+
 export async function addListItem(input: AddListItemInput): Promise<void> {
   const parsed = parseListQuantityLabel(input.quantidade);
   const parts = extractProductParts(input.nome);
   const basePayload = {
+    ...(input.id ? { id: input.id } : {}),
     list_id: input.listId,
     nome: input.nome,
     marca: parts.brand,
@@ -360,13 +372,16 @@ export async function addListItem(input: AddListItemInput): Promise<void> {
   });
 
   if (!error) return;
+  if (input.id && isDuplicatePrimaryKeyError(error)) return;
 
   if (!isMissingUrgentColumnError(error)) {
     throw new Error(error.message);
   }
 
   const { error: fallbackError } = await supabase.from("items").insert(basePayload);
-  if (fallbackError) throw new Error(fallbackError.message);
+  if (fallbackError && !(input.id && isDuplicatePrimaryKeyError(fallbackError))) {
+    throw new Error(fallbackError.message);
+  }
 }
 
 /**
