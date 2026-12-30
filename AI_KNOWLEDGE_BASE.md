@@ -43,6 +43,51 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (30/12/2026) UI de Arquivamento e Restauração no Estoque + Bulk Mode (GH #151 / APE-2989)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[StockPageNew] -->|includeArchived: true| B[useStockStore / useInventoryFeatureWeb]
+    B --> C[StockView: chip Arquivados e Bulk Mode]
+    C --> D[ProductCard: Arquivar / card arquivado + Restaurar]
+    C --> E[ProductFormModal: acao secundaria Arquivar / Restaurar]
+    F[StockItemDetailsPage] -->|hierarquia de acoes| G[ArchiveConfirmModal + Restaurar + Excluir]
+    D --> G
+    E --> G
+    C --> G
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/components/Icons/ArchiveIcon.tsx`, `ArchiveRestoreIcon.tsx` | Ícones SVG vetoriais (Lucide `Archive` / `ArchiveRestore`) compatíveis com o sistema de ícones do projeto |
+| `src/index.css` | Tokens `--archive-surface`, `--archive-surface-hover`, `--archive-text`, `--archive-border` e utilitários `.archive-surface` / `.archive-chip` para temas Light e Dark |
+| `src/features/inventory/types.ts`, `useInventoryFeatureWeb.ts` | Adiciona `archivedAt` em `InventoryProduct`, filtro `"archived"` em `StockFilter`, `archivedProducts` e ações `archiveProduct`, `unarchiveProduct`, `archiveProductsBulk`, `unarchiveProductsBulk` |
+| `src/features/inventory/components/archiveConfirmModal/ArchiveConfirmModal.tsx` + `.test.tsx` | Modal de confirmação reutilizável (item único e lote) com ícone vetorial real e botões `Cancelar` / `Arquivar` |
+| `src/features/inventory/components/productCard/ProductCard.tsx` + `.test.tsx` | Botão `Arquivar` em cards ativos; visual atenuado para arquivados (`Arquivado`, `· Em arquivo`, barra atenuada, `Restaurar`, `Histórico`, `Remover`) |
+| `src/features/inventory/components/categorySection/CategorySection.tsx` | Propaga `onArchive` / `onRestore` para `ProductCard` |
+| `src/features/inventory/components/productFormModal/ProductFormModal.tsx` + `.test.tsx` | Ação secundária discreta `Arquivar` (com confirmação) para itens ativos e banner `Restaurar` para itens arquivados |
+| `src/features/inventory/components/stockView/StockView.tsx` + `.test.tsx`, `src/pages/StockPageNew.tsx` | Chip `Arquivados (N)` sem sobreposição, filtro dedicado com banner e grid de restauráveis, e botão `Arquivar (N)` na Linha 2 do Bulk Mode |
+| `src/pages/StockItemDetailsPage.tsx` + `.test.tsx` | Hierarquia completa de ações (`Consumir`, `+ Lista`, `Registrar perda`, `Arquivar item` / `Restaurar item`, `Excluir permanentemente`) com modais de confirmação |
+
+#### Lógica de Decisão
+```text
+REGRA 1: O filtro "Arquivados (N)" é exclusivo (ao ativar, desmarca "low/out/expiring"; ao ativar filtros ativos, sai de "archived") e só aparece quando há ao menos 1 item arquivado.
+REGRA 2: Ao restaurar ou excluir o último item arquivado, o filtro retorna automaticamente para "Todos".
+REGRA 3: Itens arquivados não exibem alertas de validade/baixo nem entram em Bulk Mode; preservam histórico de movimentos e lotes e podem ser restaurados com o mesmo saldo.
+REGRA 4: Bulk Mode mantém duas linhas de ação: Linha 1 (Definir Validade, Não se aplica) e Linha 2 (Reg. Perda, Arquivar (N), Excluir).
+```
+
+#### Comportamento
+- Usuários podem arquivar itens individualmente pelo `ProductCard`, pela `ProductFormModal`, pela `StockItemDetailsPage` ou em lote pelo `BulkMode`, sempre passando pelo `ArchiveConfirmModal`.
+- O chip `Arquivados (N)` exibe os itens arquivados em visual atenuado com badge `Arquivado` e ação primária `Restaurar`.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando
+- [x] `npm run build` concluído sem erros
+
 ### 📝 (30/12/2026) Design do Indicador de Sincronização PWA (4 Estados) e Banner Offline (GH #150 / APE-2981)
 
 #### Arquitetura

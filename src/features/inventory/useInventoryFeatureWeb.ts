@@ -18,6 +18,7 @@ import { countStockAlerts } from "../../utils/stockStatus";
  */
 interface InventoryFeatureWebState {
   products: InventoryProduct[];
+  archivedProducts: InventoryProduct[];
   categories: InventoryCategory[];
   shoppingList: InventoryShoppingListItem[];
   lowStockCount: number;
@@ -35,6 +36,10 @@ interface InventoryFeatureWebActions {
   updateProduct: (id: string, product: Omit<InventoryProduct, "id">) => Promise<void>;
   removeProduct: (id: string) => Promise<void>;
   removeProductsBulk: (itemIds: string[]) => Promise<void>;
+  archiveProduct: (id: string) => Promise<void>;
+  unarchiveProduct: (id: string) => Promise<void>;
+  archiveProductsBulk: (itemIds: string[]) => Promise<void>;
+  unarchiveProductsBulk: (itemIds: string[]) => Promise<void>;
   updateQuantity: (id: string, delta: number) => Promise<void>;
   toggleInShoppingList: (id: string, include: boolean) => Promise<void>;
 }
@@ -61,6 +66,7 @@ const mapStockItemToProduct = (item: StockItemRecord): InventoryProduct => ({
   consumeFrequency: item.consumo_frequencia as "daily" | "weekly" | "monthly",
   consumeValue: item.consumo_valor,
   lastAutoConsumedAt: item.ultimo_consumo_auto_em,
+  archivedAt: item.archived_at ?? null,
 });
 
 /**
@@ -101,14 +107,23 @@ const extractCategories = (items: StockItemRecord[]): InventoryCategory[] => {
 export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFeatureWebActions => {
   const groupId = useGroupStore((state) => state.groupId);
   const items = useStockStore((state) => state.items);
+  const archivedItems = useStockStore((state) => state.archivedItems);
   const loading = useStockStore((state) => state.loading);
   const upsertItem = useStockStore((state) => state.upsertItem);
   const updateItemQuantity = useStockStore((state) => state.updateItemQuantity);
   const removeItem = useStockStore((state) => state.removeItem);
+  const archiveStockItem = useStockStore((state) => state.archiveStockItem);
+  const unarchiveStockItem = useStockStore((state) => state.unarchiveStockItem);
+  const archiveStockItemsBulk = useStockStore((state) => state.archiveStockItemsBulk);
+  const unarchiveStockItemsBulk = useStockStore((state) => state.unarchiveStockItemsBulk);
   const toggleInShoppingListStore = useStockStore((state) => state.toggleInShoppingList);
   const lastAutoAddedItemName = useStockStore((state) => state.lastAutoAddedItemName);
 
   const products = useMemo(() => items.map(mapStockItemToProduct), [items]);
+  const archivedProducts = useMemo(
+    () => archivedItems.map(mapStockItemToProduct),
+    [archivedItems],
+  );
 
   const categories = useMemo(() => extractCategories(items), [items]);
 
@@ -192,6 +207,22 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
     await useStockStore.getState().removeItemsBulk(itemIds);
   };
 
+  const archiveProduct = async (id: string): Promise<void> => {
+    await archiveStockItem(id);
+  };
+
+  const unarchiveProduct = async (id: string): Promise<void> => {
+    await unarchiveStockItem(id);
+  };
+
+  const archiveProductsBulk = async (itemIds: string[]): Promise<void> => {
+    await archiveStockItemsBulk(itemIds);
+  };
+
+  const unarchiveProductsBulk = async (itemIds: string[]): Promise<void> => {
+    await unarchiveStockItemsBulk(itemIds);
+  };
+
   const updateQuantity = async (id: string, delta: number): Promise<void> => {
     await updateItemQuantity(id, delta, useAuthStore.getState().userId);
   };
@@ -202,6 +233,7 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
 
   return {
     products,
+    archivedProducts,
     categories,
     shoppingList,
     lowStockCount,
@@ -217,6 +249,10 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
     updateProduct,
     removeProduct,
     removeProductsBulk,
+    archiveProduct,
+    unarchiveProduct,
+    archiveProductsBulk,
+    unarchiveProductsBulk,
     updateQuantity,
     toggleInShoppingList,
   };

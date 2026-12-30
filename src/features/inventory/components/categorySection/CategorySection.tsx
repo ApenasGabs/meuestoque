@@ -17,6 +17,8 @@ interface CategorySectionProps {
   onEdit: (product: InventoryProduct) => void;
   onAddToList: (product: InventoryProduct) => void;
   onRemove: (id: string) => void;
+  onArchive?: (product: InventoryProduct) => Promise<void> | void;
+  onRestore?: (product: InventoryProduct) => Promise<void> | void;
   onConsume: (product: InventoryProduct) => void;
   onOpenCustomConsume: (product: InventoryProduct) => void;
   onCardClick?: (product: InventoryProduct) => void;
@@ -48,6 +50,8 @@ export const CategorySection = ({
   onEdit,
   onAddToList,
   onRemove,
+  onArchive,
+  onRestore,
   onConsume,
   onOpenCustomConsume,
   onCardClick,
@@ -110,6 +114,8 @@ export const CategorySection = ({
                 onEdit={onEdit}
                 onAddToList={onAddToList}
                 onRemove={onRemove}
+                onArchive={onArchive}
+                onRestore={onRestore}
                 onConsume={onConsume}
                 onOpenCustomConsume={onOpenCustomConsume}
                 onCardClick={onCardClick}

@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProductCard } from "./ProductCard";
 import type { InventoryProduct } from "../../types";
 
@@ -174,5 +174,81 @@ describe("ProductCard - layout da linha de quantidade/percentual", () => {
     );
 
     expect(screen.queryByTestId(`product-expiry-badge-${product.id}`)).not.toBeInTheDocument();
+  });
+});
+
+describe("ProductCard - Arquivar e Restaurar", () => {
+  beforeEach(() => {
+    const setDialogsOpen = (isOpen: boolean): void => {
+      document.querySelectorAll("dialog").forEach((element) => {
+        if (isOpen) {
+          element.setAttribute("open", "");
+        } else {
+          element.removeAttribute("open");
+        }
+      });
+    };
+    HTMLDialogElement.prototype.showModal = vi.fn(() => {
+      setDialogsOpen(true);
+    });
+    HTMLDialogElement.prototype.close = vi.fn(() => {
+      setDialogsOpen(false);
+    });
+  });
+
+  it("abre modal de confirmacao ao clicar em Arquivar e chama onArchive", async () => {
+    const onArchive = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ProductCard
+        product={product}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+        onArchive={onArchive}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId(`product-archive-button-${product.id}`));
+    expect(screen.getByTestId("archive-confirm-modal")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("archive-confirm-submit-btn"));
+    await waitFor(() => {
+      expect(onArchive).toHaveBeenCalledWith(product);
+    });
+  });
+
+  it("renderiza estado visual arquivado com badge, Restaurar, Excluir e Historico", async () => {
+    const onRestore = vi.fn().mockResolvedValue(undefined);
+    const onViewHistory = vi.fn();
+    const archivedProduct: InventoryProduct = {
+      ...product,
+      archivedAt: "2026-12-30T10:00:00Z",
+    };
+
+    render(
+      <ProductCard
+        product={archivedProduct}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+        onRestore={onRestore}
+        onViewHistory={onViewHistory}
+      />,
+    );
+
+    expect(screen.getByTestId(`product-archived-badge-${product.id}`)).toHaveTextContent(
+      "Arquivado",
+    );
+    expect(screen.getByText(/Em arquivo/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Consumir/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Editar/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Histórico/i }));
+    expect(onViewHistory).toHaveBeenCalledWith(archivedProduct);
+
+    fireEvent.click(screen.getByTestId(`product-restore-button-${product.id}`));
+    await waitFor(() => {
+      expect(onRestore).toHaveBeenCalledWith(archivedProduct);
+    });
   });
 });

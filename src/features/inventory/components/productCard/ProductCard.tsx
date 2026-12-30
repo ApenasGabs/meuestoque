@@ -22,6 +22,9 @@ import {
   isStockOut,
   type ExpiryAlertWindow,
 } from "../../../../utils/stockStatus";
+import { ArchiveIcon } from "../../../../components/Icons/ArchiveIcon";
+import { ArchiveRestoreIcon } from "../../../../components/Icons/ArchiveRestoreIcon";
+import { ArchiveConfirmModal } from "../archiveConfirmModal/ArchiveConfirmModal";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import { useExpiryAlertStore } from "../../../../stores/expiryAlertStore";
 import { Checkbox } from "../../../../components/Checkbox/Checkbox";
@@ -36,6 +39,8 @@ interface ProductCardProps {
   onEdit: (product: InventoryProduct) => void;
   onAddToList: (product: InventoryProduct) => void;
   onRemove: (id: string) => void;
+  onArchive?: (product: InventoryProduct) => Promise<void> | void;
+  onRestore?: (product: InventoryProduct) => Promise<void> | void;
   onConsume?: (product: InventoryProduct) => void;
   onOpenCustomConsume?: (product: InventoryProduct) => void;
   onCardClick?: (product: InventoryProduct) => void;
@@ -69,6 +74,8 @@ export const ProductCard = ({
   onEdit,
   onAddToList,
   onRemove,
+  onArchive,
+  onRestore,
   onConsume = () => undefined,
   onOpenCustomConsume = () => undefined,
   onCardClick,
@@ -82,15 +89,18 @@ export const ProductCard = ({
   const cardLongPressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cardLongPressTriggeredRef = useRef<boolean>(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState<boolean>(false);
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState<boolean>(false);
+  const [restoring, setRestoring] = useState<boolean>(false);
 
   const { isBulkMode, isSelected, toggleItemSelection, enterBulkMode } = useBulkStore();
+  const isArchived = Boolean(product.archivedAt);
   const storeAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
   const storeAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
-  const selected = isSelected(product.id);
+  const selected = !isArchived && isSelected(product.id);
 
   const isOut = isStockOut(product.quantity);
   const isLow = isStockLow(product.quantity, product.minStock);
-  const isPendingValidity = Boolean(product.needsValidity);
+  const isPendingValidity = !isArchived && Boolean(product.needsValidity);
 
   const resolvedAlertWindow: ExpiryAlertWindow = {
     days: expiryAlertWindow?.days ?? storeAlertDays,
@@ -100,14 +110,16 @@ export const ProductCard = ({
         : storeAlertHours,
   };
 
-  const expiryInfo = getStockExpiryBadgeInfo(
-    {
-      quantity: product.quantity,
-      validityDate: product.validityDate,
-      validadeNaoAplica: product.naoAplicaValidade,
-    },
-    resolvedAlertWindow,
-  );
+  const expiryInfo = isArchived
+    ? null
+    : getStockExpiryBadgeInfo(
+        {
+          quantity: product.quantity,
+          validityDate: product.validityDate,
+          validadeNaoAplica: product.naoAplicaValidade,
+        },
+        resolvedAlertWindow,
+      );
 
   const handleConsumePointerDown = (): void => {
     longPressTriggeredRef.current = false;
@@ -166,12 +178,13 @@ export const ProductCard = ({
 
   return (
     <Card
-      className={`shadow-none ${onCardClick || isBulkMode ? "cursor-pointer" : ""} ${selected ? "border-primary bg-primary/5" : isPendingValidity ? "border-error/60 bg-error/5" : isOut ? "border-error/50 bg-error/5" : isLow ? "border-warning/50 bg-warning/5" : expiryInfo?.variant === "error" ? "border-error/50 bg-error/5" : expiryInfo?.variant === "warning" ? "border-warning/50 bg-warning/5" : "border-base-300"}`}
+      className={`shadow-none ${!isArchived && (onCardClick || isBulkMode) ? "cursor-pointer" : ""} ${isArchived ? "border-base-300 bg-base-200/70" : selected ? "border-primary bg-primary/5" : isPendingValidity ? "border-error/60 bg-error/5" : isOut ? "border-error/50 bg-error/5" : isLow ? "border-warning/50 bg-warning/5" : expiryInfo?.variant === "error" ? "border-error/50 bg-error/5" : expiryInfo?.variant === "warning" ? "border-warning/50 bg-warning/5" : "border-base-300"}`}
       testId={`product-card-${product.id}`}
     >
       <CardBody
         className="p-1.5 overflow-hidden"
         onClick={() => {
+          if (isArchived) return;
           if (cardLongPressTriggeredRef.current) {
             cardLongPressTriggeredRef.current = false;
             return;
@@ -183,6 +196,7 @@ export const ProductCard = ({
           }
         }}
         onPointerDown={() => {
+          if (isArchived) return;
           cardLongPressTriggeredRef.current = false;
           cardLongPressTimeoutRef.current = setTimeout(() => {
             cardLongPressTriggeredRef.current = true;
@@ -198,6 +212,7 @@ export const ProductCard = ({
           if (cardLongPressTimeoutRef.current) clearTimeout(cardLongPressTimeoutRef.current);
         }}
         onContextMenu={(e) => {
+          if (isArchived) return;
           e.preventDefault();
           if (!isBulkMode) {
             enterBulkMode("inventory", product.id);
@@ -208,63 +223,87 @@ export const ProductCard = ({
           {/* Row 1: Name and Status Badges */}
           <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 min-w-0">
             <div className="flex items-start gap-1.5 min-w-[140px] flex-1">
-              {isBulkMode && (
+              {!isArchived && isBulkMode && (
                 <Checkbox
                   checked={selected}
                   onChange={() => toggleItemSelection(product.id)}
                   onClick={(e) => e.stopPropagation()}
                 />
               )}
-              <p className="text-sm font-bold line-clamp-2 break-words" title={product.name}>
+              <p
+                className={`text-sm font-bold line-clamp-2 break-words ${
+                  isArchived ? "text-base-content/65" : ""
+                }`}
+                title={product.name}
+              >
                 {product.name}
               </p>
             </div>
             <div className="flex flex-wrap gap-1 justify-end max-w-full">
-              {isPendingValidity && (
-                <Badge variant="error" size="sm">
-                  Validade?
-                </Badge>
-              )}
-              {isOut && (
-                <Badge variant="error" size="sm">
-                  Zerado
-                </Badge>
-              )}
-              {isLow && !isOut && (
-                <Badge variant="warning" size="sm">
-                  Baixo
-                </Badge>
-              )}
-              {expiryInfo && !isPendingValidity && (
+              {isArchived ? (
                 <Badge
-                  variant={expiryInfo.variant}
+                  variant="default"
                   size="sm"
-                  data-testid={`product-expiry-badge-${product.id}`}
+                  className="archive-surface border font-medium"
+                  data-testid={`product-archived-badge-${product.id}`}
                 >
-                  {expiryInfo.label}
+                  Arquivado
                 </Badge>
-              )}
-              {priceAlarm && (
-                <Badge
-                  variant={
-                    priceAlarm.active &&
-                    isPriceBelowTarget(priceAlarm.lastCheckedPrice, priceAlarm.targetPrice)
-                      ? "success"
-                      : "info"
-                  }
-                  size="sm"
-                >
-                  {`Alarme < ${formatCurrencyBrl(priceAlarm.targetPrice)}`}
-                </Badge>
+              ) : (
+                <>
+                  {isPendingValidity && (
+                    <Badge variant="error" size="sm">
+                      Validade?
+                    </Badge>
+                  )}
+                  {isOut && (
+                    <Badge variant="error" size="sm">
+                      Zerado
+                    </Badge>
+                  )}
+                  {isLow && !isOut && (
+                    <Badge variant="warning" size="sm">
+                      Baixo
+                    </Badge>
+                  )}
+                  {expiryInfo && !isPendingValidity && (
+                    <Badge
+                      variant={expiryInfo.variant}
+                      size="sm"
+                      data-testid={`product-expiry-badge-${product.id}`}
+                    >
+                      {expiryInfo.label}
+                    </Badge>
+                  )}
+                  {priceAlarm && (
+                    <Badge
+                      variant={
+                        priceAlarm.active &&
+                        isPriceBelowTarget(priceAlarm.lastCheckedPrice, priceAlarm.targetPrice)
+                          ? "success"
+                          : "info"
+                      }
+                      size="sm"
+                    >
+                      {`Alarme < ${formatCurrencyBrl(priceAlarm.targetPrice)}`}
+                    </Badge>
+                  )}
+                </>
               )}
             </div>
           </div>
 
           {/* Row 2: Simple Thin Progress Bar */}
           {product.minStock > 0 && !isPendingValidity && (
-            <div className="w-full h-1 bg-base-300/30 rounded-full overflow-hidden">
+            <div
+              className={`w-full h-1 bg-base-300/30 rounded-full overflow-hidden ${
+                isArchived ? "opacity-40" : ""
+              }`}
+            >
               <div
-                className={`h-full rounded-full transition-all duration-500 ${progressColor}`}
+                className={`h-full rounded-full transition-all duration-500 ${
+                  isArchived ? "bg-base-content/40" : progressColor
+                }`}
                 style={{ width: `${Math.min(stockPercent, 100)}%` }}
               />
             </div>
@@ -282,173 +321,248 @@ export const ProductCard = ({
                   {(product.quantity / product.packSize).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
                   {" "}{product.packLabel ?? "pac"}
                   {" "}<span className="text-base-content/75 text-xs">({product.quantity} {product.unit ?? "Un"})</span>
+                  {isArchived ? " · Em arquivo" : ""}
                 </span>
               ) : (
                 <span className="text-sm font-medium text-base-content/75 tracking-tighter tabular-nums">
                   {formatDecimalPtBr(product.quantity)} {product.unit ?? "Un"}
+                  {isArchived ? " · Em arquivo" : ""}
                 </span>
               )}
-              {product.minStock > 0 && !isPendingValidity && (
+              {product.minStock > 0 && !isPendingValidity && !isArchived && (
                 <span className="text-sm font-bold tabular-nums text-base-content/75 select-none">
                   {stockPercent}%
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1">
-              {/* Consume Button */}
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={isOut}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (isOut) return;
-                  handleConsumeClick();
-                }}
-                onMouseDown={(event) => {
-                  event.stopPropagation();
-                  if (isOut) return;
-                  handleConsumePointerDown();
-                }}
-                onMouseUp={(event) => {
-                  event.stopPropagation();
-                  clearLongPress();
-                }}
-                onMouseLeave={clearLongPress}
-                onTouchStart={(event) => {
-                  event.stopPropagation();
-                  if (isOut) return;
-                  handleConsumePointerDown();
-                }}
-                onTouchEnd={(event) => {
-                  event.stopPropagation();
-                  event.preventDefault();
-                  clearLongPress();
-                  if (isOut) return;
-                  if (longPressTriggeredRef.current) {
-                    longPressTriggeredRef.current = false;
-                    return;
-                  }
-                  onConsume(product);
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (isOut) return;
-                  onOpenCustomConsume(product);
-                }}
-                aria-label={`Consumir ${product.name}`}
-                className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2.5 bg-base-200 hover:bg-base-300 border border-base-300 text-xs font-semibold tabular-nums disabled:opacity-45 disabled:cursor-not-allowed"
-              >
-                Consumir -{formatDecimalPtBr(product.portionSize ?? 1)}
-              </Button>
-            </div>
+            {!isArchived && (
+              <div className="flex items-center gap-1">
+                {/* Consume Button */}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={isOut}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (isOut) return;
+                    handleConsumeClick();
+                  }}
+                  onMouseDown={(event) => {
+                    event.stopPropagation();
+                    if (isOut) return;
+                    handleConsumePointerDown();
+                  }}
+                  onMouseUp={(event) => {
+                    event.stopPropagation();
+                    clearLongPress();
+                  }}
+                  onMouseLeave={clearLongPress}
+                  onTouchStart={(event) => {
+                    event.stopPropagation();
+                    if (isOut) return;
+                    handleConsumePointerDown();
+                  }}
+                  onTouchEnd={(event) => {
+                    event.stopPropagation();
+                    event.preventDefault();
+                    clearLongPress();
+                    if (isOut) return;
+                    if (longPressTriggeredRef.current) {
+                      longPressTriggeredRef.current = false;
+                      return;
+                    }
+                    onConsume(product);
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (isOut) return;
+                    onOpenCustomConsume(product);
+                  }}
+                  aria-label={`Consumir ${product.name}`}
+                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2.5 bg-base-200 hover:bg-base-300 border border-base-300 text-xs font-semibold tabular-nums disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  Consumir -{formatDecimalPtBr(product.portionSize ?? 1)}
+                </Button>
+              </div>
+            )}
 
             {/* Icons Actions */}
             <div
               className="flex flex-wrap items-center justify-end gap-0.5 ml-auto"
               data-testid={`product-card-actions-${product.id}`}
             >
-              {isPendingValidity && onCardClick ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onCardClick(product);
-                  }}
-                  aria-label={`Definir validade de ${product.name}`}
-                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs font-semibold text-error border border-error/40"
-                >
-                  Definir validade
-                </Button>
-              ) : null}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onAddToList(product);
-                }}
-                aria-label={`Adicionar ${product.name} na lista`}
-                className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0"
-                title="Adicionar na lista"
-              >
-                <ShoppingCartOutlined className="text-base" />
-              </Button>
-              {onConfigureAlarm && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onConfigureAlarm(product);
-                  }}
-                  aria-label={`Configurar alarme de preço de ${product.name}`}
-                  className={`h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 ${
-                    priceAlarm?.active
-                      ? isPriceBelowTarget(priceAlarm.lastCheckedPrice, priceAlarm.targetPrice)
-                        ? "text-success"
-                        : "text-warning"
-                      : "opacity-70 hover:opacity-100"
-                  }`}
-                  title="Alarme de preço"
-                  data-testid={`product-alarm-button-${product.id}`}
-                >
-                  {priceAlarm?.active ? (
-                    <BellFilled className="text-base" />
-                  ) : (
-                    <BellOutlined className="text-base" />
+              {isArchived ? (
+                <>
+                  {onRestore && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={restoring}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setRestoring(true);
+                        void Promise.resolve(onRestore(product)).finally(() => {
+                          setRestoring(false);
+                        });
+                      }}
+                      aria-label={`Restaurar ${product.name}`}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 border archive-chip font-semibold gap-1.5"
+                      data-testid={`product-restore-button-${product.id}`}
+                    >
+                      <ArchiveRestoreIcon className="w-4 h-4 shrink-0" />
+                      <span>{restoring ? "Restaurando..." : "Restaurar"}</span>
+                    </Button>
                   )}
-                </Button>
+                  {onViewHistory && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onViewHistory(product);
+                      }}
+                      aria-label={`Histórico de ${product.name}`}
+                      className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 opacity-70 hover:opacity-100"
+                      title="Histórico de consumo"
+                    >
+                      <BarChartOutlined className="text-base" />
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setConfirmDeleteOpen(true);
+                    }}
+                    aria-label={`Remover ${product.name}`}
+                    className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 text-error/70 hover:text-error hover:bg-error/10"
+                    title="Remover"
+                  >
+                    <DeleteOutlined className="text-base" />
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {isPendingValidity && onCardClick ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onCardClick(product);
+                      }}
+                      aria-label={`Definir validade de ${product.name}`}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs font-semibold text-error border border-error/40"
+                    >
+                      Definir validade
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onAddToList(product);
+                    }}
+                    aria-label={`Adicionar ${product.name} na lista`}
+                    className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0"
+                    title="Adicionar na lista"
+                  >
+                    <ShoppingCartOutlined className="text-base" />
+                  </Button>
+                  {onConfigureAlarm && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onConfigureAlarm(product);
+                      }}
+                      aria-label={`Configurar alarme de preço de ${product.name}`}
+                      className={`h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 ${
+                        priceAlarm?.active
+                          ? isPriceBelowTarget(priceAlarm.lastCheckedPrice, priceAlarm.targetPrice)
+                            ? "text-success"
+                            : "text-warning"
+                          : "opacity-70 hover:opacity-100"
+                      }`}
+                      title="Alarme de preço"
+                      data-testid={`product-alarm-button-${product.id}`}
+                    >
+                      {priceAlarm?.active ? (
+                        <BellFilled className="text-base" />
+                      ) : (
+                        <BellOutlined className="text-base" />
+                      )}
+                    </Button>
+                  )}
+                  {onViewHistory && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onViewHistory(product);
+                      }}
+                      aria-label={`Histórico de ${product.name}`}
+                      className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 opacity-70 hover:opacity-100"
+                      title="Histórico de consumo"
+                    >
+                      <BarChartOutlined className="text-base" />
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onEdit(product);
+                    }}
+                    aria-label={`Editar ${product.name}`}
+                    className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 opacity-70 hover:opacity-100"
+                    title="Editar"
+                  >
+                    <EditOutlined className="text-base" />
+                  </Button>
+                  {onArchive && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setConfirmArchiveOpen(true);
+                      }}
+                      aria-label={`Arquivar ${product.name}`}
+                      className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 text-base-content/70 hover:text-base-content"
+                      title="Arquivar"
+                      data-testid={`product-archive-button-${product.id}`}
+                    >
+                      <ArchiveIcon className="w-4 h-4" />
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setConfirmDeleteOpen(true);
+                    }}
+                    aria-label={`Remover ${product.name}`}
+                    className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 text-error/60 hover:text-error hover:bg-error/10"
+                    title="Remover"
+                  >
+                    <DeleteOutlined className="text-base" />
+                  </Button>
+                </>
               )}
-              {onViewHistory && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onViewHistory(product);
-                  }}
-                  aria-label={`Histórico de ${product.name}`}
-                  className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 opacity-70 hover:opacity-100"
-                  title="Histórico de consumo"
-                >
-                  <BarChartOutlined className="text-base" />
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onEdit(product);
-                }}
-                aria-label={`Editar ${product.name}`}
-                className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 opacity-70 hover:opacity-100"
-                title="Editar"
-              >
-                <EditOutlined className="text-base" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setConfirmDeleteOpen(true);
-                }}
-                aria-label={`Remover ${product.name}`}
-                className="h-11 w-11 min-h-11 sm:h-8 sm:w-8 sm:min-h-8 p-0 text-error/60 hover:text-error hover:bg-error/10"
-                title="Remover"
-              >
-                <DeleteOutlined className="text-base" />
-              </Button>
             </div>
           </div>
 
           {/* Optional: Auto-consume mini info if exists, very subtle */}
-          {autoConsumeLabel && (
+          {!isArchived && autoConsumeLabel && (
             <div className="flex items-center gap-1 text-xs text-base-content/75 -mt-1">
               <span>{autoConsumeLabel}</span>
               {runoutDays !== null && (
@@ -460,6 +574,15 @@ export const ProductCard = ({
           )}
         </div>
       </CardBody>
+
+      {confirmArchiveOpen && onArchive && (
+        <ArchiveConfirmModal
+          open={confirmArchiveOpen}
+          onClose={() => setConfirmArchiveOpen(false)}
+          itemName={product.name}
+          onConfirm={() => onArchive(product)}
+        />
+      )}
 
       {confirmDeleteOpen && (
         <Drawer

@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { useMemo, useState, useEffect } from "react";
 import { Button } from "../../../../components/Button/Button";
 import { Drawer } from "../../../../components/Drawer/Drawer";
+import { ArchiveIcon } from "../../../../components/Icons/ArchiveIcon";
 import { Input } from "../../../../components/Input/Input";
 import type { InventoryCategory, InventoryProduct, StockFilter } from "../../types";
 import {
@@ -12,9 +13,11 @@ import {
   type ExpiryAlertWindow,
 } from "../../../../utils/stockStatus";
 import type { PriceAlarm } from "../../../../services/priceAlarmService";
+import { ArchiveConfirmModal } from "../archiveConfirmModal/ArchiveConfirmModal";
 import { CategorySection } from "../categorySection/CategorySection";
 import { ConsumptionHistoryDrawer } from "../consumptionHistory/ConsumptionHistoryDrawer";
 import { RegisterLossDrawer, type LossTargetItem } from "../loss/RegisterLossDrawer";
+import { ProductCard } from "../productCard/ProductCard";
 import { ProductFormModal } from "../productFormModal/ProductFormModal";
 import type { RegisterStockLossResult } from "../../../../lib/webData";
 import { useAuthStore } from "../../../../stores/authStore";
@@ -25,6 +28,7 @@ import { XOutlined, DeleteOutlined, WarningOutlined } from "@ant-design/icons";
 
 interface StockViewProps {
   products: InventoryProduct[];
+  archivedProducts?: InventoryProduct[];
   categories: InventoryCategory[];
   search: string;
   filters: StockFilter[];
@@ -34,6 +38,8 @@ interface StockViewProps {
   onAddProduct: (product: Omit<InventoryProduct, "id">) => void;
   onUpdateProduct: (id: string, product: Omit<InventoryProduct, "id">) => void;
   onRemoveProduct: (id: string) => void;
+  onArchiveProduct?: (id: string) => Promise<void> | void;
+  onRestoreProduct?: (id: string) => Promise<void> | void;
   onConsumeProduct?: (product: InventoryProduct, portions?: number) => void;
   onAddToShoppingList: (product: InventoryProduct) => void;
   onAddCategory: (name: string) => string;
@@ -42,6 +48,7 @@ interface StockViewProps {
     validityDate: string | null,
     naoAplica: boolean,
   ) => Promise<void>;
+  onBulkArchive?: (itemIds: string[]) => Promise<void>;
   onBulkRemove?: (itemIds: string[]) => Promise<void>;
   onLossRegistered?: (result: RegisterStockLossResult, addedToListCount: number) => void;
   groupId?: string | null;
@@ -81,6 +88,7 @@ interface StockViewProps {
  */
 export const StockView = ({
   products,
+  archivedProducts = [],
   categories,
   search,
   filters,
@@ -90,10 +98,13 @@ export const StockView = ({
   onAddProduct,
   onUpdateProduct,
   onRemoveProduct,
+  onArchiveProduct,
+  onRestoreProduct,
   onConsumeProduct = () => undefined,
   onAddToShoppingList,
   onAddCategory,
   onBulkUpdateValidity,
+  onBulkArchive,
   onBulkRemove,
   onLossRegistered,
   groupId: groupIdProp,
@@ -118,6 +129,7 @@ export const StockView = ({
   const [bulkWarningOpen, setBulkWarningOpen] = useState(false);
   const [bulkValidityDate, setBulkValidityDate] = useState("");
   const [bulkLossDrawerOpen, setBulkLossDrawerOpen] = useState(false);
+  const [bulkArchiveConfirmOpen, setBulkArchiveConfirmOpen] = useState(false);
 
   const storeGroupId = useGroupStore((state) => state.groupId);
   const userId = useAuthStore((state) => state.userId);
@@ -150,6 +162,23 @@ export const StockView = ({
   }, [scannedProductId, products, onClearScannedProduct]);
 
   const hasFilters = filters.length > 0;
+  const isArchivedFilter = filters.includes("archived");
+
+  useEffect(() => {
+    if (isArchivedFilter && inventoryBulk) {
+      exitBulkMode();
+    }
+  }, [isArchivedFilter, inventoryBulk, exitBulkMode]);
+
+  const filteredArchivedProducts = useMemo(() => {
+    const normalizedSearch = search.trim().toLowerCase();
+    return archivedProducts.filter((product) => {
+      return (
+        normalizedSearch.length === 0 ||
+        product.name.toLowerCase().includes(normalizedSearch)
+      );
+    });
+  }, [archivedProducts, search]);
 
   const pendingProducts = useMemo(() => {
     const pending = products.filter((product) => product.needsValidity);
@@ -432,6 +461,23 @@ export const StockView = ({
               >
                 Vencendo{expiringCount > 0 ? ` (${expiringCount})` : ""}
               </Button>
+              {archivedProducts.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={`rounded-full min-h-11 sm:min-h-8 px-3.5 gap-1.5 ${
+                    isArchivedFilter
+                      ? "archive-chip border font-semibold"
+                      : "border border-base-300"
+                  }`}
+                  onClick={() => onToggleFilter("archived")}
+                  data-testid="filter-archived"
+                  aria-pressed={isArchivedFilter}
+                >
+                  <ArchiveIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Arquivados ({archivedProducts.length})</span>
+                </Button>
+              )}
             </div>
           </>
         )}
@@ -440,71 +486,121 @@ export const StockView = ({
         className="flex-1 overflow-y-auto p-2 sm:p-4 space-y-3 pb-40 max-w-6xl mx-auto w-full"
         data-testid="stock-items-container"
       >
-        {pendingGroupedProducts.size > 0 && (
-          <CategorySection
-            name="Pendentes de Validade"
-            products={pendingProducts}
-            onEdit={(product) => {
-              setEditingProduct(product);
-              setOpenForm(true);
-            }}
-            onAddToList={onAddToShoppingList}
-            onRemove={onRemoveProduct}
-            onConsume={(product) => onConsumeProduct(product, 1)}
-            onOpenCustomConsume={(product) => {
-              setConsumingProduct(product);
-              setCustomPortionCount("1");
-            }}
-            onCardClick={(product) => {
-              setPendingProduct(product);
-              setPendingValidityDate(product.validityDate ?? "");
-            }}
-            onViewHistory={(product) => setHistoryProduct(product)}
-            priceAlarms={priceAlarms}
-            onConfigureAlarm={onConfigureAlarm}
-            expiryAlertWindow={resolvedAlertWindow}
-          />
-        )}
+        {isArchivedFilter ? (
+          <>
+            <div
+              className="px-3.5 py-2.5 rounded-lg border archive-surface text-xs sm:text-sm font-medium flex items-center justify-between gap-2"
+              data-testid="archived-filter-banner"
+            >
+              <span>
+                {filteredArchivedProducts.length}{" "}
+                {filteredArchivedProducts.length === 1 ? "item arquivado" : "itens arquivados"} ·
+                Filtro ativo
+              </span>
+            </div>
 
-        {groupedProducts.size === 0 ? (
-          <div className="text-center text-sm text-base-content/60 py-12">
-            Nenhum produto encontrado.
-          </div>
+            {filteredArchivedProducts.length === 0 ? (
+              <div className="text-center text-sm text-base-content/60 py-12">
+                Nenhum item arquivado encontrado.
+              </div>
+            ) : (
+              <div
+                className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"
+                data-testid="archived-products-grid"
+              >
+                {filteredArchivedProducts.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    onEdit={() => undefined}
+                    onAddToList={onAddToShoppingList}
+                    onRemove={onRemoveProduct}
+                    onRestore={
+                      onRestoreProduct
+                        ? (target) => onRestoreProduct(target.id)
+                        : undefined
+                    }
+                    onViewHistory={(target) => setHistoryProduct(target)}
+                  />
+                ))}
+              </div>
+            )}
+          </>
         ) : (
-          Array.from(groupedProducts.entries()).map(([categoryId, categoryProducts]) => {
-            const category = categories.find((entry) => entry.id === categoryId);
-
-            if (!category) {
-              return null;
-            }
-
-            return (
+          <>
+            {pendingGroupedProducts.size > 0 && (
               <CategorySection
-                key={categoryId}
-                name={category.name}
-                products={categoryProducts}
+                name="Pendentes de Validade"
+                products={pendingProducts}
                 onEdit={(product) => {
                   setEditingProduct(product);
                   setOpenForm(true);
                 }}
                 onAddToList={onAddToShoppingList}
                 onRemove={onRemoveProduct}
+                onArchive={
+                  onArchiveProduct ? (product) => onArchiveProduct(product.id) : undefined
+                }
                 onConsume={(product) => onConsumeProduct(product, 1)}
                 onOpenCustomConsume={(product) => {
                   setConsumingProduct(product);
                   setCustomPortionCount("1");
                 }}
                 onCardClick={(product) => {
-                  setEditingProduct(product);
-                  setOpenForm(true);
+                  setPendingProduct(product);
+                  setPendingValidityDate(product.validityDate ?? "");
                 }}
                 onViewHistory={(product) => setHistoryProduct(product)}
                 priceAlarms={priceAlarms}
                 onConfigureAlarm={onConfigureAlarm}
                 expiryAlertWindow={resolvedAlertWindow}
               />
-            );
-          })
+            )}
+
+            {groupedProducts.size === 0 ? (
+              <div className="text-center text-sm text-base-content/60 py-12">
+                Nenhum produto encontrado.
+              </div>
+            ) : (
+              Array.from(groupedProducts.entries()).map(([categoryId, categoryProducts]) => {
+                const category = categories.find((entry) => entry.id === categoryId);
+
+                if (!category) {
+                  return null;
+                }
+
+                return (
+                  <CategorySection
+                    key={categoryId}
+                    name={category.name}
+                    products={categoryProducts}
+                    onEdit={(product) => {
+                      setEditingProduct(product);
+                      setOpenForm(true);
+                    }}
+                    onAddToList={onAddToShoppingList}
+                    onRemove={onRemoveProduct}
+                    onArchive={
+                      onArchiveProduct ? (product) => onArchiveProduct(product.id) : undefined
+                    }
+                    onConsume={(product) => onConsumeProduct(product, 1)}
+                    onOpenCustomConsume={(product) => {
+                      setConsumingProduct(product);
+                      setCustomPortionCount("1");
+                    }}
+                    onCardClick={(product) => {
+                      setEditingProduct(product);
+                      setOpenForm(true);
+                    }}
+                    onViewHistory={(product) => setHistoryProduct(product)}
+                    priceAlarms={priceAlarms}
+                    onConfigureAlarm={onConfigureAlarm}
+                    expiryAlertWindow={resolvedAlertWindow}
+                  />
+                );
+              })
+            )}
+          </>
         )}
       </div>
       {pendingProduct && (
@@ -634,6 +730,8 @@ export const StockView = ({
           onAddProduct(product);
         }}
         onAddCategory={onAddCategory}
+        onArchive={onArchiveProduct}
+        onRestore={onRestoreProduct}
         expiryAlertWindow={resolvedAlertWindow}
       />
       {historyProduct && (
@@ -655,16 +753,6 @@ export const StockView = ({
             </p>
             <div className="grid grid-cols-2 gap-2">
               <Button
-                variant="ghost"
-                className="w-full min-h-11 border border-error/40 bg-error/10 text-error hover:bg-error hover:text-error-content font-medium gap-1.5"
-                onClick={() => setBulkLossDrawerOpen(true)}
-                disabled={selectedItems.length === 0 || !activeGroupId}
-                data-testid="bulk-register-loss-btn"
-              >
-                <WarningOutlined />
-                <span>Registrar perda</span>
-              </Button>
-              <Button
                 variant="primary"
                 className="w-full min-h-11"
                 onClick={handleBulkSetDateClick}
@@ -673,9 +761,7 @@ export const StockView = ({
               >
                 Definir Validade
               </Button>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="flex-1 relative group">
+              <div className="relative group">
                 <Button
                   variant="secondary"
                   className="w-full min-h-11 relative"
@@ -696,9 +782,31 @@ export const StockView = ({
                   </div>
                 )}
               </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
               <Button
                 variant="ghost"
-                className="min-h-11 px-4 border border-error/30 bg-error/5 text-error hover:bg-error hover:text-error-content gap-1.5"
+                className="w-full min-h-11 px-2 border border-base-300 bg-base-200/70 text-base-content hover:bg-base-300 font-medium gap-1 text-xs sm:text-sm whitespace-nowrap"
+                onClick={() => setBulkLossDrawerOpen(true)}
+                disabled={selectedItems.length === 0 || !activeGroupId}
+                data-testid="bulk-register-loss-btn"
+              >
+                <WarningOutlined />
+                <span>Reg. Perda</span>
+              </Button>
+              <Button
+                variant="ghost"
+                className="w-full min-h-11 px-2 border archive-chip font-semibold gap-1 text-xs sm:text-sm whitespace-nowrap"
+                onClick={() => setBulkArchiveConfirmOpen(true)}
+                disabled={selectedItems.length === 0 || !onBulkArchive}
+                data-testid="bulk-archive-btn"
+              >
+                <ArchiveIcon className="w-4 h-4 shrink-0" />
+                <span>Arquivar ({selectedItems.length})</span>
+              </Button>
+              <Button
+                variant="ghost"
+                className="w-full min-h-11 px-2 border border-error/30 bg-error/5 text-error hover:bg-error hover:text-error-content gap-1 text-xs sm:text-sm whitespace-nowrap"
                 onClick={handleBulkRemove}
                 disabled={selectedItems.length === 0}
                 aria-label="Remover selecionados"
@@ -710,6 +818,18 @@ export const StockView = ({
             </div>
           </div>
         </div>
+      )}
+      {bulkArchiveConfirmOpen && onBulkArchive && (
+        <ArchiveConfirmModal
+          open={bulkArchiveConfirmOpen}
+          onClose={() => setBulkArchiveConfirmOpen(false)}
+          count={selectedItems.length}
+          itemName={selectedProductsDetails[0]?.name}
+          onConfirm={async () => {
+            await onBulkArchive(selectedItems);
+            exitBulkMode();
+          }}
+        />
       )}
       {activeGroupId && (
         <RegisterLossDrawer

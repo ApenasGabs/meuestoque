@@ -5,10 +5,13 @@ import { Button } from "../../../../components/Button/Button";
 import { Checkbox } from "../../../../components/Checkbox/Checkbox";
 import { Drawer } from "../../../../components/Drawer/Drawer";
 import { Fieldset } from "../../../../components/Fieldset/Fieldset";
+import { ArchiveIcon } from "../../../../components/Icons/ArchiveIcon";
+import { ArchiveRestoreIcon } from "../../../../components/Icons/ArchiveRestoreIcon";
 import { Input } from "../../../../components/Input/Input";
 import { Label } from "../../../../components/Label/Label";
 import { Select } from "../../../../components/Select/Select";
 import type { InventoryCategory, InventoryProduct } from "../../types";
+import { ArchiveConfirmModal } from "../archiveConfirmModal/ArchiveConfirmModal";
 import { PriceHistorySection } from "../priceHistory/PriceHistorySection";
 import {
   findMatchingAlarmForItem,
@@ -38,6 +41,10 @@ interface ProductFormModalProps {
    * for a stock item that was previously flagged as "Não se aplica" (Spec Gap 7 — Undo).
    */
   onMarkPerishable?: (productId: string) => Promise<void> | void;
+  /** Optional callback to archive an existing stock item */
+  onArchive?: (productId: string) => Promise<void> | void;
+  /** Optional callback to restore an archived stock item */
+  onRestore?: (productId: string) => Promise<void> | void;
   expiryAlertWindow?: Partial<ExpiryAlertWindow>;
 }
 
@@ -93,6 +100,8 @@ export const ProductFormModal = ({
   onSave,
   onAddCategory,
   onMarkPerishable,
+  onArchive,
+  onRestore,
   expiryAlertWindow,
 }: ProductFormModalProps): ReactElement => {
   const [name, setName] = useState<string>(product?.name ?? "");
@@ -111,6 +120,8 @@ export const ProductFormModal = ({
   const [useNewCategory, setUseNewCategory] = useState<boolean>(false);
   const [newCategoryName, setNewCategoryName] = useState<string>("");
   const [customUnit, setCustomUnit] = useState<string>("");
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState<boolean>(false);
+  const [archiveActionPending, setArchiveActionPending] = useState<boolean>(false);
 
   const groupId = useGroupStore((state) => state.groupId);
   const storeAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
@@ -599,8 +610,75 @@ export const ProductFormModal = ({
           </Button>
         </div>
 
+        {product?.id && !product.archivedAt && onArchive && (
+          <div className="pt-3 border-t border-base-300 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-base-content/80">Arquivar item</p>
+              <p className="text-xs text-base-content/60">
+                Remove do estoque ativo preservando o histórico.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={archiveActionPending}
+              onClick={() => setArchiveConfirmOpen(true)}
+              className="border archive-chip gap-1.5 shrink-0 min-h-10 sm:min-h-8"
+              data-testid="product-form-archive-btn"
+            >
+              <ArchiveIcon className="w-4 h-4" />
+              <span>Arquivar</span>
+            </Button>
+          </div>
+        )}
+
+        {product?.id && Boolean(product.archivedAt) && onRestore && (
+          <div className="p-3 rounded-lg border archive-surface flex items-center justify-between gap-3">
+            <p className="text-xs font-medium">Este item está arquivado.</p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={archiveActionPending}
+              onClick={() => {
+                setArchiveActionPending(true);
+                void Promise.resolve(onRestore(product.id))
+                  .then(() => {
+                    onClose();
+                  })
+                  .finally(() => {
+                    setArchiveActionPending(false);
+                  });
+              }}
+              className="border archive-chip gap-1.5 shrink-0 min-h-10 sm:min-h-8 font-semibold"
+              data-testid="product-form-restore-btn"
+            >
+              <ArchiveRestoreIcon className="w-4 h-4" />
+              <span>{archiveActionPending ? "Restaurando..." : "Restaurar"}</span>
+            </Button>
+          </div>
+        )}
+
         {product?.id && <PriceHistorySection stockItemId={product.id} />}
       </form>
+
+      {product?.id && onArchive && (
+        <ArchiveConfirmModal
+          open={archiveConfirmOpen}
+          onClose={() => setArchiveConfirmOpen(false)}
+          itemName={product.name}
+          onConfirm={async () => {
+            setArchiveActionPending(true);
+            try {
+              await onArchive(product.id);
+              onClose();
+            } finally {
+              setArchiveActionPending(false);
+            }
+          }}
+        />
+      )}
     </Drawer>
   );
 };

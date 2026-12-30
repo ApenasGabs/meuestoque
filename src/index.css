@@ -85,6 +85,49 @@
   --color-error-content: oklch(98% 0.015 12.422);
 }
 
+:root {
+  --archive-surface: #e0e7ff;
+  --archive-surface-hover: #c7d2fe;
+  --archive-text: #3730a3;
+  --archive-border: #c7d2fe;
+}
+
+[data-theme="dark"],
+[data-theme="synthwave"],
+[data-theme="halloween"],
+[data-theme="forest"],
+[data-theme="black"],
+[data-theme="luxury"],
+[data-theme="dracula"],
+[data-theme="business"],
+[data-theme="night"],
+[data-theme="coffee"],
+[data-theme="dim"],
+[data-theme="sunset"] {
+  --archive-surface: #1e1b4b;
+  --archive-surface-hover: #312e81;
+  --archive-text: #a5b4fc;
+  --archive-border: #312e81;
+}
+
+@layer utilities {
+  .archive-surface {
+    background-color: var(--archive-surface);
+    color: var(--archive-text);
+    border-color: var(--archive-border);
+  }
+
+  .archive-chip {
+    background-color: var(--archive-surface);
+    color: var(--archive-text);
+    border-color: var(--archive-border);
+  }
+
+  .archive-chip:hover:not(:disabled) {
+    background-color: var(--archive-surface-hover);
+  }
+}
+
 /*
  * Estilos legados da experiência web (v0).
  * Ficam dentro de @layer para que utilitários do Tailwind e componentes do
