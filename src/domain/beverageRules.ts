@@ -579,6 +579,11 @@ export const computeOpenDeadlineIso = (
   return deadline.toISOString();
 };
 
+export interface BeverageAlertOptions {
+  expiringSoonDays?: number;
+  openUrgentHours?: number | null;
+}
+
 /**
  * Evaluates expiration and post-opening alerts for a beverage item.
  */
@@ -592,10 +597,22 @@ export const getBeverageAlert = (
     | "limite_consumo_aberta"
   >,
   now: Date = new Date(),
+  options?: BeverageAlertOptions,
 ): BeverageAlert => {
   if (!isBeverageActive(item)) {
     return { level: "ok", reason: "none", label: null, daysRemaining: null };
   }
+
+  const urgentHours =
+    typeof options?.openUrgentHours === "number" &&
+    Number.isFinite(options.openUrgentHours) &&
+    options.openUrgentHours > 0
+      ? options.openUrgentHours
+      : BEVERAGE_OPEN_URGENT_HOURS;
+  const expiringSoonDays =
+    typeof options?.expiringSoonDays === "number" && Number.isFinite(options.expiringSoonDays)
+      ? Math.max(0, options.expiringSoonDays)
+      : BEVERAGE_EXPIRING_SOON_DAYS;
 
   let openAlert: BeverageAlert | null = null;
   if (item.status === "aberta" && item.limite_consumo_aberta) {
@@ -611,7 +628,7 @@ export const getBeverageAlert = (
           label: "Prazo pós-abertura expirado",
           daysRemaining: diffDays,
         };
-      } else if (diffHours <= BEVERAGE_OPEN_URGENT_HOURS) {
+      } else if (diffHours <= urgentHours) {
         openAlert = {
           level: "warning",
           reason: "open_urgent",
@@ -635,7 +652,7 @@ export const getBeverageAlert = (
           label: `Vencida há ${Math.abs(diffDays)} dia(s)`,
           daysRemaining: diffDays,
         };
-      } else if (diffDays <= BEVERAGE_EXPIRING_SOON_DAYS) {
+      } else if (diffDays <= expiringSoonDays) {
         expiryAlert = {
           level: "warning",
           reason: "expiring",
@@ -774,6 +791,7 @@ export const computeBeverageConsumption = (
 export const computeBeverageSummary = (
   items: readonly BeverageItem[],
   now: Date = new Date(),
+  options?: BeverageAlertOptions,
 ): BeverageSummary => {
   const active = items.filter((item) => isBeverageActive(item));
   let totalUnits = 0;
@@ -798,7 +816,7 @@ export const computeBeverageSummary = (
     if (item.status === "aberta") {
       openCount += 1;
     }
-    if (getBeverageAlert(item, now).level !== "ok") {
+    if (getBeverageAlert(item, now, options).level !== "ok") {
       alertCount += 1;
     }
   }
@@ -905,6 +923,7 @@ export const filterBeverageItems = (
     search: string;
     chip: BeverageFilterChip;
     location?: BeverageStorageLocation | null;
+    alertOptions?: BeverageAlertOptions;
   },
   now: Date = new Date(),
 ): BeverageItem[] => {
@@ -958,7 +977,7 @@ export const filterBeverageItems = (
       }
 
       if (options.chip === "vencendo") {
-        return getBeverageAlert(item, now).level !== "ok";
+        return getBeverageAlert(item, now, options.alertOptions).level !== "ok";
       }
 
       if (options.chip === "por_local" && options.location) {
@@ -969,7 +988,7 @@ export const filterBeverageItems = (
     })
     .sort((a, b) => {
       const priority = (item: BeverageItem): number => {
-        const alert = getBeverageAlert(item, now);
+        const alert = getBeverageAlert(item, now, options.alertOptions);
         if (alert.level === "error") return 0;
         if (alert.level === "warning") return 1;
         if (item.status === "aberta") return 2;

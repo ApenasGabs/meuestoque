@@ -5,6 +5,8 @@
 !docs/prototipo/telas/*.png
 !docs/prototipo/pwa-offline/antes/*.png
 !docs/prototipo/pwa-offline/telas/*.png
+!docs/prototipo/estoque-arquivar/telas/*.png
+!public/*.png
 *.webp
 *.txt
 logs

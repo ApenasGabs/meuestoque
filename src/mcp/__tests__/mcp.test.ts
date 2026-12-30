@@ -272,6 +272,7 @@ describe("MCP Tools (Stock)", () => {
         "set_stock_quantity",
         "update_stock_item",
         "delete_stock_item",
+        "archive_stock_item",
         "find_duplicate_stock_items",
         "merge_stock_items",
       ]),
@@ -284,7 +285,8 @@ describe("MCP Tools (Stock)", () => {
     const fakeSupabase = {
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({
+        eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockResolvedValue({
           data: [{ id: "item-1", nome: "Arroz", quantidade: 5 }],
           error: null,
         }),
@@ -328,7 +330,8 @@ describe("MCP Tools (Stock)", () => {
 
   it("supports filtro 'vencido' in get_stock_items", async () => {
     const { tools } = setupStockTools();
-    const ltMock = vi.fn().mockResolvedValue({
+    const ltMock = vi.fn().mockReturnThis();
+    const isMock = vi.fn().mockResolvedValue({
       data: [
         {
           id: "item-expired",
@@ -349,6 +352,7 @@ describe("MCP Tools (Stock)", () => {
         gt: gtMock,
         eq: eqMock,
         lt: ltMock,
+        is: isMock,
       })),
     };
 
@@ -387,6 +391,7 @@ describe("MCP Tools (Stock)", () => {
         eq: vi.fn().mockReturnThis(),
         gt: gtMock,
         lt: ltMock,
+        is: vi.fn().mockReturnThis(),
       })),
     };
 
@@ -414,7 +419,8 @@ describe("MCP Tools (Stock)", () => {
     const fakeSupabase = {
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({
+        eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockResolvedValue({
           data: null,
           error: { message: "connection timeout" },
         }),
@@ -995,7 +1001,8 @@ describe("MCP Tools (Stock)", () => {
     const fakeSupabase = {
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({
+        eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockResolvedValue({
           data: [
             { id: "id-1", nome: "Leite Integral", quantidade: 4, unidade: "L" },
             { id: "id-2", nome: "leite int", quantidade: 2, unidade: "L" },
@@ -1154,7 +1161,7 @@ const setupInsightTools = () => {
 describe("MCP Issue #68 Improvements", () => {
   it("get_stock_items returns data_compra and data_validade and supports filtro 'em_estoque'", async () => {
     const { tools } = setupStockTools();
-    const gtMock = vi.fn().mockResolvedValue({
+    const isArchivedMock = vi.fn().mockResolvedValue({
       data: [
         {
           id: "item-1",
@@ -1172,6 +1179,7 @@ describe("MCP Issue #68 Improvements", () => {
       ],
       error: null,
     });
+    const gtMock = vi.fn(() => ({ is: isArchivedMock }));
     const eqMock = vi.fn(() => ({ gt: gtMock }));
     const selectMock = vi.fn(() => ({ eq: eqMock }));
     const fakeSupabase = {
@@ -1199,7 +1207,7 @@ describe("MCP Issue #68 Improvements", () => {
 
   it("get_stock_items supports filtro 'sem_validade' ignoring items without stock", async () => {
     const { tools } = setupStockTools();
-    const isMock = vi.fn().mockResolvedValue({
+    const isArchivedMock = vi.fn().mockResolvedValue({
       data: [
         {
           id: "item-no-val",
@@ -1211,6 +1219,7 @@ describe("MCP Issue #68 Improvements", () => {
       ],
       error: null,
     });
+    const isMock = vi.fn(() => ({ is: isArchivedMock }));
     const eqValidadeMock = vi.fn(() => ({ is: isMock }));
     const gtMock = vi.fn(() => ({ eq: eqValidadeMock }));
     const eqGroupMock = vi.fn(() => ({ gt: gtMock }));
@@ -1599,23 +1608,25 @@ describe("MCP Issue #68 Improvements", () => {
     const fakeSupabase = {
       from: vi.fn(() => ({
         select: vi.fn(() => ({
-          eq: vi.fn().mockResolvedValue({
-            data: [
-              {
-                id: "item-active",
-                nome: "Molho de Tomate Tradicional",
-                quantidade: 2,
-                unidade: "un",
-              },
-              {
-                id: "item-zero",
-                nome: "Molho de Tomate Tradicional",
-                quantidade: 0,
-                unidade: "un",
-              },
-            ],
-            error: null,
-          }),
+          eq: vi.fn(() => ({
+            is: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  id: "item-active",
+                  nome: "Molho de Tomate Tradicional",
+                  quantidade: 2,
+                  unidade: "un",
+                },
+                {
+                  id: "item-zero",
+                  nome: "Molho de Tomate Tradicional",
+                  quantidade: 0,
+                  unidade: "un",
+                },
+              ],
+              error: null,
+            }),
+          })),
         })),
       })),
     };
@@ -2364,6 +2375,294 @@ describe("MCP Stock Incidents (GH #115)", () => {
       p_origem: "quick_consume",
       p_criado_por: "u-test-123",
     });
+  });
+});
+
+describe("MCP Stock Archiving (GH #151)", () => {
+  it("get_stock_items supports include_archived, filtro 'arquivados', and missing archived_at fallback", async () => {
+    const { tools } = setupStockTools();
+
+    const notMock = vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: "item-arch",
+          nome: "Panetone",
+          categoria: "Sazonais",
+          quantidade: 1,
+          unidade: "Un",
+          data_validade_alerta: null,
+          archived_at: "2026-12-30T10:00:00Z",
+        },
+      ],
+      error: null,
+    });
+    const eqMock = vi.fn(() => ({
+      not: notMock,
+      is: vi.fn().mockResolvedValue({
+        data: [
+          {
+            id: "item-active",
+            nome: "Arroz",
+            categoria: "Grãos",
+            quantidade: 2,
+            unidade: "Kg",
+            data_validade_alerta: null,
+            archived_at: null,
+          },
+        ],
+        error: null,
+      }),
+    }));
+
+    const fakeSupabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: eqMock,
+        })),
+      })),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const archivedOnlyRes = await tools["get_stock_items"]({ filtro: "arquivados" }, extra);
+    expect(notMock).toHaveBeenCalledWith("archived_at", "is", null);
+    const archivedOnly = JSON.parse(archivedOnlyRes.content[0].text);
+    expect(archivedOnly.items).toEqual([
+      {
+        id: "item-arch",
+        nome: "Panetone",
+        categoria: "Sazonais",
+        quantidade: 1,
+        unidade: "Un",
+        data_validade_alerta: null,
+        archived_at: "2026-12-30T10:00:00Z",
+      },
+    ]);
+
+    // include_archived: true não chama .is/.not
+    const eqIncludeMock = vi.fn().mockResolvedValue({
+      data: [
+        { id: "item-active", nome: "Arroz", archived_at: null },
+        { id: "item-arch", nome: "Panetone", archived_at: "2026-12-30T10:00:00Z" },
+      ],
+      error: null,
+    });
+    const extraInclude = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: {
+          from: vi.fn(() => ({
+            select: vi.fn(() => ({
+              eq: eqIncludeMock,
+            })),
+          })),
+        },
+      },
+    };
+
+    const includeRes = await tools["get_stock_items"]({ include_archived: true }, extraInclude);
+    const includeParsed = JSON.parse(includeRes.content[0].text);
+    expect(includeParsed.total).toBe(2);
+
+    // Fallback quando coluna archived_at não existe no banco remoto
+    let queryCount = 0;
+    const extraFallback = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: {
+          from: vi.fn(() => ({
+            select: vi.fn(() => {
+              queryCount++;
+              if (queryCount === 1) {
+                return {
+                  eq: vi.fn(() => ({
+                    is: vi.fn().mockResolvedValue({
+                      data: null,
+                      error: { code: "42703", message: "column stock_items.archived_at does not exist" },
+                    }),
+                  })),
+                };
+              }
+              return {
+                eq: vi.fn().mockResolvedValue({
+                  data: [{ id: "item-legacy", nome: "Feijão", quantidade: 1, unidade: "Kg" }],
+                  error: null,
+                }),
+              };
+            }),
+          })),
+        },
+      },
+    };
+
+    const fallbackRes = await tools["get_stock_items"]({}, extraFallback);
+    const fallbackParsed = JSON.parse(fallbackRes.content[0].text);
+    expect(fallbackParsed.total).toBe(1);
+    expect(fallbackParsed.items[0].nome).toBe("Feijão");
+  });
+
+  it("archive_stock_item supports single/bulk archive and restore via RPC, dry_run, and validation", async () => {
+    const { tools } = setupStockTools();
+    const id1 = "11111111-1111-4111-8111-111111111111";
+    const id2 = "22222222-2222-4222-8222-222222222222";
+    const rpcMock = vi.fn().mockResolvedValue({ data: [], error: null });
+
+    const allItems = [
+      { id: id1, group_id: "g1", nome: "Panetone", quantidade: 2, unidade: "Un", archived_at: null },
+      { id: id2, group_id: "g1", nome: "Chocotone", quantidade: 1, unidade: "Un", archived_at: null },
+    ];
+    const fakeSupabase = {
+      rpc: rpcMock,
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          in: vi.fn((_col: string, ids: string[]) =>
+            Promise.resolve({
+              data: allItems.filter((item) => ids.includes(item.id)),
+              error: null,
+            }),
+          ),
+        })),
+      })),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    // dry_run não chama rpc
+    const dryRunRes = await tools["archive_stock_item"](
+      { item_ids: [id1, id2], arquivado: true, dry_run: true },
+      extra,
+    );
+    expect(rpcMock).not.toHaveBeenCalled();
+    const dryPayload = JSON.parse(dryRunRes.content[0].text);
+    expect(dryPayload.dry_run).toBe(true);
+    expect(dryPayload.action).toBe("archive_stock_item");
+    expect(dryPayload.preserves_history).toBe(true);
+    expect(dryPayload.items).toHaveLength(2);
+
+    // Arquivamento em lote via RPC
+    const archiveRes = await tools["archive_stock_item"](
+      { item_ids: [id1, id2], arquivado: true },
+      extra,
+    );
+    expect(archiveRes.isError).toBeUndefined();
+    expect(rpcMock).toHaveBeenCalledWith("rpc_archive_stock_items", {
+      p_item_ids: [id1, id2],
+      p_archived: true,
+    });
+    expect(archiveRes.content[0].text).toContain("arquivado(s) com sucesso");
+
+    // Restauração de item único via RPC
+    const restoreRes = await tools["archive_stock_item"](
+      { item_id: id1, arquivado: false },
+      extra,
+    );
+    expect(restoreRes.isError).toBeUndefined();
+    expect(rpcMock).toHaveBeenCalledWith("rpc_archive_stock_items", {
+      p_item_ids: [id1],
+      p_archived: false,
+    });
+
+    // Fallback para update direto se RPC ainda não existir (PGRST202)
+    const fallbackInMock = vi.fn().mockResolvedValue({ error: null });
+    const fallbackUpdateMock = vi.fn(() => ({ in: fallbackInMock }));
+    const fallbackExtra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: {
+          rpc: vi.fn().mockResolvedValue({
+            data: null,
+            error: { code: "PGRST202", message: "Could not find the function rpc_archive_stock_items" },
+          }),
+          from: vi.fn(() => ({
+            select: vi.fn(() => ({
+              in: vi.fn().mockResolvedValue({
+                data: [{ id: id1, group_id: "g1", nome: "Panetone", archived_at: null }],
+                error: null,
+              }),
+            })),
+            update: fallbackUpdateMock,
+          })),
+        },
+      },
+    };
+    const fallbackRes = await tools["archive_stock_item"]({ item_id: id1, arquivado: true }, fallbackExtra);
+    expect(fallbackRes.isError).toBeUndefined();
+    expect(fallbackUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ archived_at: expect.any(String) }),
+    );
+    expect(fallbackInMock).toHaveBeenCalledWith("id", [id1]);
+
+    // Read-only key bloqueada
+    const readOnlyExtra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+    await expect(tools["archive_stock_item"]({ item_id: id1 }, readOnlyExtra)).rejects.toThrow();
+
+    // Input vazio retorna INVALID_INPUT
+    const emptyRes = await tools["archive_stock_item"]({}, extra);
+    expect(emptyRes.isError).toBe(true);
+    expect(emptyRes.content[0].text).toContain("[INVALID_INPUT]");
+  });
+
+  it("update_stock_item also supports arquivado boolean field", async () => {
+    const { tools } = setupStockTools();
+    const itemId = "99240b13-7904-4f19-9784-60db8893834c";
+    const updateEqMock = vi.fn().mockResolvedValue({ error: null });
+    const updateMock = vi.fn(() => ({ eq: updateEqMock }));
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: {
+          from: vi.fn(() => ({
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: itemId, group_id: "g1", nome: "Panetone" },
+                  error: null,
+                }),
+              })),
+            })),
+            update: updateMock,
+          })),
+        },
+      },
+    };
+
+    await tools["update_stock_item"]({ item_id: itemId, arquivado: true }, extra);
+    expect(updateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ archived_at: expect.any(String) }),
+    );
+
+    await tools["update_stock_item"]({ item_id: itemId, arquivado: false }, extra);
+    expect(updateMock).toHaveBeenCalledWith({ archived_at: null });
   });
 });
 

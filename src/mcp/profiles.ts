@@ -23,6 +23,7 @@ export const CORE_PROFILE_TOOLS: readonly string[] = [
   "consume_stock_item",
   "add_stock_item",
   "update_stock_item_validity",
+  "archive_stock_item",
   "register_stock_incident",
   "list_freezer_items",
   "add_freezer_item",

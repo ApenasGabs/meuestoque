@@ -43,7 +43,7 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
-### 📝 (30/12/2026) Design do Indicador de Sincronização PWA (4 Estados) e Banner Offline (GH #150)
+### 📝 (30/12/2026) Design do Indicador de Sincronização PWA (4 Estados) e Banner Offline (GH #150 / APE-2981)
 
 #### Arquitetura
 ```mermaid
@@ -63,30 +63,30 @@ graph TD
 #### Arquivos Modificados / Criados
 | Arquivo | Mudança / Propósito |
 |---|---|
-| `docs/prototipo/pwa-offline/pwa-offline-sync-indicator.figcraft` | Protótipo FigCraft com 4 páginas (Tokens, Antes, Sync Indicator, Banner) |
+| `docs/prototipo/pwa-offline/pwa-offline-sync-indicator.figcraft` | Protótipo FigCraft v3 com 4 páginas (Tokens, Antes, Sync Indicator, Banner) e 14 variáveis Light/Dark |
 | `docs/prototipo/pwa-offline/README.md` | Documentação do protótipo e especificações de design |
-| `docs/prototipo/pwa-offline/TELAS.md` | Inventário completo de todas as telas por viewport e tema |
-| `docs/prototipo/pwa-offline/COBERTURA.md` | Matriz de cobertura 100% (36 boards) + checklist WCAG AA |
-| `docs/prototipo/pwa-offline/antes/shell-atual-antes.png` | Render do shell atual SEM indicador (referência de antes) |
-| `docs/prototipo/pwa-offline/telas/tokens-design-system.png` | Tokens de cor e especificações dos componentes |
-| `docs/prototipo/pwa-offline/telas/sync-indicator-overview.png` | 4 estados × 2 temas × viewports (mobile + desktop) |
-| `docs/prototipo/pwa-offline/telas/banner-offline-overview.png` | Banner offline em 3 viewports × 2 temas |
+| `docs/prototipo/pwa-offline/TELAS.md` | Inventário completo de todas as telas por viewport e tema (48 boards) |
+| `docs/prototipo/pwa-offline/COBERTURA.md` | Matriz de cobertura 100% (48 boards: 8 Antes + 32 Sync + 8 Banner) + checklist WCAG AA |
+| `docs/prototipo/pwa-offline/antes/shell-atual-antes.png` + `shell-antes-*.png` | Renders do shell atual SEM indicador (360/375/768/1440 × Light/Dark, incluindo `shell-antes-375-dark.png`) |
+| `docs/prototipo/pwa-offline/telas/tokens-design-system.png` | Tokens de cor Light/Dark e especificações dos componentes |
+| `docs/prototipo/pwa-offline/telas/sync-indicator-overview.png` | 4 estados × 2 temas × 4 viewports (360×680, 375×812, 768×1024, 1440×900) |
+| `docs/prototipo/pwa-offline/telas/banner-offline-overview.png` | Banner offline em 4 viewports × 2 temas |
 
 #### Lógica de Decisão
 ```text
 INDICADOR DE SYNC:
-- Posição: Navbar direita, antes do botão de Alarmes (🔔)
-- Mobile (≤375px): chip compacto com apenas ícone (42×28px visual, 44×44px toque)
-- Desktop (≥768px): chip expandido com ícone + rótulo de texto
-- 4 estados mapeados para tokens daisyUI: warning/info/success/error
+- Posição: Navbar direita, antes do botão de Alarmes
+- Mobile (360–375px): chip compacto com apenas ícone (32×28px visual, 44×44px área de toque)
+- Tablet/Desktop (768px+): chip expandido com ícone + rótulo de texto (136×28px)
+- 4 estados mapeados para tokens semânticos Light/Dark (WCAG AA >= 7.0:1): offline/sincronizando/sincronizado/erro
 - Chip usa border-radius 14px (pill shape) para diferenciação visual clara
 
 BANNER OFFLINE:
 - Trigger: navigator.onLine === false E offlineQueue.length > 0
 - NÃO bloqueante: usuário continua navegando normalmente
-- Sticky imediatamente abaixo da Navbar
+- Sticky imediatamente abaixo da Navbar (44px, full-width)
 - Acento lateral de 4px na cor warning para sinal visual rápido
-- Dismiss com área de toque mínima 44×44px
+- Dismiss transparente (sem retângulo sólido no dark mode) com área de toque mínima 44×44px
 - Exibe contagem de ações pendentes
 
 DECISÃO DE DIREÇÃO:
@@ -104,12 +104,223 @@ DECISÃO DE DIREÇÃO:
 - O banner some quando `navigator.onLine === true` ou quando o usuário fecha (dismiss)
 
 #### Checklist de Aceite
-- [x] 36 boards FigCraft publicados no Hub (`f6fa1075-c09a-47e2-b3a5-f05179af340f`)
-- [x] Cobertura 100%: 4 estados × 2 temas × 3 viewports (mobile 360, 375 + desktop 1440)
+- [x] 48 boards FigCraft publicados no Hub (`fb43f51a-cd07-4167-aa9b-2f5598ec1549`)
+- [x] Cobertura 100%: 8 Shell Antes + 32 Sync Indicator (4 estados × 4 viewports × 2 temas) + 8 Banner Offline (4 viewports × 2 temas)
 - [x] Área de toque ≥ 44×44px em todos os elementos interativos mobile
 - [x] Contraste WCAG AA (≥ 4.5:1) em todos os pares fundo/texto
-- [x] Bottom navigation preservada (5 abas: Lista, Estoque, Congelados, Adega, Perfil)
+- [x] Navegação preservada com 5 abas (`Lista`, `Estoque`, `Congelados`, `Adega`, `Perfil`) sem sidebar
 - [x] Docs exportados em `docs/prototipo/pwa-offline/` (README, TELAS, COBERTURA + PNGs)
+
+### 📝 (30/12/2026) UI de Preferências Configuráveis de Alerta de Validade em `/profile` e Integração em Estoque, Freezer e Adega (Closes #152)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["ProfilePage + ExpiryAlertSettings (/profile)"] --> B["useExpiryAlertStore (Zustand + localStorage + webData.ts)"]
+    C["ComprasWebShell (load on auth + nav badges)"] --> B
+    B --> D["StockView + ProductCard + ProductFormModal (isStockItemExpiring, getStockExpiryBadgeInfo)"]
+    B --> E["FreezerPage + FreezerItemCard (computeFreezerSummary, filterFreezerItems, getFreezerExpiryAlert)"]
+    B --> F["AdegaPage + BeverageItemCard (computeBeverageSummary, filterBeverageItems, getBeverageAlert)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/stores/expiryAlertStore.ts` + `.test.ts` | Store Zustand com hidratação por cache local, sincronização via `getUserExpiryAlertPreferences`/`updateUserExpiryAlertPreferences` e rollback em falha |
+| `src/components/ExpiryAlertSettings/ExpiryAlertSettings.tsx` | Card "Alertas de Validade" com presets de dias (`3d`, `5d`, `7d`, `14d`, `30d`) e janela curta em horas (`12h`, `24h`, `48h`, `72h`) com toggle e `data-testid` |
+| `src/pages/ProfilePage.tsx` + `.test.tsx` | Integra `ExpiryAlertSettings` em grid responsivo (1/2/3 colunas) logo após "Preferências do app" e limpa preferências ao sair |
+| `src/utils/stockStatus.ts` + `.test.ts` | Adiciona `EXPIRY_ALERT_DAY_PRESETS`, `EXPIRY_ALERT_HOUR_PRESETS`, `getStockExpiryBadgeInfo` e suporte a `naoAplicaValidade` em `StockExpiringItemCandidate` |
+| `src/features/inventory/useInventoryFeatureWeb.ts` | Mapeia `naoAplicaValidade` (`validade_nao_aplica`) para `InventoryProduct` |
+| `src/features/inventory/components/stockView/StockView.tsx`, `CategorySection.tsx`, `ProductCard.tsx`, `ProductFormModal.tsx` + testes | Conectam `useExpiryAlertStore` nos contadores (`expiringCount`), chip `Vencendo`, badges de card e preview no modal, ignorando `quantidade <= 0` e não perecíveis |
+| `src/domain/freezerRules.ts`, `src/features/freezer/components/FreezerItemCard.tsx`, `src/pages/FreezerPage.tsx` + `.test.tsx` | Aceita `FreezerExpiryAlertOptions` em `computeFreezerSummary` e `filterFreezerItems` e aplica a janela configurada em KPIs, filtro e badges |
+| `src/domain/beverageRules.ts`, `src/features/beverages/components/BeverageItemCard.tsx`, `src/pages/AdegaPage.tsx` + `.test.tsx` | Aceita `BeverageAlertOptions` em `computeBeverageSummary` e `filterBeverageItems` e aplica a janela configurada em KPIs, banner, filtro e badges |
+| `src/ComprasWebShell.tsx` | Carrega preferências de alerta na sessão autenticada e aplica nos badges de alerta do Freezer e da Adega na navegação |
+
+#### Lógica de Decisão
+```text
+REGRA 1: A store useExpiryAlertStore centraliza dias (padrão 7d) e janela curta opcional em horas (padrão null), propagando alterações de /profile imediatamente para Estoque, Freezer, Adega e badges de navegação.
+REGRA 2: Todos os contadores, filtros e badges de validade (StockView, ProductCard, ProductFormModal, FreezerPage, AdegaPage) ignoram itens com quantidade <= 0 ou marcados como validade não aplicável.
+REGRA 3: Na UI de /profile, clicar em um chip de hora já ativo (ou no botão Desativar horas) limpa expiry_alert_hours para null mantendo a compatibilidade com o contrato do banco e MCP.
+```
+
+#### Comportamento
+- O usuário ajusta o limiar de aviso antecipado (`3d/5d/7d/14d/30d`) e opcionalmente uma janela curta urgente (`12h/24h/48h/72h`) no card "Alertas de Validade" em `/profile`.
+- Os contadores, chips de filtro (`Vencendo`, `Vencendo no Freezer`), badges nos cards e o preview no modal de produto refletem imediatamente a janela configurada.
+- Itens zerados (`quantidade <= 0`) ou não perecíveis não exibem alertas nem inflam contadores.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (81 arquivos, 590 testes)
+- [x] `npm run build` concluído sem erros
+
+### 📝 (30/12/2026) PWA Manifest, Service Worker (`vite-plugin-pwa`) e Fila Offline Persistida em IndexedDB (Refs #150)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[index.html + public/pwa-*] --> B[vite-plugin-pwa: manifest.webmanifest + sw.js]
+    B -->|NetworkOnly| C["/api/*, /.well-known/*, /auth/v1/*, /rest/v1/*"]
+    B -->|SPA fallback| D["/index.html"]
+    E[ListPageNew + stockStore + freezerStore + beverageStore] --> F[src/lib/offlineQueue.ts - IndexedDB meuestoque-offline-db]
+    F --> G[src/stores/syncStore.ts - status: offline/syncing/synced/error]
+    G -->|online / syncNow| H[src/lib/offlineExecutor.ts -> Supabase]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `vite.config.ts`, `index.html`, `public/pwa-*` | Configura `vite-plugin-pwa` (Workbox) com `manifest.webmanifest`, ícones PWA (`192`, `512`, `maskable`, `apple-touch-icon`, SVG), SPA fallback e `NetworkOnly` para `/api/*`, `/.well-known/*`, Supabase Auth/REST |
+| `server/index.ts`, `src/lib/pwa.ts`, `src/main.tsx`, `src/vite-env.d.ts` | Registra Service Worker em produção com `Cache-Control: no-cache` para `/sw.js`, `/registerSW.js` e `/workbox-*` |
+| `src/lib/offlineQueue.ts` | Fila offline persistida em IndexedDB (`meuestoque-offline-db`), serializada, com coalescência de movimentos de estoque, política Last Write Wins (LWW) e replay ordenado |
+| `src/lib/offlineExecutor.ts` | Executor tipado de replay para mutações de `list`, `stock`, `freezer` e `beverage` |
+| `src/stores/syncStore.ts` | Store Zustand reativa (`status`: `offline` \| `syncing` \| `synced` \| `error`, `pendingCount`, `isOnline`, `lastError`, `syncNow()`, `initSyncListeners()`) |
+| `src/lib/listOfflineSupport.ts`, `src/lib/webData.ts`, `src/pages/ListPageNew.tsx` | Cache local da lista ativa + suporte offline com ID determinístico (`addListItem` idempotente para `23505`) e projeção de mutações pendentes |
+| `src/stores/stockStore.ts`, `src/stores/freezerStore.ts`, `src/stores/beverageStore.ts` | Integração dos domínios Estoque, Congelados e Adega com a fila persistida em IndexedDB e `useSyncStore` |
+| `src/ComprasWebShell.tsx`, `src/pages/ProfilePage.tsx` | Inicializa listeners `online`/`offline` + refresh por domínio no shell e limpa fila/cache ao fazer logout |
+| `src/lib/__tests__/offlineQueue.test.ts`, `listOfflineSupport.test.ts`, `src/stores/__tests__/syncStore.test.ts`, `stockStore.offline.test.ts` | Testes unitários com `fake-indexeddb` cobrindo persistência pós-reload, coalescência, LWW e replay ordenado |
+
+#### Lógica de Decisão
+```text
+REGRA 1: Rotas /api/*, /.well-known/*, /auth/v1/*, /rest/v1/* e /realtime/* usam NetworkOnly no Workbox e não entram no navigateFallback.
+REGRA 2: Mutações offline de lista, estoque, congelados e adega são enfileiradas em IndexedDB com sequence monotônica; edições repetidas na mesma entidade aplicam Last Write Wins e deltas de estoque são somados/anulados.
+REGRA 3: Ao receber evento online ou trigger manual syncNow(), replayOfflineQueue drena a fila em ordem estrita; erros de rede preservam status "offline" e falhas remotas marcam "error" retentável sem perder pendências.
+```
+
+#### Comportamento
+- O app passa a expor `manifest.webmanifest`, ícones e Service Worker registrados automaticamente em build de produção.
+- Operações realizadas offline (ou durante queda de conexão) nos 4 domínios sobrevivem ao reload da página e sincronizam em ordem na reconexão.
+- `useSyncStore` expõe reativamente os 4 estados (`offline`, `syncing`, `synced`, `error`) e `pendingCount` para consumo da UI.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando integralmente (incluindo simulação pós-reload com `fake-indexeddb`)
+- [x] `npm run build` e `npm run build:server` gerando `dist/manifest.webmanifest` e `dist/sw.js`
+
+### 📝 (30/12/2026) Auditoria `updated_by` e RPC Transacional de Ajuste Retroativo de Compra (GH #153 / APE-2987)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[Cliente Web / webData.ts] -->|rpc_adjust_closed_list_item| B[(Supabase Postgres)]
+    B --> C[Valida auth.uid, is_group_member, status='closed', comprado=true]
+    C --> D[Atualiza stock_lots + trg_sync_stock_item_quantity -> stock_items]
+    C --> E[Atualiza items + recalcula shopping_lists.total]
+    C --> F[Triggers set_audit_updated_by preenchem updated_by via auth.uid]
+    C --> G[Insere auditoria append-only em stock_movements]
+    A -->|loadShoppingHistory / getStockItems| H[loadProfileNamesByIds -> public.profiles]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261230_03_updated_by_and_retroactive_purchase_rpc.sql` | Adiciona `updated_by uuid` (`auth.users(id)`) em `stock_items`, `items`, `shopping_lists`, `atualizado_em` em `shopping_lists`, triggers `set_audit_updated_by`, constraints/time-travel para `ajuste_compra_*` e RPC `rpc_adjust_closed_list_item` |
+| `src/domain/retroactivePurchaseAdjustment.ts` + `.test.ts` | Validação pura de permissões (`canAdjustClosedListItem`) e cálculo determinístico de ajuste retroativo (`computeRetroactiveItemAdjustment`) |
+| `src/lib/webData.ts` + `.test.ts` | Adiciona `loadProfileNamesByIds` via `public.profiles (id, nome)`, resolução de `updated_by_name` com fallback para drift de schema e wrapper `adjustClosedListItem` |
+| `scripts/verify-supabase-schema.mjs` + `scripts/__tests__/verify-supabase-schema.test.ts` | Inclui checagens de paridade para `stock_items.updated_by`, `items.updated_by`, `shopping_lists.updated_by` e `shopping_lists.atualizado_em` |
+| `docs/ai/04_RPC_CONTRACTS.md`, `docs/ai/05_DATABASE_MAP.md` | Documenta contrato da RPC `rpc_adjust_closed_list_item` e novas colunas/tipos de auditoria |
+
+#### Lógica de Decisão
+```text
+REGRA 1: updated_by referencia auth.users(id) ON DELETE SET NULL e e preenchida automaticamente por trigger quando auth.uid() esta presente; no cliente web (src/lib/webData.ts), o nome de exibicao e resolvido via public.profiles (id, nome), nunca via auth.users.
+REGRA 2: rpc_adjust_closed_list_item aceita apenas listas com status='closed' (ativa=false) e itens com comprado=true, pertencentes a grupo do usuario (is_group_member).
+REGRA 3: Reducoes de quantidade nao podem ficar abaixo do total ja consumido do lote (quantidade_inicial - quantidade_restante) nem gerar saldo negativo em stock_items.
+REGRA 4: Movimentos de ajuste retroativo usam tipos dedicados ('ajuste_compra_entrada', 'ajuste_compra_saida', 'ajuste_compra_preco') e origem 'retroactive_adjustment' para manter o ledger append-only e rpc_get_stock_as_of precisos sem inflar metricas de consumo.
+```
+
+#### Comportamento
+- Atualizações autenticadas em `stock_items`, `items` e `shopping_lists` registram `updated_by` automaticamente via trigger.
+- A RPC `rpc_adjust_closed_list_item` corrige quantidade e/ou preço unitário/total de um item comprado em lista fechada, sincroniza lote/estoque/total da lista e grava trilha auditável em `stock_movements`.
+- `loadShoppingHistory`, `loadListItems`, `getStockItems` e `getStockItemById` resolvem `updated_by_name` via `public.profiles` e degradam com fallback caso a migration ainda não tenha sido aplicada no ambiente remoto.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` passando sem erros
+- [x] `npm test` passando
+- [x] `npm run build` concluído sem erros
+
+### 📝 (30/12/2026) Preferências de Alerta de Validade (Dias/Horas) em Supabase e Tools MCP (Refs #152)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["public.profiles (expiry_alert_days, expiry_alert_hours)"] --> B["src/lib/webData.ts (get/updateUserExpiryAlertPreferences)"]
+    A --> C["src/mcp/preferences.ts (fetchUserExpiryAlertPreferences)"]
+    D["src/utils/stockStatus.ts (computeExpiryWindowCutoff, isStockExpiring, isStockItemExpiring)"] --> B
+    D --> E["src/mcp/tools/stock.ts (get_stock_items, get_expiring_items)"]
+    C --> F["src/mcp/tools/contextTools.ts (get_context)"]
+    C --> E
+    C --> G["src/mcp/tools/freezer.ts (get_freezer_alerts)"]
+    C --> H["src/mcp/tools/beverages.ts (get_beverage_alerts)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261230_02_profiles_expiry_alert_preferences.sql` | Adiciona colunas `expiry_alert_days` (`NOT NULL DEFAULT 7`, check `0..365`) e `expiry_alert_hours` (`NULL`, check `1..168`) em `public.profiles`, além de policies idempotentes `profiles_insert_own` e `profiles_update_own` |
+| `scripts/verify-supabase-schema.mjs` | Inclui `expiry_alert_days` e `expiry_alert_hours` no check de `profiles` |
+| `docs/ai/05_DATABASE_MAP.md` | Documenta novas colunas e políticas RLS de `public.profiles` |
+| `src/utils/stockStatus.ts` + `.test.ts` | Adiciona `normalizeExpiryAlertWindow`, `computeExpiryWindowCutoff`, `isStockItemExpiring` e suporte a `ExpiryAlertOptions` em `isStockExpiring` (dias + horas opcionais e exclusão de `quantidade <= 0` / `validade_nao_aplica`) |
+| `src/domain/freezerRules.ts` & `src/domain/beverageRules.ts` | Estende `getFreezerExpiryAlert` e `getBeverageAlert` com opções configuráveis de dias/horas e ignora itens com `quantidade <= 0` |
+| `src/lib/webData.ts` + `.test.ts` | Expõe `getUserExpiryAlertPreferences` e `updateUserExpiryAlertPreferences` com validação de limites e fallback resiliente para `7` dias |
+| `src/mcp/preferences.ts` | Helper `fetchUserExpiryAlertPreferences` compartilhado pelas tools MCP com fallback seguro para `7` dias (`hours: null`) e log de diagnóstico para erros inesperados |
+| `src/mcp/tools/contextTools.ts`, `stock.ts`, `freezer.ts`, `beverages.ts` | Atualiza `get_context` (`preferencias_alerta`), `get_stock_items`, `get_expiring_items`, `get_freezer_alerts` e `get_beverage_alerts` para usar a preferência do usuário quando omitida, mantendo `7` dias como fallback padrão |
+| `src/mcp/__tests__/expiry-alert-preferences.test.ts` | Testes unitários cobrindo todas as 5 tools MCP, fallback de schema pendente, override explícito e exclusão de `quantidade <= 0` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: As preferências residem em public.profiles (expiry_alert_days DEFAULT 7, expiry_alert_hours NULL) para acompanhar o usuário em modo solo, multi-grupo e discovery via get_context sem exigir group_id.
+REGRA 2: O cutoff efetivo combina dias e horas via max(inicio_do_dia + dias, referencia + horas) em computeExpiryWindowCutoff, preservando compatibilidade com datas YYYY-MM-DD e estendendo alertas curtos de itens altamente perecíveis.
+REGRA 3: Itens com quantidade <= 0 ou validade_nao_aplica = true são sempre ignorados nos alertas de validade (estoque, freezer e Adega).
+REGRA 4: Tools MCP usam a preferência do usuário quando o argumento de janela é omitido, respeitam overrides explícitos e mantêm 7 dias como fallback padrão.
+```
+
+#### Comportamento
+- `get_context` retorna `preferencias_alerta: { dias_antecedencia, horas_antecedencia }` junto ao contexto do usuário.
+- `get_stock_items` (`filtro: "vencendo"`), `get_expiring_items`, `get_freezer_alerts` e `get_beverage_alerts` aplicam automaticamente a janela configurada no perfil (ou 7 dias por padrão) e permitem sobrescrita por parâmetro na chamada.
+- `getUserExpiryAlertPreferences` e `updateUserExpiryAlertPreferences` ficam prontos em `src/lib/webData.ts` para consumo pela camada de UI na próxima fatia.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando
+- [x] `npm run build` e `npm run build:server` concluídos sem erros
+
+### 📝 (30/12/2026) Suporte a Arquivamento e Restauração em `public.stock_items`, RPCs e Tools MCP (GH #151)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[Supabase Migration 20261230_01] --> B[stock_items.archived_at + Índices Parciais + RLS]
+    A --> C[rpc_archive_stock_items + rpc_finalize_shopping_list]
+    B --> D[webData.ts: filtro padrão + archive/unarchive + fallback]
+    D --> E[stockStore.ts: items + archivedItems + ações bulk]
+    C --> F[MCP stock.ts: get_stock_items include_archived/arquivados + archive_stock_item]
+    A --> G[scripts/verify-supabase-schema.mjs]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261230_01_add_archived_at_to_stock_items.sql` | Adiciona `archived_at timestamptz` idempotente, índices parciais (`idx_stock_items_group_active`, `idx_stock_items_group_archived`), RPC `rpc_archive_stock_items` e restauração automática em `rpc_finalize_shopping_list` |
+| `src/lib/webData.ts` + `.test.ts` | Adiciona `archived_at` em `StockItemRecord`, filtra arquivados por padrão em `getStockItems`, expõe `getArchivedStockItems`, `archiveStockItem`, `unarchiveStockItem`, `archiveStockItemsBulk`, `unarchiveStockItemsBulk` com fallback para ambiente pré-migration |
+| `src/stores/stockStore.ts` + `.test.ts` | Mantém `items` (ativos) e `archivedItems` separados, adiciona `fetchArchivedItems`, `archiveStockItem`, `unarchiveStockItem`, `archiveStockItemsBulk`, `unarchiveStockItemsBulk` |
+| `scripts/verify-supabase-schema.mjs` + `.test.ts` | Registra checagem de `stock_items(id,archived_at)` em `REQUIRED_SCHEMA_CHECKS` |
+| `src/mcp/tools/stock.ts`, `src/mcp/profiles.ts` + testes MCP | Atualiza `get_stock_items` (`include_archived` e `filtro='arquivados'`), oculta arquivados em `get_expiring_items`, `get_low_stock_items` e `find_duplicate_stock_items`, adiciona `archive_stock_item` (single/bulk, `dry_run`) e suporte em `update_stock_item` |
+| `docs/ai/04_RPC_CONTRACTS.md`, `docs/ai/05_DATABASE_MAP.md` | Documenta `rpc_archive_stock_items` e coluna `stock_items.archived_at` |
+
+#### Lógica de Decisão
+```text
+REGRA 1: archived_at IS NULL representa item ativo na operação diária; archived_at IS NOT NULL oculta o item de getStockItems, auto-consumo, alertas de validade/baixo e duplicados, preservando integralmente stock_lots e stock_movements.
+REGRA 2: Ao recomprar um item previamente arquivado (rpc_finalize_shopping_list ou fallback em webData.ts), archived_at é limpo para NULL para evitar saldo oculto e respeitar o índice único (group_id, product_id).
+REGRA 3: Consultas de leitura (getStockItems, get_stock_items, get_expiring_items, get_low_stock_items, find_duplicate_stock_items) aplicam fallback automático quando o banco remoto retorna 42703/PGRST204 para archived_at antes da migration ser aplicada.
+```
+
+#### Comportamento
+- `getStockItems(groupId)` e `get_stock_items` excluem itens arquivados por padrão; `includeArchived: true` / `include_archived: true` inclui todos e `getArchivedStockItems` / `filtro: "arquivados"` lista apenas arquivados.
+- `archive_stock_item` (MCP) e `archiveStockItem` / `archiveStockItemsBulk` (`webData`/`stockStore`) arquivam e restauram preservando `stock_lots` e `stock_movements`.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando
+- [x] `npm run build` e `npm run build:server` concluídos sem erros
 
 ### 📝 (25/12/2026) Correção de Vazamento de Memória e Streaming HTTP no Servidor MCP/Node (GH #148)
 

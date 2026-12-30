@@ -23,9 +23,11 @@ import {
   getTotalAvailableVolumeMl,
   getTotalRemainingDoses,
   isBeverageActive,
+  type BeverageAlertOptions,
   type BeverageItem,
   type BeverageThermalState,
 } from "../../../domain/beverageRules";
+import { useExpiryAlertStore } from "../../../stores/expiryAlertStore";
 import { formatDecimalPtBr, formatIsoDatePtBr } from "../../../utils/formatters";
 
 interface BeverageItemCardProps {
@@ -38,6 +40,7 @@ interface BeverageItemCardProps {
   onSendToList: (item: BeverageItem) => void;
   onEdit: (item: BeverageItem) => void;
   onRequestDiscardOrDelete: (item: BeverageItem) => void;
+  alertOptions?: BeverageAlertOptions;
 }
 
 const getThermalBadgeVariant = (
@@ -89,8 +92,15 @@ export const BeverageItemCard = memo(({
   onSendToList,
   onEdit,
   onRequestDiscardOrDelete,
+  alertOptions,
 }: BeverageItemCardProps): ReactElement => {
-  const alert = getBeverageAlert(item);
+  const storeAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
+  const storeAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
+  const alert = getBeverageAlert(
+    item,
+    undefined,
+    alertOptions ?? { expiringSoonDays: storeAlertDays, openUrgentHours: storeAlertHours },
+  );
   const active = isBeverageActive(item);
   const typeLabel = BEVERAGE_TYPE_PRESETS[item.tipo_bebida]?.label ?? item.tipo_bebida;
   const storageLabel =

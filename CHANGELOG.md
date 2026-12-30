@@ -5,6 +5,58 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.53.0](https://github.com/ApenasGabs/meuestoque/compare/v1.52.0...v1.53.0) (2026-12-30)
+
+### ✨ Features
+
+* ✨ configurar alertas de validade em /profile e integrar UI (Closes [#152](https://github.com/ApenasGabs/meuestoque/issues/152)) ([cd1ebe9](https://github.com/ApenasGabs/meuestoque/commit/cd1ebe907f119af305e65a38cadd8b4c2c2dc52f))
+
+### 🔧 Chores
+
+* resolve merge conflict with main in AI_KNOWLEDGE_BASE.md ([ad51c7a](https://github.com/ApenasGabs/meuestoque/commit/ad51c7a73f71e9d93df385c69f13e47b978223fb))
+* resolve merge conflict with main v1.52.0 (Refs [#152](https://github.com/ApenasGabs/meuestoque/issues/152)) ([88ea915](https://github.com/ApenasGabs/meuestoque/commit/88ea915c6d8e596a1ab9e714fcf893d71bd26004))
+
+## [1.52.0](https://github.com/ApenasGabs/meuestoque/compare/v1.51.0...v1.52.0) (2026-12-30)
+
+### ✨ Features
+
+* **pwa:** ✨ configura manifest, Service Worker e fila offline em IndexedDB (Refs [#150](https://github.com/ApenasGabs/meuestoque/issues/150)) ([92ffe79](https://github.com/ApenasGabs/meuestoque/commit/92ffe795f89f50fd888f987bfdb1606a84c111f7))
+
+### 🐛 Bug Fixes
+
+* **sync:** 🔧 resolve merge com main e corrige computeIdleStatus em syncStore (Refs [#150](https://github.com/ApenasGabs/meuestoque/issues/150)) ([be728db](https://github.com/ApenasGabs/meuestoque/commit/be728db069b0dba11abe9b6147603216a23914e3))
+
+### 🔧 Chores
+
+* 🔀 resolve merge com main v1.50.0 (Refs [#150](https://github.com/ApenasGabs/meuestoque/issues/150)) ([b231108](https://github.com/ApenasGabs/meuestoque/commit/b231108cd93073dca8573e219daf21999af15980))
+* 🔀 resolve merge com main v1.51.0 (Refs [#150](https://github.com/ApenasGabs/meuestoque/issues/150)) ([859fe80](https://github.com/ApenasGabs/meuestoque/commit/859fe8095dbbc9aee2383d43a4262de17f44e472))
+
+## [1.51.0](https://github.com/ApenasGabs/meuestoque/compare/v1.50.0...v1.51.0) (2026-12-30)
+
+### ✨ Features
+
+* **db,rpc:** adiciona updated_by e RPC de ajuste retroativo de compra (Refs [#153](https://github.com/ApenasGabs/meuestoque/issues/153)) ([1b3003a](https://github.com/ApenasGabs/meuestoque/commit/1b3003a33187fce206eb3cce3c203bfa27667ca9))
+
+### 🔧 Chores
+
+* **db:** resolver conflitos com main e renomear migration para 20261230_03 (Refs [#153](https://github.com/ApenasGabs/meuestoque/issues/153)) ([15c203a](https://github.com/ApenasGabs/meuestoque/commit/15c203afd1358c1894f87a8bce5b66468be527e0))
+
+## [1.50.0](https://github.com/ApenasGabs/meuestoque/compare/v1.49.0...v1.50.0) (2026-12-30)
+
+### ✨ Features
+
+* ✨ adicionar preferências de alerta de validade no Supabase, domínio e tools MCP (Refs [#152](https://github.com/ApenasGabs/meuestoque/issues/152)) ([acb7e0b](https://github.com/ApenasGabs/meuestoque/commit/acb7e0bb5537b102103217caee008201078b2308))
+
+### 🔧 Chores
+
+* 🔀 resolver conflitos com main, renomear migration para 20261230_02 e logar erro em preferences ([8447357](https://github.com/ApenasGabs/meuestoque/commit/8447357acd445ed20fed615fb385aff0f4df0128))
+
+## [1.49.0](https://github.com/ApenasGabs/meuestoque/compare/v1.48.2...v1.49.0) (2026-12-30)
+
+### ✨ Features
+
+* ✨ adiciona arquivamento em stock_items, RPCs e tools MCP (Refs [#151](https://github.com/ApenasGabs/meuestoque/issues/151)) ([cfec926](https://github.com/ApenasGabs/meuestoque/commit/cfec926ec1f1864716651d2fab1c17f0ac6f2341))
+
 ## [1.48.2](https://github.com/ApenasGabs/meuestoque/compare/v1.48.1...v1.48.2) (2026-12-26)
 
 ### 🐛 Bug Fixes
