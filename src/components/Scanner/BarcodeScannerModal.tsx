@@ -55,6 +55,7 @@ export const BarcodeScannerModal = ({
   const [manualEan, setManualEan] = useState("");
 
   const scannerRef = useRef<ScannerInstance | null>(null);
+  const stoppingRef = useRef<Promise<void> | null>(null);
   const isMountedRef = useRef(true);
   const onScanRef = useRef(onScan);
   const onScanNfceRef = useRef(onScanNfce);
@@ -87,6 +88,25 @@ export const BarcodeScannerModal = ({
   }, []);
 
   const canUseCamera = typeof window !== "undefined" && window.isSecureContext;
+
+  const stopActiveScanner = useCallback((scanner?: ScannerInstance | null): Promise<void> => {
+    const target = scanner ?? scannerRef.current;
+    if (!target) {
+      return stoppingRef.current ?? Promise.resolve();
+    }
+    if (target === scannerRef.current) {
+      scannerRef.current = null;
+    }
+    const stopPromise = Promise.resolve(target.stop())
+      .catch(() => undefined)
+      .finally(() => {
+        if (stoppingRef.current === stopPromise) {
+          stoppingRef.current = null;
+        }
+      });
+    stoppingRef.current = stopPromise;
+    return stopPromise;
+  }, []);
 
   const submitNfce = useCallback(async (rawValue: string, stoppedCamera: boolean): Promise<void> => {
     const handler = onScanNfceRef.current;
@@ -144,11 +164,16 @@ export const BarcodeScannerModal = ({
     const startScanner = async (): Promise<void> => {
       try {
         setCameraError(null);
+        if (stoppingRef.current) {
+          await stoppingRef.current;
+        }
+        if (!mounted) return;
+
         const scanner = hasNfceSupport
           ? await createUnifiedScanner()
           : await createBarcodeScanner();
         if (!mounted) {
-          void scanner.stop();
+          void stopActiveScanner(scanner);
           return;
         }
         scannerRef.current = scanner;
@@ -157,8 +182,13 @@ export const BarcodeScannerModal = ({
           if (!mounted) return;
 
           if (onScanNfceRef.current && isNfceInput(code)) {
-            void scanner.stop();
-            scannerRef.current = null;
+            if (isKeyOnlyNfceInput(code)) {
+              setInputError(
+                "A SEFAZ-SP exige o link completo do QR Code (com o código de validação). A consulta apenas pela chave de 44 dígitos possui CAPTCHA.",
+              );
+              return;
+            }
+            void stopActiveScanner(scanner);
             if (navigator.vibrate) {
               navigator.vibrate(100);
             }
@@ -166,9 +196,19 @@ export const BarcodeScannerModal = ({
             return;
           }
 
+          if (!isValidEan(code)) {
+            setInputError(
+              hasNfceSupport
+                ? "QR Code ou código não reconhecido. Aponte para um código de barras (EAN/UPC) ou QR Code da NFC-e."
+                : "Código de barras inválido. Tente aproximar ou ajustar o foco.",
+            );
+            return;
+          }
+
           if (continuousRef.current && isEanInCooldown(code)) return;
           markEanProcessed(code);
 
+          setInputError(null);
           setLastScanned(code);
 
           if (navigator.vibrate) {
@@ -203,11 +243,10 @@ export const BarcodeScannerModal = ({
       clearTimeout(startTimer);
       if (lastScanTimer) clearTimeout(lastScanTimer);
       if (scannerRef.current) {
-        void scannerRef.current.stop();
-        scannerRef.current = null;
+        void stopActiveScanner(scannerRef.current);
       }
     };
-  }, [open, canUseCamera, hasNfceSupport, retryCount, submitNfce]);
+  }, [open, canUseCamera, hasNfceSupport, retryCount, stopActiveScanner, submitNfce]);
 
   useEffect(() => {
     if (scannerRef.current) {
@@ -246,6 +285,52 @@ export const BarcodeScannerModal = ({
     );
   };
 
+  const manualControls = (
+    <div className="mt-4 space-y-2.5">
+      <div className="flex gap-2 items-center">
+        <Input
+          value={manualEan}
+          onChange={(e) => setManualEan(e.target.value)}
+          placeholder={
+            hasNfceSupport
+              ? "Código de barras ou link do QR Code da NFC-e..."
+              : "Ou digite o código de barras..."
+          }
+          aria-label={
+            hasNfceSupport ? "Código de barras ou link da nota fiscal" : "Código de barras"
+          }
+          className="flex-1"
+          data-testid="scanner-manual-input"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleManualSubmit();
+          }}
+        />
+        <Button
+          onClick={handleManualSubmit}
+          disabled={!manualEan.trim() || submittingNfce}
+          data-testid="scanner-manual-submit"
+        >
+          {submittingNfce ? "..." : "OK"}
+        </Button>
+      </div>
+
+      {submittingNfce && (
+        <Alert type="info" testId="scanner-nfce-loading">
+          <span className="text-xs flex items-center gap-2">
+            <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+            Consultando nota fiscal na SEFAZ-SP...
+          </span>
+        </Alert>
+      )}
+
+      {inputError && (
+        <Alert type="warning" testId="scanner-input-error">
+          <span className="text-xs">{inputError}</span>
+        </Alert>
+      )}
+    </div>
+  );
+
   if (!canUseCamera && open) {
     return (
       <Modal
@@ -253,9 +338,20 @@ export const BarcodeScannerModal = ({
         onClose={onClose}
         title={hasNfceSupport ? "Escanear Código ou Nota Fiscal" : "Scanner indisponível"}
       >
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onClose}
+          className="btn-circle absolute right-2 top-2 z-50"
+          aria-label="Fechar scanner"
+          data-testid="scanner-close-button"
+        >
+          ✕
+        </Button>
         <Alert type="warning">
           A câmera só pode ser acessada em conexões seguras (HTTPS).
         </Alert>
+        {hasNfceSupport && manualControls}
       </Modal>
     );
   }
@@ -301,9 +397,11 @@ export const BarcodeScannerModal = ({
         <div className="relative w-full aspect-square bg-base-300 rounded-xl overflow-hidden mt-2">
           <div id={containerId} className="w-full h-full origin-center" />
 
-          <div className="absolute inset-0 pointer-events-none z-10">
-            <div className="w-full h-0.5 bg-red-500/80 shadow-[0_0_8px_rgba(239,68,68,0.8)] animate-[scan_2s_ease-in-out_infinite]" />
-          </div>
+          {!submittingNfce && (
+            <div className="absolute inset-0 pointer-events-none z-10">
+              <div className="w-full h-0.5 bg-red-500/80 shadow-[0_0_8px_rgba(239,68,68,0.8)] animate-[scan_2s_ease-in-out_infinite]" />
+            </div>
+          )}
 
           <div className="absolute bottom-4 left-0 right-0 flex justify-center px-4 z-20">
             <div className="bg-base-100/80 backdrop-blur rounded-full px-2 py-1 flex items-center gap-2 shadow-lg">
@@ -359,49 +457,7 @@ export const BarcodeScannerModal = ({
         </div>
       )}
 
-      <div className="mt-4 space-y-2.5">
-        <div className="flex gap-2 items-center">
-          <Input
-            value={manualEan}
-            onChange={(e) => setManualEan(e.target.value)}
-            placeholder={
-              hasNfceSupport
-                ? "Código de barras ou link do QR Code da NFC-e..."
-                : "Ou digite o código de barras..."
-            }
-            aria-label={
-              hasNfceSupport ? "Código de barras ou link da nota fiscal" : "Código de barras"
-            }
-            className="flex-1"
-            data-testid="scanner-manual-input"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleManualSubmit();
-            }}
-          />
-          <Button
-            onClick={handleManualSubmit}
-            disabled={!manualEan.trim() || submittingNfce}
-            data-testid="scanner-manual-submit"
-          >
-            {submittingNfce ? "..." : "OK"}
-          </Button>
-        </div>
-
-        {submittingNfce && (
-          <Alert type="info" testId="scanner-nfce-loading">
-            <span className="text-xs flex items-center gap-2">
-              <span className="loading loading-spinner loading-xs" aria-hidden="true" />
-              Consultando nota fiscal na SEFAZ-SP...
-            </span>
-          </Alert>
-        )}
-
-        {inputError && (
-          <Alert type="warning" testId="scanner-input-error">
-            <span className="text-xs">{inputError}</span>
-          </Alert>
-        )}
-      </div>
+      {manualControls}
     </Modal>
   );
 };

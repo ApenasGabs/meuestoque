@@ -23,12 +23,8 @@ describe("NfceScannerModal", () => {
     mockStart.mockResolvedValue(undefined);
     mockStop.mockResolvedValue(undefined);
     Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
-    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
-      this.open = true;
-    });
-    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
-      this.open = false;
-    });
+    HTMLDialogElement.prototype.showModal = vi.fn(() => undefined);
+    HTMLDialogElement.prototype.close = vi.fn(() => undefined);
   });
 
   it("não deve renderizar nada quando open for false", () => {

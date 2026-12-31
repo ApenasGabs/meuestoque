@@ -197,55 +197,103 @@ class NativeBarcodeScanner implements ScannerInstance {
   private rafId: number | null = null;
   private isScanning = false;
   private hasDetected = false;
+  private stopped = false;
 
   constructor(formats: string[] = ["ean_13", "ean_8", "upc_a", "upc_e"]) {
     this.detector = new BarcodeDetector({ formats });
+  }
+
+  private releaseMedia(): void {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.stream) {
+      this.stream.getTracks().forEach((track) => track.stop());
+      this.stream = null;
+    }
+    if (this.video) {
+      this.video.srcObject = null;
+      if (this.video.parentNode) {
+        this.video.parentNode.removeChild(this.video);
+      }
+      this.video = null;
+    }
+  }
+
+  private async requestPreferredStream(): Promise<MediaStream> {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: buildPreferredVideoConstraints(),
+      });
+    } catch {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: buildHdVideoConstraints(),
+        });
+      } catch {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+        });
+      }
+    }
   }
 
   async start(containerId: string, onScan: (ean: string) => void): Promise<void> {
     const container = document.getElementById(containerId);
     if (!container) throw new Error("Container element not found");
 
-    this.video = document.createElement("video");
-    this.video.style.width = "100%";
-    this.video.style.height = "100%";
-    this.video.style.objectFit = "cover";
-    this.video.setAttribute("playsinline", "true");
-    container.appendChild(this.video);
+    this.stopped = false;
+    this.isScanning = false;
+    this.hasDetected = false;
 
+    const video = document.createElement("video");
+    video.style.width = "100%";
+    video.style.height = "100%";
+    video.style.objectFit = "cover";
+    video.setAttribute("playsinline", "true");
+    this.video = video;
+    container.appendChild(video);
+
+    let stream: MediaStream;
     try {
-      try {
-        this.stream = await navigator.mediaDevices.getUserMedia({
-          video: buildPreferredVideoConstraints(),
-        });
-      } catch {
-        try {
-          this.stream = await navigator.mediaDevices.getUserMedia({
-            video: buildHdVideoConstraints(),
-          });
-        } catch {
-          this.stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: "environment" },
-          });
-        }
-      }
-      tryApplyContinuousFocus(this.stream);
-      this.video.srcObject = this.stream;
-      await this.video.play();
+      stream = await this.requestPreferredStream();
     } catch {
+      this.releaseMedia();
       throw new Error("Camera permission denied or not available");
+    }
+
+    if (this.stopped) {
+      stream.getTracks().forEach((track) => track.stop());
+      this.releaseMedia();
+      return;
+    }
+
+    this.stream = stream;
+    try {
+      tryApplyContinuousFocus(stream);
+      video.srcObject = stream;
+      await video.play();
+    } catch {
+      this.releaseMedia();
+      throw new Error("Camera permission denied or not available");
+    }
+
+    if (this.stopped) {
+      this.releaseMedia();
+      return;
     }
 
     this.isScanning = true;
     this.hasDetected = false;
 
     const scanLoop = async (): Promise<void> => {
-      if (!this.isScanning || !this.video || this.hasDetected) return;
+      if (!this.isScanning || this.stopped || !this.video || this.hasDetected) return;
 
       if (this.video.readyState === this.video.HAVE_ENOUGH_DATA) {
         try {
           const barcodes = await this.detector.detect(this.video);
-          if (barcodes.length > 0 && !this.hasDetected) {
+          if (barcodes.length > 0 && !this.hasDetected && !this.stopped) {
             const value = barcodes[0].rawValue?.trim();
             if (value) {
               this.hasDetected = true;
@@ -258,24 +306,19 @@ class NativeBarcodeScanner implements ScannerInstance {
           // Ignora frames vazios ou sem detecção
         }
       }
-      this.rafId = requestAnimationFrame(scanLoop);
+      if (!this.stopped && this.isScanning && !this.hasDetected) {
+        this.rafId = requestAnimationFrame(scanLoop);
+      }
     };
 
     void scanLoop();
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     this.isScanning = false;
     this.hasDetected = true;
-    if (this.rafId) cancelAnimationFrame(this.rafId);
-    if (this.stream) {
-      this.stream.getTracks().forEach((track) => track.stop());
-    }
-    if (this.video && this.video.parentNode) {
-      this.video.parentNode.removeChild(this.video);
-    }
-    this.stream = null;
-    this.video = null;
+    this.releaseMedia();
   }
 
   setZoom(zoom: number): void {
@@ -382,10 +425,6 @@ class FallbackBarcodeScanner implements ScannerInstance {
           // Ignora erros de frame sem codigo
         },
       );
-      this.applyScannerVideoConstraints({
-        // @ts-expect-error - focusMode ainda nao esta presente na definicao padrao de MediaTrackConstraintSet
-        advanced: [{ focusMode: "continuous" }],
-      });
     } catch {
       try {
         await this.scanner.start(
@@ -410,6 +449,11 @@ class FallbackBarcodeScanner implements ScannerInstance {
         );
       }
     }
+
+    this.applyScannerVideoConstraints({
+      // @ts-expect-error - focusMode ainda nao esta presente na definicao padrao de MediaTrackConstraintSet
+      advanced: [{ focusMode: "continuous" }],
+    });
   }
 
   async stop(): Promise<void> {

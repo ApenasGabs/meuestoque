@@ -29,12 +29,8 @@ describe("BarcodeScannerModal", () => {
       setZoom: mockSetZoom,
     });
     Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
-    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
-      this.open = true;
-    });
-    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
-      this.open = false;
-    });
+    HTMLDialogElement.prototype.showModal = vi.fn(() => undefined);
+    HTMLDialogElement.prototype.close = vi.fn(() => undefined);
   });
 
   it("usa createBarcodeScanner e título padrão quando onScanNfce não é informado", async () => {
@@ -226,5 +222,122 @@ describe("BarcodeScannerModal", () => {
       expect(handleClose).toHaveBeenCalledTimes(1);
     });
     expect(handleScan).not.toHaveBeenCalled();
+  });
+
+  it("não trata QR Code não-NFC-e lido pela câmera como EAN", async () => {
+    let scanCallback: ((code: string) => void) | null = null;
+    mockStart.mockImplementation(async (_id: string, onScan: (code: string) => void) => {
+      scanCallback = onScan;
+    });
+
+    const handleScan = vi.fn();
+    const handleScanNfce = vi.fn();
+    const handleClose = vi.fn();
+
+    render(
+      <BarcodeScannerModal
+        open={true}
+        onClose={handleClose}
+        onScan={handleScan}
+        onScanNfce={handleScanNfce}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(scanCallback).not.toBeNull();
+    });
+
+    act(() => {
+      scanCallback?.("https://example.com/promocao");
+    });
+
+    expect(handleScan).not.toHaveBeenCalled();
+    expect(handleScanNfce).not.toHaveBeenCalled();
+    expect(handleClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId("scanner-input-error")).toHaveTextContent(
+      /QR Code ou código não reconhecido/,
+    );
+  });
+
+  it("exibe aviso de CAPTCHA ao ler chave de 44 dígitos pura pela câmera", async () => {
+    let scanCallback: ((code: string) => void) | null = null;
+    mockStart.mockImplementation(async (_id: string, onScan: (code: string) => void) => {
+      scanCallback = onScan;
+    });
+
+    const handleScan = vi.fn();
+    const handleScanNfce = vi.fn();
+
+    render(
+      <BarcodeScannerModal
+        open={true}
+        onClose={vi.fn()}
+        onScan={handleScan}
+        onScanNfce={handleScanNfce}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(scanCallback).not.toBeNull();
+    });
+
+    act(() => {
+      scanCallback?.("35261260494416004475652070000409961000742837");
+    });
+
+    expect(handleScanNfce).not.toHaveBeenCalled();
+    expect(handleScan).not.toHaveBeenCalled();
+    expect(mockStop).not.toHaveBeenCalled();
+    expect(screen.getByTestId("scanner-input-error")).toHaveTextContent(/CAPTCHA/);
+  });
+
+  it("aguarda stop() pendente antes de reiniciar câmera após erro de NFC-e", async () => {
+    let scanCallback: ((code: string) => void) | null = null;
+    let resolveStop: () => void = () => undefined;
+    mockStart.mockImplementation(async (_id: string, onScan: (code: string) => void) => {
+      scanCallback = onScan;
+    });
+    mockStop.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStop = resolve;
+        }),
+    );
+
+    const handleScanNfce = vi.fn().mockRejectedValueOnce(new Error("Erro SEFAZ"));
+
+    render(
+      <BarcodeScannerModal
+        open={true}
+        onClose={vi.fn()}
+        onScan={vi.fn()}
+        onScanNfce={handleScanNfce}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(mockStart).toHaveBeenCalledTimes(1);
+      expect(scanCallback).not.toBeNull();
+    });
+
+    const url =
+      "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261260494416004475652070000409961000742837|2|1|1|HASH";
+    await act(async () => {
+      scanCallback?.(url);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("scanner-input-error")).toHaveTextContent("Erro SEFAZ");
+    });
+    // Enquanto stop() ainda não resolveu, não deve iniciar a segunda instância
+    expect(mockStart).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveStop();
+    });
+
+    await waitFor(() => {
+      expect(mockStart).toHaveBeenCalledTimes(2);
+    });
   });
 });

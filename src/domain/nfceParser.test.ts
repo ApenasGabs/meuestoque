@@ -250,9 +250,10 @@ describe("nfceParser", () => {
       ).toBe(true);
     });
 
-    it("deve rejeitar EAN-13, URLs genéricas sem chave e entradas vazias", () => {
+    it("deve rejeitar EAN-13, URLs genéricas/spoofadas sem chave e entradas vazias", () => {
       expect(isNfceInput("7891000100103")).toBe(false);
       expect(isNfceInput("https://example.com/produto/123")).toBe(false);
+      expect(isNfceInput("https://evil-nfce.example.com/consulta")).toBe(false);
       expect(isNfceInput("")).toBe(false);
       expect(isNfceInput(null)).toBe(false);
       expect(isNfceInput(undefined)).toBe(false);

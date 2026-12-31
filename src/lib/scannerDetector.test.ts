@@ -176,5 +176,40 @@ describe("scannerDetector", () => {
       mockApplyVideoConstraints.mockRejectedValueOnce(new Error("zoom unsupported"));
       expect(() => scanner.setZoom(2)).not.toThrow();
     });
+
+    it("deve encerrar tracks se stop() for chamado enquanto getUserMedia estiver pendente", async () => {
+      installBarcodeDetector(["qr_code", "ean_13"]);
+      const stopTrack = vi.fn();
+      let resolveStream: (stream: MediaStream) => void = () => undefined;
+      const getUserMedia = vi.fn(
+        () =>
+          new Promise<MediaStream>((resolve) => {
+            resolveStream = resolve;
+          }),
+      );
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: { getUserMedia },
+        configurable: true,
+      });
+
+      const container = document.createElement("div");
+      container.id = "native-race-container";
+      document.body.appendChild(container);
+
+      const scanner = await createUnifiedScanner();
+      const startPromise = scanner.start("native-race-container", vi.fn());
+      await scanner.stop();
+
+      const fakeStream = {
+        getTracks: () => [{ stop: stopTrack }],
+        getVideoTracks: () => [],
+      } as unknown as MediaStream;
+      resolveStream(fakeStream);
+      await startPromise;
+
+      expect(stopTrack).toHaveBeenCalledTimes(1);
+      expect(container.querySelector("video")).toBeNull();
+      container.remove();
+    });
   });
 });

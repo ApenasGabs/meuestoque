@@ -50,6 +50,7 @@ export const NfceScannerModal = ({
   const [readingFile, setReadingFile] = useState(false);
 
   const scannerRef = useRef<ScannerInstance | null>(null);
+  const stoppingRef = useRef<Promise<void> | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isMountedRef = useRef(true);
   const onScanUrlRef = useRef(onScanUrl);
@@ -73,6 +74,25 @@ export const NfceScannerModal = ({
 
   const canUseCamera = typeof window !== "undefined" && window.isSecureContext;
   const showsKeyOnlyHint = isKeyOnlyNfceInput(manualInput);
+
+  const stopActiveScanner = useCallback((scanner?: ScannerInstance | null): Promise<void> => {
+    const target = scanner ?? scannerRef.current;
+    if (!target) {
+      return stoppingRef.current ?? Promise.resolve();
+    }
+    if (target === scannerRef.current) {
+      scannerRef.current = null;
+    }
+    const stopPromise = Promise.resolve(target.stop())
+      .catch(() => undefined)
+      .finally(() => {
+        if (stoppingRef.current === stopPromise) {
+          stoppingRef.current = null;
+        }
+      });
+    stoppingRef.current = stopPromise;
+    return stopPromise;
+  }, []);
 
   const submitScannedOrManual = useCallback(
     async (rawValue: string, stoppedCamera: boolean): Promise<void> => {
@@ -133,17 +153,21 @@ export const NfceScannerModal = ({
     const startScanner = async (): Promise<void> => {
       try {
         setCameraError(null);
+        if (stoppingRef.current) {
+          await stoppingRef.current;
+        }
+        if (!mounted) return;
+
         const scanner = await createQrCodeScanner();
         if (!mounted) {
-          void scanner.stop();
+          void stopActiveScanner(scanner);
           return;
         }
         scannerRef.current = scanner;
 
         await scanner.start(containerId, (scannedText: string) => {
           if (!mounted) return;
-          void scanner.stop();
-          scannerRef.current = null;
+          void stopActiveScanner(scanner);
 
           if (navigator.vibrate) {
             navigator.vibrate(100);
@@ -172,11 +196,10 @@ export const NfceScannerModal = ({
       mounted = false;
       clearTimeout(timer);
       if (scannerRef.current) {
-        void scannerRef.current.stop();
-        scannerRef.current = null;
+        void stopActiveScanner(scannerRef.current);
       }
     };
-  }, [open, canUseCamera, retryCount, submitScannedOrManual]);
+  }, [open, canUseCamera, retryCount, stopActiveScanner, submitScannedOrManual]);
 
   useEffect(() => {
     if (scannerRef.current) {
@@ -353,14 +376,16 @@ export const NfceScannerModal = ({
           <div className="relative w-full aspect-square bg-base-300 rounded-xl overflow-hidden mt-2">
             <div id={containerId} className="w-full h-full origin-center" />
 
-            <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
-              <div className="w-56 h-56 border-2 border-primary/80 rounded-2xl relative animate-pulse">
-                <div className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-primary" />
-                <div className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-primary" />
-                <div className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-primary" />
-                <div className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-primary" />
+            {!submitting && (
+              <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
+                <div className="w-56 h-56 border-2 border-primary/80 rounded-2xl relative animate-pulse">
+                  <div className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-primary" />
+                  <div className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-primary" />
+                  <div className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-primary" />
+                  <div className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-primary" />
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="absolute bottom-4 left-0 right-0 flex justify-center px-4 z-20">
               <div className="bg-base-100/80 backdrop-blur rounded-full px-2 py-1 flex items-center gap-2 shadow-lg">

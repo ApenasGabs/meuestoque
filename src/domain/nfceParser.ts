@@ -118,12 +118,10 @@ export const isNfceInput = (raw: string | null | undefined): boolean => {
     try {
       const parsed = new URL(trimmed);
       const host = parsed.hostname.toLowerCase();
-      if (
-        host.includes("nfce") ||
-        host.includes("fazenda") ||
-        host.includes("satsp") ||
-        extractChaveAcesso(trimmed) !== null
-      ) {
+      const isOfficialFiscalHost =
+        host.endsWith(".gov.br") &&
+        (host.includes("nfce") || host.includes("fazenda") || host.includes("satsp"));
+      if (isOfficialFiscalHost || extractChaveAcesso(trimmed) !== null) {
         return true;
       }
     } catch {
