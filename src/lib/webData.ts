@@ -824,6 +824,7 @@ export async function duplicateShoppingListToActive(
         preco: item.preco,
         comprado: false,
         urgente: false,
+        destino_estoque: inferPurchaseDestination(item.categoria, item.destino_estoque ?? null),
         criado_por: createdBy ?? item.criado_por ?? null,
       };
     });
@@ -835,12 +836,29 @@ export async function duplicateShoppingListToActive(
   const { error } = await supabase.from("items").insert(itemsToInsert);
 
   if (error) {
-    if (!isMissingUrgentColumnError(error)) {
+    if (isMissingPurchaseColumnError(error)) {
+      const withoutDest = itemsToInsert.map((entry) => {
+        const copy: Record<string, unknown> = { ...entry };
+        delete copy.destino_estoque;
+        return copy;
+      });
+      const { error: retryErr } = await supabase.from("items").insert(withoutDest as never);
+      if (!retryErr) {
+        return { targetListId: activeList.id, duplicatedCount: itemsToInsert.length };
+      }
+      if (!isMissingUrgentColumnError(retryErr)) {
+        throw new Error(retryErr.message);
+      }
+    } else if (!isMissingUrgentColumnError(error)) {
       throw new Error(error.message);
     }
 
-    const itemsWithoutUrgente = itemsToInsert.map(stripUrgente);
-    const { error: fallbackError } = await supabase.from("items").insert(itemsWithoutUrgente);
+    const itemsWithoutUrgente = itemsToInsert.map((entry) => {
+      const copy: Record<string, unknown> = { ...stripUrgente(entry) };
+      delete copy.destino_estoque;
+      return copy;
+    });
+    const { error: fallbackError } = await supabase.from("items").insert(itemsWithoutUrgente as never);
     if (fallbackError) {
       throw new Error(fallbackError.message);
     }
@@ -1734,13 +1752,21 @@ export const autoAddToShoppingList = async (
   if (existingError) throw new Error(existingError.message);
   if (existing && existing.length > 0) return false;
 
-  const { error: insertError } = await supabase.from("items").insert({
+  const baseAutoPayload = {
     list_id: list.id,
     nome: normalizedName,
     quantidade: "1 un",
     categoria: category,
     comprado: false,
+  };
+  let { error: insertError } = await supabase.from("items").insert({
+    ...baseAutoPayload,
+    destino_estoque: inferPurchaseDestination(category, null),
   });
+  if (insertError && isMissingPurchaseColumnError(insertError)) {
+    const retry = await supabase.from("items").insert(baseAutoPayload);
+    insertError = retry.error;
+  }
 
   if (insertError) throw new Error(insertError.message);
   return true;

@@ -55,6 +55,7 @@ export const NfceScannerModal = ({
 
         await scanner.start(containerId, (scannedText: string) => {
           if (!mounted) return;
+          void scanner.stop();
 
           if (navigator.vibrate) {
             navigator.vibrate(100);

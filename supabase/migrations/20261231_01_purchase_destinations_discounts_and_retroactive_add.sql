@@ -141,6 +141,13 @@ DECLARE
   v_raw_unit text := lower(btrim(coalesce(p_unidade, '')));
   v_meta jsonb := coalesce(p_metadata, '{}'::jsonb);
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Usuário não autenticado';
+  END IF;
+  IF NOT public.is_group_member(p_group_id) THEN
+    RAISE EXCEPTION 'Sem permissão para inserir item neste grupo';
+  END IF;
+
   v_cat := lower(btrim(coalesce(v_meta->>'categoria_freezer', 'outros')));
   IF v_cat NOT IN (
     'pratos_prontos',
@@ -371,6 +378,13 @@ DECLARE
     'outro_nao_alcoolico'
   ];
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Usuário não autenticado';
+  END IF;
+  IF NOT public.is_group_member(p_group_id) THEN
+    RAISE EXCEPTION 'Sem permissão para inserir bebida neste grupo';
+  END IF;
+
   v_tipo := lower(btrim(coalesce(v_meta->>'tipo_bebida', '')));
   v_classificacao := lower(btrim(coalesce(v_meta->>'classificacao', '')));
 
@@ -515,11 +529,11 @@ $$;
 
 REVOKE ALL ON FUNCTION public.insert_freezer_item_from_purchase(
   uuid, uuid, uuid, text, numeric, text, date, date, numeric, jsonb
-) FROM PUBLIC;
+) FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION public.insert_beverage_item_from_purchase(
   uuid, uuid, uuid, text, numeric, date, boolean, numeric, jsonb
-) FROM PUBLIC;
+) FROM PUBLIC, anon, authenticated;
 
 -- =====================================================
 -- 3) Atualizar rpc_finalize_shopping_list
@@ -1112,21 +1126,30 @@ BEGIN
     ELSIF v_old_price_total IS NOT NULL THEN
       v_gross := round(v_old_price_total + v_old_desconto, 2);
     ELSE
-      v_gross := 0;
+      IF coalesce(p_desconto, 0) > 0 THEN
+        RAISE EXCEPTION 'Informe o preço do item para aplicar desconto';
+      END IF;
+      v_gross := NULL;
     END IF;
 
-    v_new_desconto := round(coalesce(p_desconto, v_old_desconto), 2);
-    IF v_new_desconto > v_gross THEN
-      RAISE EXCEPTION 'Desconto (%) não pode ser maior que o valor bruto do item (%)',
-        to_char(v_new_desconto, 'FM999999990.00'),
-        to_char(v_gross, 'FM999999990.00');
-    END IF;
+    IF v_gross IS NULL THEN
+      v_new_desconto := 0;
+      v_new_price_total := NULL;
+      v_new_price_unit := NULL;
+    ELSE
+      v_new_desconto := round(coalesce(p_desconto, v_old_desconto), 2);
+      IF v_new_desconto > v_gross THEN
+        RAISE EXCEPTION 'Desconto (%) não pode ser maior que o valor bruto do item (%)',
+          to_char(v_new_desconto, 'FM999999990.00'),
+          to_char(v_gross, 'FM999999990.00');
+      END IF;
 
-    v_new_price_total := round(greatest(0, v_gross - v_new_desconto), 2);
-    v_new_price_unit := CASE
-      WHEN v_new_qty > 0 THEN round(v_new_price_total / v_new_qty, 4)
-      ELSE NULL
-    END;
+      v_new_price_total := round(greatest(0, v_gross - v_new_desconto), 2);
+      v_new_price_unit := CASE
+        WHEN v_new_qty > 0 THEN round(v_new_price_total / v_new_qty, 4)
+        ELSE NULL
+      END;
+    END IF;
   ELSIF p_preco_total IS NOT NULL AND p_preco_unitario IS NOT NULL THEN
     v_new_price_total := round(p_preco_total, 2);
     v_new_price_unit := round(p_preco_unitario, 4);
@@ -1175,11 +1198,18 @@ BEGIN
   IF FOUND THEN
     v_freezer_item_id := v_freezer_item.id;
     v_lot_qty_delta := v_new_qty - v_old_qty;
+    IF v_freezer_item.status IN ('congelado', 'descongelando', 'pronto')
+       AND v_lot_qty_delta < 0
+       AND (v_freezer_item.quantidade + v_lot_qty_delta) < 0
+    THEN
+      RAISE EXCEPTION 'Não é possível reduzir a quantidade pois o saldo atual no freezer (%) ficaria negativo',
+        v_freezer_item.quantidade;
+    END IF;
     UPDATE public.freezer_items
     SET
       quantidade = CASE
         WHEN status IN ('congelado', 'descongelando', 'pronto')
-          THEN round(greatest(0, v_new_qty), 3)
+          THEN round(greatest(0, quantidade + v_lot_qty_delta), 3)
         ELSE quantidade
       END,
       custo_total = v_new_price_total
@@ -1198,11 +1228,18 @@ BEGIN
     IF FOUND THEN
       v_beverage_item_id := v_beverage_item.id;
       v_lot_qty_delta := v_new_qty - v_old_qty;
+      IF v_beverage_item.status IN ('fechada', 'aberta')
+         AND v_lot_qty_delta < 0
+         AND (v_beverage_item.quantidade + round(v_lot_qty_delta)::integer) < 0
+      THEN
+        RAISE EXCEPTION 'Não é possível reduzir a quantidade pois o saldo atual na adega (%) ficaria negativo',
+          v_beverage_item.quantidade;
+      END IF;
       UPDATE public.beverage_items
       SET
         quantidade = CASE
           WHEN status IN ('fechada', 'aberta')
-            THEN greatest(0, round(v_new_qty)::integer)
+            THEN greatest(0, quantidade + round(v_lot_qty_delta)::integer)
           ELSE quantidade
         END,
         custo_total = v_new_price_total

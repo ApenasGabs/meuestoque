@@ -477,34 +477,38 @@ export const RetroactiveEditDrawer = ({
                   Desconto no item
                 </Label>
                 <div className="join">
-                  <button
-                    type="button"
-                    className={`btn btn-xs join-item ${
-                      discountMode === "brl" ? "btn-primary" : "btn-ghost border border-base-300"
-                    }`}
-                    onClick={() => {
-                      setDiscountMode("brl");
-                      if (error) setError(null);
-                    }}
-                    disabled={submitting}
-                    data-testid="retroactive-edit-discount-mode-brl"
-                  >
-                    R$
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-xs join-item ${
-                      discountMode === "pct" ? "btn-primary" : "btn-ghost border border-base-300"
-                    }`}
-                    onClick={() => {
-                      setDiscountMode("pct");
-                      if (error) setError(null);
-                    }}
-                    disabled={submitting}
-                    data-testid="retroactive-edit-discount-mode-pct"
-                  >
-                    %
-                  </button>
+                    <button
+                      type="button"
+                      aria-pressed={discountMode === "brl"}
+                      aria-label="Desconto em reais"
+                      className={`btn btn-xs join-item ${
+                        discountMode === "brl" ? "btn-primary" : "btn-ghost border border-base-300"
+                      }`}
+                      onClick={() => {
+                        setDiscountMode("brl");
+                        if (error) setError(null);
+                      }}
+                      disabled={submitting}
+                      data-testid="retroactive-edit-discount-mode-brl"
+                    >
+                      R$
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={discountMode === "pct"}
+                      aria-label="Desconto em percentual"
+                      className={`btn btn-xs join-item ${
+                        discountMode === "pct" ? "btn-primary" : "btn-ghost border border-base-300"
+                      }`}
+                      onClick={() => {
+                        setDiscountMode("pct");
+                        if (error) setError(null);
+                      }}
+                      disabled={submitting}
+                      data-testid="retroactive-edit-discount-mode-pct"
+                    >
+                      %
+                    </button>
                 </div>
               </div>
               <div className="relative flex items-center">

@@ -409,7 +409,7 @@ export const NfceReviewDrawer = ({
                           {netPrice.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
                         </div>
                         {discount > 0 && (
-                          <div className="text-[10px] text-success">
+                          <div className="text-xs text-success">
                             - {discount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
                           </div>
                         )}
@@ -427,6 +427,7 @@ export const NfceReviewDrawer = ({
                             max={m.proposedPrice}
                             inputMode="decimal"
                             placeholder="0,00"
+                            aria-label={`Desconto em reais para ${m.product.name}`}
                             className="input input-bordered input-xs w-20 tabular-nums"
                             value={discountDrafts[key] ?? ""}
                             onChange={(e) =>
@@ -515,7 +516,7 @@ export const NfceReviewDrawer = ({
                           {netPrice.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
                         </div>
                         {discount > 0 && (
-                          <div className="text-[10px] text-success">
+                          <div className="text-xs text-success">
                             - {discount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
                           </div>
                         )}
@@ -533,6 +534,7 @@ export const NfceReviewDrawer = ({
                             max={u.proposedPrice}
                             inputMode="decimal"
                             placeholder="0,00"
+                            aria-label={`Desconto em reais para ${u.notaItem.descricao}`}
                             className="input input-bordered input-xs w-20 tabular-nums"
                             value={discountDrafts[key] ?? ""}
                             onChange={(e) =>
@@ -603,7 +605,7 @@ export const NfceReviewDrawer = ({
             {totalSelected.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
           </div>
           {totalDiscountsApplied > 0 && (
-            <div className="text-[10px] text-success font-medium">
+            <div className="text-xs text-success font-medium">
               Descontos aplicados: -{" "}
               {totalDiscountsApplied.toLocaleString("pt-BR", {
                 style: "currency",

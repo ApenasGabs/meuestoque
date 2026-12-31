@@ -392,6 +392,7 @@ export const registerListTools = (server: unknown) => {
         quantidade: typedArgs.quantidade,
         categoria: typedArgs.categoria,
         preco: netPrice,
+        preco_total: netPrice,
         comprado: false,
         urgente: typedArgs.urgente ?? false,
         criado_por: userId,
@@ -530,7 +531,45 @@ export const registerListTools = (server: unknown) => {
           updateData.desconto = discount;
         }
       } else if (typedArgs.desconto !== undefined) {
-        updateData.desconto = Math.max(0, Number(typedArgs.desconto));
+        const discount = Math.max(0, Number(typedArgs.desconto));
+        const { data: currentRow, error: currentErr } = await supabase
+          .from("items")
+          .select("preco, preco_total")
+          .eq("id", typedArgs.item_id)
+          .maybeSingle();
+
+        if (currentErr) {
+          return mcpDatabaseErrorResult(
+            "mark_item_as_bought.fetchPrice",
+            "Falha ao consultar preço atual do item.",
+            currentErr,
+          );
+        }
+        const currentPrice =
+          (currentRow as { preco_total?: number | null; preco?: number | null } | null)
+            ?.preco_total ??
+          (currentRow as { preco?: number | null } | null)?.preco ??
+          null;
+
+        if (currentPrice === null) {
+          if (discount > 0) {
+            return mcpErrorResult(
+              "INVALID_INPUT",
+              "Informe 'preco' para aplicar desconto em um item sem preço.",
+            );
+          }
+        } else {
+          if (discount > Number(currentPrice)) {
+            return mcpErrorResult(
+              "INVALID_INPUT",
+              "O desconto não pode ser maior que o preço atual do item.",
+            );
+          }
+          const netPrice = Math.round(Math.max(0, Number(currentPrice) - discount) * 100) / 100;
+          updateData.preco = netPrice;
+          updateData.preco_total = netPrice;
+          updateData.desconto = discount;
+        }
       }
       if (typedArgs.destino) {
         updateData.destino_estoque = typedArgs.destino;

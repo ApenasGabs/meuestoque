@@ -244,6 +244,7 @@ class NativeBarcodeScanner implements ScannerInstance {
 class FallbackBarcodeScanner implements ScannerInstance {
   private scanner: import("html5-qrcode").Html5Qrcode | null = null;
   private isQrCode: boolean;
+  private hasDetected = false;
 
   constructor(isQrCode = false) {
     this.isQrCode = isQrCode;
@@ -251,6 +252,7 @@ class FallbackBarcodeScanner implements ScannerInstance {
 
   async start(containerId: string, onScan: (ean: string) => void): Promise<void> {
     const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import("html5-qrcode");
+    this.hasDetected = false;
 
     const formatsToSupport = this.isQrCode
       ? [Html5QrcodeSupportedFormats.QR_CODE]
@@ -266,7 +268,15 @@ class FallbackBarcodeScanner implements ScannerInstance {
       formatsToSupport,
     });
 
-    const scanConfig = {
+    const handleDecode = (decodedText: string): void => {
+      if (this.hasDetected) return;
+      const trimmed = decodedText.trim();
+      if (!trimmed) return;
+      this.hasDetected = true;
+      onScan(trimmed);
+    };
+
+    const baseScanConfig = {
       fps: 10,
       qrbox: this.isQrCode
         ? (viewfinderWidth: number, viewfinderHeight: number) => {
@@ -279,22 +289,27 @@ class FallbackBarcodeScanner implements ScannerInstance {
 
     try {
       await this.scanner.start(
-        buildPreferredVideoConstraints(),
-        scanConfig,
-        (decodedText: string) => {
-          onScan(decodedText);
+        { facingMode: "environment" },
+        {
+          ...baseScanConfig,
+          videoConstraints: buildPreferredVideoConstraints(),
         },
+        handleDecode,
         () => {
           // Ignora erros de frame sem codigo
         },
       );
+      try {
+        // @ts-expect-error - applyVideoConstraints existe em runtime na biblioteca
+        void this.scanner.applyVideoConstraints({ advanced: [{ focusMode: "continuous" }] });
+      } catch {
+        // Ignora caso foco continuo nao seja suportado
+      }
     } catch {
       await this.scanner.start(
         { facingMode: "environment" },
-        scanConfig,
-        (decodedText: string) => {
-          onScan(decodedText);
-        },
+        baseScanConfig,
+        handleDecode,
         () => {
           // Ignora erros de frame sem codigo
         },
@@ -303,6 +318,7 @@ class FallbackBarcodeScanner implements ScannerInstance {
   }
 
   async stop(): Promise<void> {
+    this.hasDetected = true;
     if (this.scanner) {
       try {
         await this.scanner.stop();

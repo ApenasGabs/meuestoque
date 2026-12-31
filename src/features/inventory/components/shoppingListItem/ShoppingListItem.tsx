@@ -409,7 +409,7 @@ export const ShoppingListItem = memo(({
                   <Badge
                     variant={itemDestination === "freezer" ? "info" : "secondary"}
                     size="sm"
-                    className="shrink-0 text-[11px] h-5"
+                    className="shrink-0 text-xs h-5"
                     data-testid={`shopping-item-destination-badge-${item.id}`}
                   >
                     {getPurchaseDestinationLabel(itemDestination, true)}
@@ -690,7 +690,7 @@ export const ShoppingListItem = memo(({
 
           {onUpdateDestination && !listBulk && (
             <div className="flex items-center gap-1 shrink-0 border-l border-base-300 pl-2">
-              <label htmlFor={`dest-${item.id}`} className="text-[10px] uppercase font-bold text-base-content/70">
+              <label htmlFor={`dest-${item.id}`} className="text-xs uppercase font-bold text-base-content/70">
                 Destino:
               </label>
               <select

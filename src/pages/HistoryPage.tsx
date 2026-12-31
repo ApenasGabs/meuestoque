@@ -410,13 +410,13 @@ export const HistoryPage = (): ReactElement => {
                                     <Badge
                                       variant={itemDest === "freezer" ? "info" : "secondary"}
                                       size="sm"
-                                      className="text-[10px] h-5"
+                                      className="text-xs h-5"
                                     >
                                       {getPurchaseDestinationLabel(itemDest, true)}
                                     </Badge>
                                   )}
                                   {itemDiscount > 0 && (
-                                    <Badge variant="success" size="sm" className="text-[10px] h-5 tabular-nums">
+                                    <Badge variant="success" size="sm" className="text-xs h-5 tabular-nums">
                                       - {formatBrl(itemDiscount)}
                                     </Badge>
                                   )}

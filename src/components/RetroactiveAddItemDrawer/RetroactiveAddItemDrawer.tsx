@@ -132,6 +132,28 @@ export const RetroactiveAddItemDrawer = ({
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape" && !submitting) {
         onClose();
+        return;
+      }
+
+      if (event.key !== "Tab" || !dialogRef.current) return;
+
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialogRef.current.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
 
@@ -449,6 +471,8 @@ export const RetroactiveAddItemDrawer = ({
                   <div className="join">
                     <button
                       type="button"
+                      aria-pressed={discountMode === "brl"}
+                      aria-label="Desconto em reais"
                       className={`btn btn-xs join-item ${
                         discountMode === "brl" ? "btn-primary" : "btn-ghost border border-base-300"
                       }`}
@@ -459,6 +483,8 @@ export const RetroactiveAddItemDrawer = ({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={discountMode === "pct"}
+                      aria-label="Desconto em percentual"
                       className={`btn btn-xs join-item ${
                         discountMode === "pct" ? "btn-primary" : "btn-ghost border border-base-300"
                       }`}
