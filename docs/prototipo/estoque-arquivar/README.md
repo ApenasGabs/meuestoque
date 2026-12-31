@@ -4,7 +4,7 @@
 **Trilha:** A — Aplicação Existente (Redesign / Evolução)
 **Responsável:** Kraken Drafter
 **Data:** 30/12/2026
-**FigCraft Hub (v2 sanado):** [https://design.apenasgabs.dev/files/354fdc47-7a49-4d96-928f-8ee2ca801d93](https://design.apenasgabs.dev/files/354fdc47-7a49-4d96-928f-8ee2ca801d93)
+**FigCraft Hub (v3):** [https://design.apenasgabs.dev/files/5feab228-839f-4f06-ada8-c8e437fe48c5](https://design.apenasgabs.dev/files/5feab228-839f-4f06-ada8-c8e437fe48c5)
 **Time / Projeto:** `Kraken Studio / meuestoque`
 
 ---
@@ -74,7 +74,7 @@ Hierarquia de ações (do menos para o mais destrutivo):
 
 | Arquivo | Descrição |
 |---|---|
-| `estoque-arquivar-prototipo.figcraft` | Arquivo de design FigCraft com todos os 12 boards (v2 sanado) |
+| `estoque-arquivar-prototipo.figcraft` | Arquivo de design FigCraft com todos os 12 boards (v3 — gate 0 high, acentos, Excluir dark corrigido) |
 | `antes/antes-estoque-360-light.png` | Captura real Estoque 360px Light (antes da feature) |
 | `antes/antes-estoque-360-dark.png` | Captura real Estoque 360px Dark (antes da feature) |
 | `antes/antes-estoque-375-light.png` | Captura real Estoque 375px Light (antes da feature) |
