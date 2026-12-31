@@ -87,6 +87,14 @@ export const StockPageNew = (): ReactElement => {
     }
   }, [groupId, storeItems]);
 
+  const handleNfceFromStock = useCallback(
+    (urlOrChave: string): void => {
+      setScannerOpen(false);
+      navigate("/list", { state: { pendingNfceUrl: urlOrChave } });
+    },
+    [navigate],
+  );
+
   useEffect(() => {
     if (lastAutoAddedItemName) {
       const timer = setTimeout(() => {
@@ -305,7 +313,7 @@ export const StockPageNew = (): ReactElement => {
           variant="primary"
           className="md:hidden fixed bottom-[calc(5rem_+_env(safe-area-inset-bottom))] right-4 w-14 h-14 min-h-[3.5rem] p-0 rounded-full shadow-xl flex items-center justify-center text-2xl hover:scale-105 active:scale-95 transition-transform z-30"
           onClick={() => setScannerOpen(true)}
-          aria-label="Escanear código de barras"
+          aria-label="Escanear código de barras ou nota fiscal"
           data-testid="fab-scan-button"
         >
           <CameraOutlined />
@@ -317,6 +325,7 @@ export const StockPageNew = (): ReactElement => {
           open={scannerOpen}
           onClose={() => setScannerOpen(false)}
           onScan={handleBarcodeScan}
+          onScanNfce={handleNfceFromStock}
         />
       )}
 

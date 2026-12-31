@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { Modal } from "../Modal/Modal";
 import { Alert } from "../Alert/Alert";
 import { Input } from "../Input/Input";
@@ -13,13 +13,23 @@ import { isKeyOnlyNfceInput } from "../../domain/nfceParser";
 export interface NfceScannerModalProps {
   open: boolean;
   onClose: () => void;
-  onScanUrl: (urlOrChave: string) => void;
+  onScanUrl: (urlOrChave: string) => void | Promise<void>;
 }
+
+const isPromiseLike = (value: unknown): value is Promise<void> => {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "then" in value &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
+};
 
 /**
  * Modal para leitura do QR Code da Nota Fiscal de Consumidor Eletrônica (NFC-e).
  * Permite leitura pela câmera com controle de zoom, envio de foto/imagem da galeria
- * e campo alternativo para colar o link completo do QR Code.
+ * e campo alternativo para colar o link completo do QR Code, exibindo loading e
+ * erros inline sem ocultar a câmera.
  *
  * @param props.open - Indica se o modal está aberto
  * @param props.onClose - Callback disparado ao fechar o modal
@@ -31,16 +41,89 @@ export const NfceScannerModal = ({
   onClose,
   onScanUrl,
 }: NfceScannerModalProps): ReactElement | null => {
-  const [error, setError] = useState<string | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [manualInput, setManualInput] = useState("");
   const [readingFile, setReadingFile] = useState(false);
+
   const scannerRef = useRef<ScannerInstance | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isMountedRef = useRef(true);
+  const onScanUrlRef = useRef(onScanUrl);
+  const onCloseRef = useRef(onClose);
   const containerId = "nfce-qr-scanner-container";
+
+  useEffect(() => {
+    onScanUrlRef.current = onScanUrl;
+  }, [onScanUrl]);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const canUseCamera = typeof window !== "undefined" && window.isSecureContext;
   const showsKeyOnlyHint = isKeyOnlyNfceInput(manualInput);
+
+  const submitScannedOrManual = useCallback(
+    async (rawValue: string, stoppedCamera: boolean): Promise<void> => {
+      setActionError(null);
+      let result: void | Promise<void>;
+      try {
+        result = onScanUrlRef.current(rawValue);
+      } catch (err) {
+        if (isMountedRef.current) {
+          setActionError(
+            err instanceof Error ? err.message : "Falha ao consultar nota fiscal.",
+          );
+          if (stoppedCamera) {
+            setRetryCount((count) => count + 1);
+          }
+        }
+        return;
+      }
+
+      if (isPromiseLike(result)) {
+        setSubmitting(true);
+        try {
+          await result;
+          if (isMountedRef.current) {
+            setManualInput("");
+            onCloseRef.current();
+          }
+        } catch (err) {
+          if (isMountedRef.current) {
+            setActionError(
+              err instanceof Error ? err.message : "Falha ao consultar nota fiscal.",
+            );
+            if (stoppedCamera) {
+              setRetryCount((count) => count + 1);
+            }
+          }
+        } finally {
+          if (isMountedRef.current) {
+            setSubmitting(false);
+          }
+        }
+        return;
+      }
+
+      if (isMountedRef.current) {
+        setManualInput("");
+        onCloseRef.current();
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!open || !canUseCamera) return;
@@ -49,24 +132,28 @@ export const NfceScannerModal = ({
 
     const startScanner = async (): Promise<void> => {
       try {
-        setError(null);
+        setCameraError(null);
         const scanner = await createQrCodeScanner();
+        if (!mounted) {
+          void scanner.stop();
+          return;
+        }
         scannerRef.current = scanner;
 
         await scanner.start(containerId, (scannedText: string) => {
           if (!mounted) return;
           void scanner.stop();
+          scannerRef.current = null;
 
           if (navigator.vibrate) {
             navigator.vibrate(100);
           }
 
-          onScanUrl(scannedText);
-          onClose();
+          void submitScannedOrManual(scannedText, true);
         });
       } catch (err) {
         if (mounted) {
-          setError(
+          setCameraError(
             err instanceof Error
               ? err.message
               : "Erro ao acessar a câmera. Você também pode enviar uma foto ou colar o link completo do QR Code.",
@@ -89,7 +176,7 @@ export const NfceScannerModal = ({
         scannerRef.current = null;
       }
     };
-  }, [open, onClose, onScanUrl, canUseCamera]);
+  }, [open, canUseCamera, retryCount, submitScannedOrManual]);
 
   useEffect(() => {
     if (scannerRef.current) {
@@ -99,11 +186,9 @@ export const NfceScannerModal = ({
 
   const handleManualSubmit = (): void => {
     const trimmed = manualInput.trim();
-    if (!trimmed) return;
+    if (!trimmed || submitting) return;
 
-    onScanUrl(trimmed);
-    onClose();
-    setManualInput("");
+    void submitScannedOrManual(trimmed, false);
   };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -112,19 +197,22 @@ export const NfceScannerModal = ({
     if (!file) return;
 
     setReadingFile(true);
-    setError(null);
+    setActionError(null);
     try {
       const decodedUrl = await decodeQrCodeFromImageFile(file);
-      onScanUrl(decodedUrl);
-      onClose();
+      await submitScannedOrManual(decodedUrl, false);
     } catch (fileError) {
-      setError(
-        fileError instanceof Error
-          ? fileError.message
-          : "Não foi possível ler o QR Code da imagem selecionada.",
-      );
+      if (isMountedRef.current) {
+        setActionError(
+          fileError instanceof Error
+            ? fileError.message
+            : "Não foi possível ler o QR Code da imagem selecionada.",
+        );
+      }
     } finally {
-      setReadingFile(false);
+      if (isMountedRef.current) {
+        setReadingFile(false);
+      }
     }
   };
 
@@ -142,7 +230,7 @@ export const NfceScannerModal = ({
         type="button"
         variant="secondary"
         className="w-full min-h-11 sm:min-h-9"
-        disabled={readingFile}
+        disabled={readingFile || submitting}
         onClick={() => fileInputRef.current?.click()}
         data-testid="nfce-scanner-upload-button"
       >
@@ -163,12 +251,27 @@ export const NfceScannerModal = ({
         />
         <Button
           onClick={handleManualSubmit}
-          disabled={!manualInput.trim()}
+          disabled={!manualInput.trim() || submitting}
           data-testid="nfce-scanner-manual-submit"
         >
-          Carregar
+          {submitting ? "..." : "Carregar"}
         </Button>
       </div>
+
+      {submitting && (
+        <Alert type="info" testId="nfce-scanner-loading">
+          <span className="text-xs flex items-center gap-2">
+            <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+            Consultando nota fiscal na SEFAZ-SP...
+          </span>
+        </Alert>
+      )}
+
+      {actionError && (
+        <Alert type="error" testId="nfce-scanner-action-error">
+          <span className="text-xs">{actionError}</span>
+        </Alert>
+      )}
 
       {showsKeyOnlyHint && (
         <Alert type="warning" testId="nfce-key-only-warning">
@@ -227,57 +330,73 @@ export const NfceScannerModal = ({
         ✕
       </Button>
 
-      {error ? (
+      {cameraError ? (
         <Alert type="warning" testId="nfce-scanner-error">
-          <div>
-            Não foi possível ler pela câmera.
-            <div className="text-xs mt-1 opacity-80">{error}</div>
+          <div className="space-y-2">
+            <div>
+              Não foi possível ler pela câmera.
+              <div className="text-xs mt-1 opacity-80">{cameraError}</div>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setRetryCount((count) => count + 1)}
+              data-testid="nfce-scanner-retry-camera"
+            >
+              Tentar câmera novamente
+            </Button>
           </div>
         </Alert>
       ) : (
-        <div className="relative w-full aspect-square bg-base-300 rounded-xl overflow-hidden mt-2">
-          <div id={containerId} className="w-full h-full origin-center" />
+        <>
+          <div className="relative w-full aspect-square bg-base-300 rounded-xl overflow-hidden mt-2">
+            <div id={containerId} className="w-full h-full origin-center" />
 
-          <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
-            <div className="w-56 h-56 border-2 border-primary/80 rounded-2xl relative animate-pulse">
-              <div className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-primary" />
-              <div className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-primary" />
-              <div className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-primary" />
-              <div className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-primary" />
+            <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
+              <div className="w-56 h-56 border-2 border-primary/80 rounded-2xl relative animate-pulse">
+                <div className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-primary" />
+                <div className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-primary" />
+                <div className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-primary" />
+                <div className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-primary" />
+              </div>
+            </div>
+
+            <div className="absolute bottom-4 left-0 right-0 flex justify-center px-4 z-20">
+              <div className="bg-base-100/80 backdrop-blur rounded-full px-2 py-1 flex items-center gap-2 shadow-lg">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setZoom((z) => Math.max(1, z - 0.5))}
+                  className="btn-circle"
+                  aria-label="Diminuir zoom"
+                  data-testid="nfce-scanner-zoom-out"
+                >
+                  -
+                </Button>
+                <span
+                  className="font-mono text-sm w-10 text-center"
+                  data-testid="nfce-scanner-zoom-level"
+                >
+                  {zoom.toFixed(1)}x
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setZoom((z) => Math.min(3, z + 0.5))}
+                  className="btn-circle"
+                  aria-label="Aumentar zoom"
+                  data-testid="nfce-scanner-zoom-in"
+                >
+                  +
+                </Button>
+              </div>
             </div>
           </div>
-
-          <div className="absolute bottom-4 left-0 right-0 flex justify-center px-4 z-20">
-            <div className="bg-base-100/80 backdrop-blur rounded-full px-2 py-1 flex items-center gap-2 shadow-lg">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setZoom((z) => Math.max(1, z - 0.5))}
-                className="btn-circle"
-                aria-label="Diminuir zoom"
-                data-testid="nfce-scanner-zoom-out"
-              >
-                -
-              </Button>
-              <span
-                className="font-mono text-sm w-10 text-center"
-                data-testid="nfce-scanner-zoom-level"
-              >
-                {zoom.toFixed(1)}x
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setZoom((z) => Math.min(3, z + 0.5))}
-                className="btn-circle"
-                aria-label="Aumentar zoom"
-                data-testid="nfce-scanner-zoom-in"
-              >
-                +
-              </Button>
-            </div>
-          </div>
-        </div>
+          <p className="mt-2 text-center text-xs text-base-content/70">
+            Mantenha em 1.0x a ~15 cm com boa luz para focar QR Codes densos.
+          </p>
+        </>
       )}
 
       {manualControls}

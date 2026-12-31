@@ -1,19 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { NfceScannerModal } from "../NfceScannerModal";
+import { decodeQrCodeFromImageFile } from "../../../lib/scannerDetector";
 
-vi.mock("../../lib/scannerDetector", () => ({
-  createQrCodeScanner: vi.fn().mockResolvedValue({
-    start: vi.fn(),
-    stop: vi.fn(),
-    setZoom: vi.fn(),
-  }),
+const mockStart = vi.fn().mockResolvedValue(undefined);
+const mockStop = vi.fn().mockResolvedValue(undefined);
+const mockSetZoom = vi.fn();
+
+vi.mock("../../../lib/scannerDetector", () => ({
+  createQrCodeScanner: vi.fn().mockImplementation(async () => ({
+    start: mockStart,
+    stop: mockStop,
+    setZoom: mockSetZoom,
+  })),
+  decodeQrCodeFromImageFile: vi.fn(),
 }));
 
 describe("NfceScannerModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockStart.mockResolvedValue(undefined);
+    mockStop.mockResolvedValue(undefined);
     Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
     HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
       this.open = true;
@@ -30,11 +38,14 @@ describe("NfceScannerModal", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("deve renderizar o modal com título, botões com aria-label e campo manual acessível", () => {
+  it("deve renderizar o modal com título, botões com aria-label e dica de foco", () => {
     render(<NfceScannerModal open={true} onClose={vi.fn()} onScanUrl={vi.fn()} />);
 
     expect(screen.getByTestId("nfce-scanner-modal")).toBeInTheDocument();
     expect(screen.getByText("Escanear QR Code da Nota Fiscal")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Mantenha em 1.0x a ~15 cm com boa luz/),
+    ).toBeInTheDocument();
 
     const manualInput = screen.getByTestId("nfce-scanner-manual-input");
     expect(manualInput).toBeInTheDocument();
@@ -96,6 +107,83 @@ describe("NfceScannerModal", () => {
 
     expect(handleScanUrl).toHaveBeenCalledWith("https://www.nfce.fazenda.sp.gov.br/test");
     expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("deve manter modal aberto e exibir erro inline sem ocultar câmera quando SEFAZ rejeitar", async () => {
+    let rejectPromise: (err: Error) => void = () => undefined;
+    const handleScanUrl = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectPromise = reject;
+        }),
+    );
+    const handleClose = vi.fn();
+
+    render(
+      <NfceScannerModal open={true} onClose={handleClose} onScanUrl={handleScanUrl} />,
+    );
+
+    fireEvent.change(screen.getByTestId("nfce-scanner-manual-input"), {
+      target: { value: "https://www.nfce.fazenda.sp.gov.br/test" },
+    });
+    fireEvent.click(screen.getByTestId("nfce-scanner-manual-submit"));
+
+    expect(screen.getByTestId("nfce-scanner-loading")).toBeInTheDocument();
+    expect(handleClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      rejectPromise(new Error("SEFAZ-SP: QR Code inválido"));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nfce-scanner-action-error")).toHaveTextContent(
+        "SEFAZ-SP: QR Code inválido",
+      );
+    });
+    expect(handleClose).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("nfce-scanner-error")).not.toBeInTheDocument();
+    expect(document.getElementById("nfce-qr-scanner-container")).toBeInTheDocument();
+  });
+
+  it("deve fechar modal quando consulta assíncrona resolver com sucesso", async () => {
+    const handleScanUrl = vi.fn().mockResolvedValue(undefined);
+    const handleClose = vi.fn();
+
+    render(
+      <NfceScannerModal open={true} onClose={handleClose} onScanUrl={handleScanUrl} />,
+    );
+
+    fireEvent.change(screen.getByTestId("nfce-scanner-manual-input"), {
+      target: { value: "https://www.nfce.fazenda.sp.gov.br/ok" },
+    });
+    fireEvent.click(screen.getByTestId("nfce-scanner-manual-submit"));
+
+    await waitFor(() => {
+      expect(handleClose).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId("nfce-scanner-action-error")).not.toBeInTheDocument();
+  });
+
+  it("deve exibir erro de foto inline sem ocultar a câmera", async () => {
+    vi.mocked(decodeQrCodeFromImageFile).mockRejectedValueOnce(
+      new Error("Não foi possível ler o QR Code nesta imagem."),
+    );
+
+    render(
+      <NfceScannerModal open={true} onClose={vi.fn()} onScanUrl={vi.fn()} />,
+    );
+
+    const fileInput = screen.getByTestId("nfce-scanner-file-input");
+    const file = new File(["fake"], "cupom.jpg", { type: "image/jpeg" });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nfce-scanner-action-error")).toHaveTextContent(
+        "Não foi possível ler o QR Code nesta imagem.",
+      );
+    });
+    expect(screen.queryByTestId("nfce-scanner-error")).not.toBeInTheDocument();
+    expect(document.getElementById("nfce-qr-scanner-container")).toBeInTheDocument();
   });
 
   it("deve atualizar os controles de zoom ao clicar nos botões", () => {
