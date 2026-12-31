@@ -13,6 +13,7 @@ export interface ScannerInstance {
   start(containerId: string, onScan: (ean: string) => void): Promise<void>;
   stop(): Promise<void>;
   setZoom(zoom: number): void;
+  resume?(): void;
 }
 
 type FallbackScannerMode = "barcode" | "qr" | "unified";
@@ -198,6 +199,7 @@ class NativeBarcodeScanner implements ScannerInstance {
   private isScanning = false;
   private hasDetected = false;
   private stopped = false;
+  private scanLoopFn: (() => Promise<void>) | null = null;
 
   constructor(formats: string[] = ["ean_13", "ean_8", "upc_a", "upc_e"]) {
     this.detector = new BarcodeDetector({ formats });
@@ -311,13 +313,24 @@ class NativeBarcodeScanner implements ScannerInstance {
       }
     };
 
+    this.scanLoopFn = scanLoop;
     void scanLoop();
+  }
+
+  resume(): void {
+    if (this.stopped || !this.video || !this.scanLoopFn || this.isScanning) return;
+    this.hasDetected = false;
+    this.isScanning = true;
+    this.rafId = requestAnimationFrame(() => {
+      void this.scanLoopFn?.();
+    });
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
     this.isScanning = false;
     this.hasDetected = true;
+    this.scanLoopFn = null;
     this.releaseMedia();
   }
 
@@ -454,6 +467,12 @@ class FallbackBarcodeScanner implements ScannerInstance {
       // @ts-expect-error - focusMode ainda nao esta presente na definicao padrao de MediaTrackConstraintSet
       advanced: [{ focusMode: "continuous" }],
     });
+  }
+
+  resume(): void {
+    if (this.scanner) {
+      this.hasDetected = false;
+    }
   }
 
   async stop(): Promise<void> {

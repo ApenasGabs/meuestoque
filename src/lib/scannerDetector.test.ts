@@ -177,6 +177,31 @@ describe("scannerDetector", () => {
       expect(() => scanner.setZoom(2)).not.toThrow();
     });
 
+    it("deve permitir nova leitura após chamar resume() no fallback", async () => {
+      const captured: { handler: ((decoded: string) => void) | null } = { handler: null };
+      mockHtml5Start.mockImplementationOnce(
+        async (
+          _camera: unknown,
+          _config: unknown,
+          onDecode: (decoded: string) => void,
+        ) => {
+          captured.handler = onDecode;
+        },
+      );
+      const onScan = vi.fn();
+      const scanner = await createUnifiedScanner();
+      await scanner.start("unified-resume-id", onScan);
+
+      captured.handler?.("https://example.com/nao-nfce");
+      captured.handler?.("7891000100103");
+      expect(onScan).toHaveBeenCalledTimes(1);
+
+      scanner.resume?.();
+      captured.handler?.("7891000100103");
+      expect(onScan).toHaveBeenCalledTimes(2);
+      expect(onScan).toHaveBeenLastCalledWith("7891000100103");
+    });
+
     it("deve encerrar tracks se stop() for chamado enquanto getUserMedia estiver pendente", async () => {
       installBarcodeDetector(["qr_code", "ean_13"]);
       const stopTrack = vi.fn();

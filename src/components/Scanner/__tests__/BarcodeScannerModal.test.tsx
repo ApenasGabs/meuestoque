@@ -7,6 +7,7 @@ import { createBarcodeScanner, createUnifiedScanner } from "../../../lib/scanner
 const mockStart = vi.fn().mockResolvedValue(undefined);
 const mockStop = vi.fn().mockResolvedValue(undefined);
 const mockSetZoom = vi.fn();
+const mockResume = vi.fn();
 
 vi.mock("../../../lib/scannerDetector", () => ({
   createBarcodeScanner: vi.fn(),
@@ -22,11 +23,13 @@ describe("BarcodeScannerModal", () => {
       start: mockStart,
       stop: mockStop,
       setZoom: mockSetZoom,
+      resume: mockResume,
     });
     vi.mocked(createUnifiedScanner).mockResolvedValue({
       start: mockStart,
       stop: mockStop,
       setZoom: mockSetZoom,
+      resume: mockResume,
     });
     Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
     HTMLDialogElement.prototype.showModal = vi.fn(() => undefined);
@@ -256,6 +259,12 @@ describe("BarcodeScannerModal", () => {
     expect(handleClose).not.toHaveBeenCalled();
     expect(screen.getByTestId("scanner-input-error")).toHaveTextContent(
       /QR Code ou código não reconhecido/,
+    );
+    await waitFor(
+      () => {
+        expect(mockResume).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 2000 },
     );
   });
 

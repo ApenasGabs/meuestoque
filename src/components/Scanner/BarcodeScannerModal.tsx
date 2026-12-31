@@ -160,6 +160,16 @@ export const BarcodeScannerModal = ({
 
     let mounted = true;
     let lastScanTimer: ReturnType<typeof setTimeout> | null = null;
+    let resumeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleResume = (scanner: ScannerInstance): void => {
+      if (resumeTimer) clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => {
+        if (mounted && scannerRef.current === scanner) {
+          scanner.resume?.();
+        }
+      }, 1200);
+    };
 
     const startScanner = async (): Promise<void> => {
       try {
@@ -186,6 +196,7 @@ export const BarcodeScannerModal = ({
               setInputError(
                 "A SEFAZ-SP exige o link completo do QR Code (com o código de validação). A consulta apenas pela chave de 44 dígitos possui CAPTCHA.",
               );
+              scheduleResume(scanner);
               return;
             }
             void stopActiveScanner(scanner);
@@ -202,10 +213,14 @@ export const BarcodeScannerModal = ({
                 ? "QR Code ou código não reconhecido. Aponte para um código de barras (EAN/UPC) ou QR Code da NFC-e."
                 : "Código de barras inválido. Tente aproximar ou ajustar o foco.",
             );
+            scheduleResume(scanner);
             return;
           }
 
-          if (continuousRef.current && isEanInCooldown(code)) return;
+          if (continuousRef.current && isEanInCooldown(code)) {
+            scheduleResume(scanner);
+            return;
+          }
           markEanProcessed(code);
 
           setInputError(null);
@@ -220,6 +235,7 @@ export const BarcodeScannerModal = ({
           if (!continuousRef.current) {
             onCloseRef.current();
           } else {
+            scheduleResume(scanner);
             lastScanTimer = setTimeout(() => {
               if (mounted) setLastScanned(null);
             }, 2000);
@@ -242,6 +258,7 @@ export const BarcodeScannerModal = ({
       mounted = false;
       clearTimeout(startTimer);
       if (lastScanTimer) clearTimeout(lastScanTimer);
+      if (resumeTimer) clearTimeout(resumeTimer);
       if (scannerRef.current) {
         void stopActiveScanner(scannerRef.current);
       }
