@@ -1,9 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
-import { createPortal } from "react-dom";
-import { CloseOutlined } from "@ant-design/icons";
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactElement } from "react";
 import { Alert } from "../Alert/Alert";
 import { Button } from "../Button/Button";
 import { Checkbox } from "../Checkbox/Checkbox";
+import { Drawer } from "../Drawer/Drawer";
 import { Label } from "../Label/Label";
 import {
   inferPurchaseDestination,
@@ -16,7 +15,6 @@ import {
   type ShoppingListRecord,
 } from "../../lib/webData";
 import { UNITS } from "../../types/inventory.types";
-import { acquireBodyScrollLock, releaseBodyScrollLock } from "../../utils/bodyScrollLock";
 import { formatBrl, formatIsoDatePtBr } from "../../utils/formatters";
 
 interface RetroactiveAddItemDrawerProps {
@@ -42,15 +40,6 @@ const CATEGORY_PRESETS = [
   "Higiene",
 ];
 
-const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not([disabled])",
-  "textarea:not([disabled])",
-  "input:not([disabled]):not([type='hidden'])",
-  "select:not([disabled])",
-  "[tabindex]:not([tabindex='-1'])",
-].join(", ");
-
 const parseDecimalInput = (raw: string): number | null => {
   const normalized = raw.trim().replace(",", ".");
   if (!normalized) return null;
@@ -71,7 +60,6 @@ export const RetroactiveAddItemDrawer = ({
   onClose,
   onAdded,
 }: RetroactiveAddItemDrawerProps): ReactElement | null => {
-  const titleId = useId();
   const nameInputId = useId();
   const qtyInputId = useId();
   const unitInputId = useId();
@@ -80,8 +68,6 @@ export const RetroactiveAddItemDrawer = ({
   const priceInputId = useId();
   const discountInputId = useId();
   const validityInputId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [nameDraft, setNameDraft] = useState("");
   const [quantityDraft, setQuantityDraft] = useState("1");
@@ -113,60 +99,6 @@ export const RetroactiveAddItemDrawer = ({
     setSubmitting(false);
     setError(null);
   }, [open, list]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    acquireBodyScrollLock();
-
-    const focusTimer = window.setTimeout(() => {
-      const container = dialogRef.current;
-      if (!container) return;
-      const firstFocusable = container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-      if (firstFocusable) firstFocusable.focus();
-      else container.focus();
-    }, 0);
-
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && !submitting) {
-        onClose();
-        return;
-      }
-
-      if (event.key !== "Tab" || !dialogRef.current) return;
-
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      );
-      if (focusable.length === 0) {
-        event.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.clearTimeout(focusTimer);
-      window.removeEventListener("keydown", handleKeyDown);
-      releaseBodyScrollLock();
-      if (previousFocusRef.current && document.contains(previousFocusRef.current)) {
-        previousFocusRef.current.focus();
-      }
-    };
-  }, [open, onClose, submitting]);
 
   const parsedQty = parseDecimalInput(quantityDraft);
   const parsedGross = parseDecimalInput(priceDraft);
@@ -286,312 +218,287 @@ export const RetroactiveAddItemDrawer = ({
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !submitting) {
-          onClose();
-        }
-      }}
-      data-testid="retroactive-add-backdrop"
+  const handleDrawerClose = (): void => {
+    if (!submitting) {
+      onClose();
+    }
+  };
+
+  return (
+    <Drawer
+      open={open && Boolean(list)}
+      onClose={handleDrawerClose}
+      title="Incluir item na compra"
+      subtitle={purchaseTitle}
+      width="w-full sm:w-[520px]"
+      testId="retroactive-add-drawer"
     >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="w-full sm:max-w-[520px] max-h-[92dvh] sm:max-h-[86dvh] bg-base-100 text-base-content rounded-t-2xl sm:rounded-2xl border border-base-300 shadow-2xl flex flex-col overflow-hidden outline-none"
-        data-testid="retroactive-add-drawer"
-      >
-        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
-          <span className="h-1 w-10 rounded-full bg-base-300" aria-hidden="true" />
+      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4 pb-6">
+        {error && (
+          <Alert type="error" testId="retroactive-add-error">
+            <span className="text-xs sm:text-sm">{error}</span>
+          </Alert>
+        )}
+
+        <div>
+          <Label htmlFor={nameInputId} size="sm" required className="block mb-1.5">
+            Nome do item
+          </Label>
+          <input
+            id={nameInputId}
+            type="text"
+            placeholder="Ex: Lasanha congelada, Vinho tinto, Arroz..."
+            className="input input-bordered w-full min-h-11 sm:min-h-10"
+            value={nameDraft}
+            onChange={(event) => {
+              setNameDraft(event.target.value);
+              if (error) setError(null);
+            }}
+            disabled={submitting}
+            data-testid="retroactive-add-name-input"
+          />
         </div>
 
-        <header className="px-5 pt-2 pb-3 sm:pt-4 border-b border-base-300 flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="font-bold text-lg sm:text-xl tracking-tight truncate">
-              Incluir item na compra
-            </h2>
-            <p className="text-xs text-base-content/70 mt-0.5 truncate">{purchaseTitle}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="btn btn-ghost btn-sm btn-circle min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 shrink-0 -mr-1 text-base-content"
-            aria-label="Fechar inclusão retroativa"
-            data-testid="retroactive-add-close"
-          >
-            <CloseOutlined aria-hidden="true" />
-          </button>
-        </header>
-
-        <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col flex-1 min-h-0">
-          <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-4">
-            {error && (
-              <Alert type="error" testId="retroactive-add-error">
-                <span className="text-xs sm:text-sm">{error}</span>
-              </Alert>
-            )}
-
-            <div>
-              <Label htmlFor={nameInputId} size="sm" required className="block mb-1.5">
-                Nome do item
-              </Label>
-              <input
-                id={nameInputId}
-                type="text"
-                placeholder="Ex: Lasanha congelada, Vinho tinto, Arroz..."
-                className="input input-bordered w-full min-h-11 sm:min-h-10"
-                value={nameDraft}
-                onChange={(event) => {
-                  setNameDraft(event.target.value);
-                  if (error) setError(null);
-                }}
-                disabled={submitting}
-                data-testid="retroactive-add-name-input"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor={qtyInputId} size="sm" required className="block mb-1.5">
-                  Quantidade
-                </Label>
-                <input
-                  id={qtyInputId}
-                  type="number"
-                  step="any"
-                  min="0.0001"
-                  inputMode="decimal"
-                  className={`input input-bordered w-full min-h-11 sm:min-h-10 tabular-nums ${
-                    !isQtyValid ? "input-error" : ""
-                  }`}
-                  value={quantityDraft}
-                  onChange={(event) => setQuantityDraft(event.target.value)}
-                  disabled={submitting}
-                  data-testid="retroactive-add-quantity-input"
-                />
-              </div>
-              <div>
-                <Label htmlFor={unitInputId} size="sm" className="block mb-1.5">
-                  Unidade
-                </Label>
-                <select
-                  id={unitInputId}
-                  className="select select-bordered w-full min-h-11 sm:min-h-10"
-                  value={unitDraft}
-                  onChange={(event) => setUnitDraft(event.target.value)}
-                  disabled={submitting}
-                  data-testid="retroactive-add-unit-select"
-                >
-                  {UNITS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor={categoryInputId} size="sm" className="block mb-1.5">
-                  Categoria
-                </Label>
-                <select
-                  id={categoryInputId}
-                  className="select select-bordered w-full min-h-11 sm:min-h-10"
-                  value={categoryDraft}
-                  onChange={(event) => handleCategoryChange(event.target.value)}
-                  disabled={submitting}
-                  data-testid="retroactive-add-category-select"
-                >
-                  {CATEGORY_PRESETS.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <Label htmlFor={destinationInputId} size="sm" className="block mb-1.5">
-                  Destino
-                </Label>
-                <select
-                  id={destinationInputId}
-                  className="select select-bordered w-full min-h-11 sm:min-h-10"
-                  value={destinationDraft}
-                  onChange={(event) => {
-                    setDestinationDraft(event.target.value as PurchaseDestination);
-                    setDestinationManuallySet(true);
-                  }}
-                  disabled={submitting}
-                  data-testid="retroactive-add-destination-select"
-                >
-                  {PURCHASE_DESTINATION_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor={priceInputId} size="sm" className="block mb-1.5">
-                  Valor Bruto (R$)
-                </Label>
-                <input
-                  id={priceInputId}
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  inputMode="decimal"
-                  placeholder="0,00"
-                  className={`input input-bordered w-full min-h-11 sm:min-h-10 tabular-nums ${
-                    !isGrossValid ? "input-error" : ""
-                  }`}
-                  value={priceDraft}
-                  onChange={(event) => setPriceDraft(event.target.value)}
-                  disabled={submitting}
-                  data-testid="retroactive-add-price-input"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <Label htmlFor={discountInputId} size="sm" className="block">
-                    Desconto
-                  </Label>
-                  <div className="join">
-                    <button
-                      type="button"
-                      aria-pressed={discountMode === "brl"}
-                      aria-label="Desconto em reais"
-                      className={`btn btn-xs join-item ${
-                        discountMode === "brl" ? "btn-primary" : "btn-ghost border border-base-300"
-                      }`}
-                      onClick={() => setDiscountMode("brl")}
-                      data-testid="retroactive-add-discount-mode-brl"
-                    >
-                      R$
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={discountMode === "pct"}
-                      aria-label="Desconto em percentual"
-                      className={`btn btn-xs join-item ${
-                        discountMode === "pct" ? "btn-primary" : "btn-ghost border border-base-300"
-                      }`}
-                      onClick={() => setDiscountMode("pct")}
-                      data-testid="retroactive-add-discount-mode-pct"
-                    >
-                      %
-                    </button>
-                  </div>
-                </div>
-                <input
-                  id={discountInputId}
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max={discountMode === "pct" ? "100" : undefined}
-                  inputMode="decimal"
-                  placeholder="0,00"
-                  className={`input input-bordered w-full min-h-11 sm:min-h-10 tabular-nums ${
-                    !isDiscountValid || discountExceedsGross || hasDiscountWithoutGross
-                      ? "input-error"
-                      : ""
-                  }`}
-                  value={discountDraft}
-                  onChange={(event) => setDiscountDraft(event.target.value)}
-                  disabled={submitting}
-                  data-testid="retroactive-add-discount-input"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div>
-                <Label htmlFor={validityInputId} size="sm" className="block mb-1.5">
-                  Validade (opcional)
-                </Label>
-                <input
-                  id={validityInputId}
-                  type="date"
-                  className="input input-bordered w-full min-h-11 sm:min-h-10"
-                  value={validityDraft}
-                  onChange={(event) => setValidityDraft(event.target.value)}
-                  disabled={submitting || naoAplicaValidade}
-                  data-testid="retroactive-add-validity-input"
-                />
-              </div>
-              <label className="flex items-center gap-2 min-h-11 sm:min-h-10 cursor-pointer">
-                <Checkbox
-                  checked={naoAplicaValidade}
-                  onChange={(event) => setNaoAplicaValidade(event.target.checked)}
-                  data-testid="retroactive-add-na-validity"
-                />
-                <span className="text-sm text-base-content/80">Não perecível (N/A)</span>
-              </label>
-            </div>
-
-            <div
-              className="rounded-lg bg-base-200/70 border border-base-300 px-3 py-2 text-xs text-base-content/75 flex flex-wrap items-center justify-between gap-2 tabular-nums"
-              data-testid="retroactive-add-preview"
-            >
-              <span>
-                Item líquido:{" "}
-                <strong className="text-primary">
-                  {normalizedNet !== null ? formatBrl(normalizedNet) : "Sem preço"}
-                </strong>
-              </span>
-              <span>
-                Novo total da compra:{" "}
-                <strong className="text-base-content">
-                  {projectedListTotal !== null ? formatBrl(projectedListTotal) : "Sem total"}
-                </strong>
-              </span>
-            </div>
-          </div>
-
-          <footer className="shrink-0 border-t border-base-300 px-5 py-3 bg-base-100 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              className="border border-base-300 min-h-11 sm:min-h-9"
-              onClick={onClose}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor={qtyInputId} size="sm" required className="block mb-1.5">
+              Quantidade
+            </Label>
+            <input
+              id={qtyInputId}
+              type="number"
+              step="any"
+              min="0.0001"
+              inputMode="decimal"
+              className={`input input-bordered w-full min-h-11 sm:min-h-10 tabular-nums ${
+                !isQtyValid ? "input-error" : ""
+              }`}
+              value={quantityDraft}
+              onChange={(event) => setQuantityDraft(event.target.value)}
               disabled={submitting}
-              data-testid="retroactive-add-cancel"
+              data-testid="retroactive-add-quantity-input"
+            />
+          </div>
+          <div>
+            <Label htmlFor={unitInputId} size="sm" className="block mb-1.5">
+              Unidade
+            </Label>
+            <select
+              id={unitInputId}
+              className="select select-bordered w-full min-h-11 sm:min-h-10"
+              value={unitDraft}
+              onChange={(event) => setUnitDraft(event.target.value)}
+              disabled={submitting}
+              data-testid="retroactive-add-unit-select"
             >
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              className="min-h-11 sm:min-h-9"
-              disabled={
-                submitting ||
-                !nameDraft.trim() ||
-                !isQtyValid ||
-                !isGrossValid ||
-                !isDiscountValid ||
-                discountExceedsGross ||
-                hasDiscountWithoutGross
-              }
-              data-testid="retroactive-add-submit"
+              {UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor={categoryInputId} size="sm" className="block mb-1.5">
+              Categoria
+            </Label>
+            <select
+              id={categoryInputId}
+              className="select select-bordered w-full min-h-11 sm:min-h-10"
+              value={categoryDraft}
+              onChange={(event) => handleCategoryChange(event.target.value)}
+              disabled={submitting}
+              data-testid="retroactive-add-category-select"
             >
-              {submitting ? "Incluindo..." : "Incluir na compra"}
-            </Button>
-          </footer>
-        </form>
-      </div>
-    </div>,
-    document.body,
+              {CATEGORY_PRESETS.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <Label htmlFor={destinationInputId} size="sm" className="block mb-1.5">
+              Destino
+            </Label>
+            <select
+              id={destinationInputId}
+              className="select select-bordered w-full min-h-11 sm:min-h-10"
+              value={destinationDraft}
+              onChange={(event) => {
+                setDestinationDraft(event.target.value as PurchaseDestination);
+                setDestinationManuallySet(true);
+              }}
+              disabled={submitting}
+              data-testid="retroactive-add-destination-select"
+            >
+              {PURCHASE_DESTINATION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor={priceInputId} size="sm" className="block mb-1.5">
+              Valor Bruto (R$)
+            </Label>
+            <input
+              id={priceInputId}
+              type="number"
+              step="0.01"
+              min="0"
+              inputMode="decimal"
+              placeholder="0,00"
+              className={`input input-bordered w-full min-h-11 sm:min-h-10 tabular-nums ${
+                !isGrossValid ? "input-error" : ""
+              }`}
+              value={priceDraft}
+              onChange={(event) => setPriceDraft(event.target.value)}
+              disabled={submitting}
+              data-testid="retroactive-add-price-input"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <Label htmlFor={discountInputId} size="sm" className="block">
+                Desconto
+              </Label>
+              <div className="join">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={discountMode === "brl" ? "primary" : "ghost"}
+                  aria-pressed={discountMode === "brl"}
+                  aria-label="Desconto em reais"
+                  className={`join-item h-7 min-h-7 px-2 text-xs ${
+                    discountMode === "brl" ? "" : "border border-base-300"
+                  }`}
+                  onClick={() => setDiscountMode("brl")}
+                  disabled={submitting}
+                  data-testid="retroactive-add-discount-mode-brl"
+                >
+                  R$
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={discountMode === "pct" ? "primary" : "ghost"}
+                  aria-pressed={discountMode === "pct"}
+                  aria-label="Desconto em percentual"
+                  className={`join-item h-7 min-h-7 px-2 text-xs ${
+                    discountMode === "pct" ? "" : "border border-base-300"
+                  }`}
+                  onClick={() => setDiscountMode("pct")}
+                  disabled={submitting}
+                  data-testid="retroactive-add-discount-mode-pct"
+                >
+                  %
+                </Button>
+              </div>
+            </div>
+            <input
+              id={discountInputId}
+              type="number"
+              step="0.01"
+              min="0"
+              max={discountMode === "pct" ? "100" : undefined}
+              inputMode="decimal"
+              placeholder="0,00"
+              className={`input input-bordered w-full min-h-11 sm:min-h-10 tabular-nums ${
+                !isDiscountValid || discountExceedsGross || hasDiscountWithoutGross
+                  ? "input-error"
+                  : ""
+              }`}
+              value={discountDraft}
+              onChange={(event) => setDiscountDraft(event.target.value)}
+              disabled={submitting}
+              data-testid="retroactive-add-discount-input"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+          <div>
+            <Label htmlFor={validityInputId} size="sm" className="block mb-1.5">
+              Validade (opcional)
+            </Label>
+            <input
+              id={validityInputId}
+              type="date"
+              className="input input-bordered w-full min-h-11 sm:min-h-10"
+              value={validityDraft}
+              onChange={(event) => setValidityDraft(event.target.value)}
+              disabled={submitting || naoAplicaValidade}
+              data-testid="retroactive-add-validity-input"
+            />
+          </div>
+          <label className="flex items-center gap-2 min-h-11 sm:min-h-10 cursor-pointer">
+            <Checkbox
+              checked={naoAplicaValidade}
+              onChange={(event) => setNaoAplicaValidade(event.target.checked)}
+              data-testid="retroactive-add-na-validity"
+            />
+            <span className="text-sm text-base-content/80">Não perecível (N/A)</span>
+          </label>
+        </div>
+
+        <div
+          className="rounded-lg bg-base-200/70 border border-base-300 px-3 py-2 text-xs text-base-content/75 flex flex-wrap items-center justify-between gap-2 tabular-nums"
+          data-testid="retroactive-add-preview"
+        >
+          <span>
+            Item líquido:{" "}
+            <strong className="text-primary">
+              {normalizedNet !== null ? formatBrl(normalizedNet) : "Sem preço"}
+            </strong>
+          </span>
+          <span>
+            Novo total da compra:{" "}
+            <strong className="text-base-content">
+              {projectedListTotal !== null ? formatBrl(projectedListTotal) : "Sem total"}
+            </strong>
+          </span>
+        </div>
+
+        <footer className="pt-3 border-t border-base-300 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            className="border border-base-300 min-h-11 sm:min-h-9"
+            onClick={handleDrawerClose}
+            disabled={submitting}
+            data-testid="retroactive-add-cancel"
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            className="min-h-11 sm:min-h-9"
+            disabled={
+              submitting ||
+              !nameDraft.trim() ||
+              !isQtyValid ||
+              !isGrossValid ||
+              !isDiscountValid ||
+              discountExceedsGross ||
+              hasDiscountWithoutGross
+            }
+            data-testid="retroactive-add-submit"
+          >
+            {submitting ? "Incluindo..." : "Incluir na compra"}
+          </Button>
+        </footer>
+      </form>
+    </Drawer>
   );
 };

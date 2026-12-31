@@ -532,11 +532,21 @@ export const registerListTools = (server: unknown) => {
         }
       } else if (typedArgs.desconto !== undefined) {
         const discount = Math.max(0, Number(typedArgs.desconto));
-        const { data: currentRow, error: currentErr } = await supabase
+        let { data: currentRow, error: currentErr } = await supabase
           .from("items")
-          .select("preco, preco_total")
+          .select("preco, preco_total, desconto")
           .eq("id", typedArgs.item_id)
           .maybeSingle();
+
+        if (currentErr && isMissingPurchaseColumnError(currentErr)) {
+          const fallbackRow = await supabase
+            .from("items")
+            .select("preco, preco_total")
+            .eq("id", typedArgs.item_id)
+            .maybeSingle();
+          currentRow = fallbackRow.data as typeof currentRow;
+          currentErr = fallbackRow.error;
+        }
 
         if (currentErr) {
           return mcpDatabaseErrorResult(
@@ -545,11 +555,13 @@ export const registerListTools = (server: unknown) => {
             currentErr,
           );
         }
-        const currentPrice =
-          (currentRow as { preco_total?: number | null; preco?: number | null } | null)
-            ?.preco_total ??
-          (currentRow as { preco?: number | null } | null)?.preco ??
-          null;
+        const typedRow = currentRow as {
+          preco_total?: number | null;
+          preco?: number | null;
+          desconto?: number | null;
+        } | null;
+        const currentPrice = typedRow?.preco_total ?? typedRow?.preco ?? null;
+        const currentDiscount = Math.max(0, Number(typedRow?.desconto ?? 0));
 
         if (currentPrice === null) {
           if (discount > 0) {
@@ -559,13 +571,14 @@ export const registerListTools = (server: unknown) => {
             );
           }
         } else {
-          if (discount > Number(currentPrice)) {
+          const grossPrice = Math.round((Number(currentPrice) + currentDiscount) * 100) / 100;
+          if (discount > grossPrice) {
             return mcpErrorResult(
               "INVALID_INPUT",
               "O desconto não pode ser maior que o preço atual do item.",
             );
           }
-          const netPrice = Math.round(Math.max(0, Number(currentPrice) - discount) * 100) / 100;
+          const netPrice = Math.round(Math.max(0, grossPrice - discount) * 100) / 100;
           updateData.preco = netPrice;
           updateData.preco_total = netPrice;
           updateData.desconto = discount;

@@ -369,6 +369,105 @@ describe("MCP Retroactive History & updated_by parity (GH #153)", () => {
     );
   });
 
+  it("mark_item_as_bought recomposes gross price from currentPrice + currentDiscount when preco is omitted", async () => {
+    const tools = collectTools();
+    const itemId = "66666666-6666-4666-8666-666666666666";
+    const listId = "77777777-7777-4777-8777-777777777777";
+    let storedPrice = 15;
+    let storedDiscount = 5;
+    const updatePayloads: Array<Record<string, unknown>> = [];
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table !== "items") {
+          throw new Error(`Unexpected table ${table}`);
+        }
+        return {
+          select: vi.fn((cols: string) => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn().mockImplementation(async () => {
+                if (cols.includes("shopping_lists")) {
+                  return {
+                    data: {
+                      id: itemId,
+                      list_id: listId,
+                      shopping_lists: { group_id: "g1" },
+                    },
+                    error: null,
+                  };
+                }
+                return {
+                  data: {
+                    preco: storedPrice,
+                    preco_total: storedPrice,
+                    desconto: storedDiscount,
+                  },
+                  error: null,
+                };
+              }),
+            })),
+          })),
+          update: vi.fn((payload: Record<string, unknown>) => {
+            updatePayloads.push(payload);
+            if (typeof payload.preco_total === "number") {
+              storedPrice = payload.preco_total;
+            }
+            if (typeof payload.desconto === "number") {
+              storedDiscount = payload.desconto;
+            }
+            return {
+              eq: vi.fn().mockResolvedValue({ error: null }),
+            };
+          }),
+        };
+      }),
+    } as unknown as AuthenticatedContext["supabase"];
+
+    const extra: { authInfo: AuthenticatedContext } = {
+      authInfo: {
+        userId: "user-2",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        authMethod: "api_key",
+        supabase: fakeSupabase,
+      },
+    };
+
+    // Re-applying the same discount (5 on gross 20 = net 15) must stay idempotent at 15
+    const sameDiscountRes = await tools.mark_item_as_bought(
+      { item_id: itemId, desconto: 5 },
+      extra,
+    );
+    expect(sameDiscountRes.isError).toBeUndefined();
+    expect(updatePayloads.at(-1)).toMatchObject({
+      comprado: true,
+      preco: 15,
+      preco_total: 15,
+      desconto: 5,
+    });
+
+    // Updating discount from 5 to 18 (within gross 20) yields net 2
+    const higherDiscountRes = await tools.mark_item_as_bought(
+      { item_id: itemId, desconto: 18 },
+      extra,
+    );
+    expect(higherDiscountRes.isError).toBeUndefined();
+    expect(updatePayloads.at(-1)).toMatchObject({
+      comprado: true,
+      preco: 2,
+      preco_total: 2,
+      desconto: 18,
+    });
+
+    // Rejects discount above gross price (20)
+    const excessiveDiscountRes = await tools.mark_item_as_bought(
+      { item_id: itemId, desconto: 21 },
+      extra,
+    );
+    expect(excessiveDiscountRes.isError).toBe(true);
+    expect(excessiveDiscountRes.content[0].text).toContain("[INVALID_INPUT]");
+  });
+
   it("get_stock_items exposes updated_by_name when compact=false and item has updated_by", async () => {
     const tools = collectTools();
     const fakeSupabase = {

@@ -66,6 +66,18 @@ const parseDiscountValue = (raw: string | undefined, max: number): number => {
   return roundMoney(Math.min(max, parsed));
 };
 
+const docInstanceKeys = new WeakMap<NfceParsedDocument, number>();
+let nextDocInstanceKey = 1;
+
+const getDocInstanceKey = (doc: NfceParsedDocument): number => {
+  const existing = docInstanceKeys.get(doc);
+  if (existing !== undefined) return existing;
+  const assigned = nextDocInstanceKey;
+  nextDocInstanceKey += 1;
+  docInstanceKeys.set(doc, assigned);
+  return assigned;
+};
+
 /**
  * Gaveta (Drawer / Bottom Sheet) de conferência dos itens extraídos da NFC-e
  * antes de atualizar e finalizar a lista de compras, com suporte a descontos
@@ -79,6 +91,38 @@ export const NfceReviewDrawer = ({
   onConfirmFinalize,
   loading = false,
 }: NfceReviewDrawerProps): ReactElement | null => {
+  if (!open || !parsedDoc || !matchResult) return null;
+
+  return (
+    <NfceReviewDrawerContent
+      key={getDocInstanceKey(parsedDoc)}
+      open={open}
+      onClose={onClose}
+      parsedDoc={parsedDoc}
+      matchResult={matchResult}
+      onConfirmFinalize={onConfirmFinalize}
+      loading={loading}
+    />
+  );
+};
+
+interface NfceReviewDrawerContentProps {
+  open: boolean;
+  onClose: () => void;
+  parsedDoc: NfceParsedDocument;
+  matchResult: MatchReceiptResult;
+  onConfirmFinalize: (payload: NfceFinalizePayload) => Promise<void>;
+  loading: boolean;
+}
+
+const NfceReviewDrawerContent = ({
+  open,
+  onClose,
+  parsedDoc,
+  matchResult,
+  onConfirmFinalize,
+  loading,
+}: NfceReviewDrawerContentProps): ReactElement => {
   const [deselectedMatches, setDeselectedMatches] = useState<Record<string, boolean>>({});
   const [deselectedNewItems, setDeselectedNewItems] = useState<Record<string, boolean>>({});
   const [discountDrafts, setDiscountDrafts] = useState<Record<string, string>>({});
@@ -246,8 +290,6 @@ export const NfceReviewDrawer = ({
     });
   };
 
-  if (!open || !parsedDoc || !matchResult) return null;
-
   const formattedEmissionDate = parsedDoc.dataEmissao
     ? formatIsoDateToPtBr(parsedDoc.dataEmissao)
     : "Data de hoje";
@@ -386,15 +428,15 @@ export const NfceReviewDrawer = ({
                           </div>
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             {m.preserveValidityDate ? (
-                              <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded-sm font-medium">
+                              <span className="text-xs bg-primary/10 text-primary px-1.5 py-0.5 rounded-sm font-medium">
                                 Validade: {formatIsoDateToPtBr(m.preserveValidityDate)}
                               </span>
                             ) : m.preserveNaoAplica ? (
-                              <span className="text-[10px] bg-base-300 text-base-content/70 px-1.5 py-0.5 rounded-sm font-medium">
+                              <span className="text-xs bg-base-300 text-base-content/70 px-1.5 py-0.5 rounded-sm font-medium">
                                 Não se aplica
                               </span>
                             ) : (
-                              <span className="text-[10px] bg-warning/10 text-warning px-1.5 py-0.5 rounded-sm font-medium">
+                              <span className="text-xs bg-warning/10 text-warning px-1.5 py-0.5 rounded-sm font-medium">
                                 Pendente validade
                               </span>
                             )}

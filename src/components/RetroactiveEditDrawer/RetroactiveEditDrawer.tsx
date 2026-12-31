@@ -477,12 +477,14 @@ export const RetroactiveEditDrawer = ({
                   Desconto no item
                 </Label>
                 <div className="join">
-                    <button
+                    <Button
                       type="button"
+                      size="sm"
+                      variant={discountMode === "brl" ? "primary" : "ghost"}
                       aria-pressed={discountMode === "brl"}
                       aria-label="Desconto em reais"
-                      className={`btn btn-xs join-item ${
-                        discountMode === "brl" ? "btn-primary" : "btn-ghost border border-base-300"
+                      className={`join-item h-7 min-h-7 px-2 text-xs ${
+                        discountMode === "brl" ? "" : "border border-base-300"
                       }`}
                       onClick={() => {
                         setDiscountMode("brl");
@@ -492,13 +494,15 @@ export const RetroactiveEditDrawer = ({
                       data-testid="retroactive-edit-discount-mode-brl"
                     >
                       R$
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      size="sm"
+                      variant={discountMode === "pct" ? "primary" : "ghost"}
                       aria-pressed={discountMode === "pct"}
                       aria-label="Desconto em percentual"
-                      className={`btn btn-xs join-item ${
-                        discountMode === "pct" ? "btn-primary" : "btn-ghost border border-base-300"
+                      className={`join-item h-7 min-h-7 px-2 text-xs ${
+                        discountMode === "pct" ? "" : "border border-base-300"
                       }`}
                       onClick={() => {
                         setDiscountMode("pct");
@@ -508,7 +512,7 @@ export const RetroactiveEditDrawer = ({
                       data-testid="retroactive-edit-discount-mode-pct"
                     >
                       %
-                    </button>
+                    </Button>
                 </div>
               </div>
               <div className="relative flex items-center">
