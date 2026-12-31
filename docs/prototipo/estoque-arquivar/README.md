@@ -4,7 +4,7 @@
 **Trilha:** A — Aplicação Existente (Redesign / Evolução)
 **Responsável:** Kraken Drafter
 **Data:** 30/12/2026
-**FigCraft Hub (v6):** [https://design.apenasgabs.dev/files/32f744e2-43ba-40c3-b166-51296c9b5814](https://design.apenasgabs.dev/files/32f744e2-43ba-40c3-b166-51296c9b5814)
+**FigCraft Hub (v7):** [https://design.apenasgabs.dev/files/cf25967b-d027-4a21-920a-2aaa3733748a](https://design.apenasgabs.dev/files/cf25967b-d027-4a21-920a-2aaa3733748a)
 **Time / Projeto:** `Kraken Studio / meuestoque`
 
 ---
@@ -66,7 +66,7 @@ Hierarquia de ações (do menos para o mais destrutivo):
 | Viewport | Boards |
 |---|---|
 | `360px` mobile real (largura dos cards) | Todos os boards de ProductCard, Bulk Mode, DetailsPage, Modal, ArchivedView |
-| `Light / Dark` | Todos os boards vêm em par (12 prints + 1 overview) |
+| `Light / Dark` | Todos os boards vêm em par (`12` telas Depois + `5` capturas reais Antes) |
 
 ---
 
@@ -74,10 +74,12 @@ Hierarquia de ações (do menos para o mais destrutivo):
 
 | Arquivo | Descrição |
 |---|---|
-| `estoque-arquivar-prototipo.figcraft` | Arquivo de design FigCraft com todos os 12 boards (v3 — gate 0 high, acentos, Excluir dark corrigido) |
-| `antes/antes-estoque-360-light.png` | Captura real Estoque 360px Light (antes da feature) |
-| `antes/antes-estoque-360-dark.png` | Captura real Estoque 360px Dark (antes da feature) |
-| `antes/antes-estoque-375-light.png` | Captura real Estoque 375px Light (antes da feature) |
+| `estoque-arquivar-prototipo.figcraft` | Arquivo de design FigCraft com todos os 12 boards (v7 — gate 0 high, `↩ Restaurar` padronizado, acentos e Dark Mode corrigidos) |
+| `antes/antes-estoque-360-light.png` | Captura real populada Estoque 360×680 Light (v1.51.0, antes da feature) |
+| `antes/antes-estoque-360-dark.png` | Captura real populada Estoque 360×680 Dark (v1.51.0, antes da feature) |
+| `antes/antes-estoque-375-light.png` | Captura real populada Estoque 375×812 Light (v1.51.0, antes da feature) |
+| `antes/antes-detalhes-360-light.png` | Captura real populada StockItemDetailsPage 360×680 Light (v1.51.0, antes da feature) |
+| `antes/antes-detalhes-360-dark.png` | Captura real populada StockItemDetailsPage 360×680 Dark (v1.51.0, antes da feature) |
 | `telas/ProductCard (Light) — Normal vs Arquivado.png` | ProductCard: Normal vs Arquivado (Light) |
 | `telas/ProductCard (Dark) — Normal vs Arquivado.png` | ProductCard: Normal vs Arquivado (Dark) |
 | `telas/StockView Chips (Light) — +Arquivados.png` | StockView Chips: +Arquivados (Light) |

@@ -1,9 +1,9 @@
 # Matriz de Cobertura — Arquivar/Restaurar item no Estoque
 
 > **Issue:** APE-2982 / GitHub #151
-> **FigCraft Hub:** https://design.apenasgabs.dev/files/32f744e2-43ba-40c3-b166-51296c9b5814
+> **FigCraft Hub:** https://design.apenasgabs.dev/files/cf25967b-d027-4a21-920a-2aaa3733748a
 > **Arquivo local:** `docs/prototipo/estoque-arquivar/estoque-arquivar-prototipo.figcraft`
-> **Status:** Sanado (APE-3052) · 12 boards exportados
+> **Status:** Sanado (APE-3052 · v7-final) · 12 boards Depois + 5 capturas reais Antes
 
 ---
 
@@ -17,7 +17,7 @@
 | `StockView` — chip `Arquivados (N)` (novo) | — | `ARQ-03` / `ARQ-04` (coluna Depois) | idem | ✅ |
 | `Bulk Mode Action Bar` — antes | `antes/antes-estoque-375-light.png` | `ARQ-05` (Light) · `ARQ-06` (Dark) | `Bulk Mode (Light) — Antes vs Depois.png` · `(Dark)` | ✅ |
 | `Bulk Mode Action Bar` — botão Arquivar (novo) | — | `ARQ-05` / `ARQ-06` (coluna Depois) | idem | ✅ |
-| `StockItemDetailsPage` — hierarquia de ações | `antes/antes-estoque-360-dark.png` | `ARQ-07` (Light) · `ARQ-08` (Dark) | `StockItemDetailsPage (Light) — Botão Arquivar.png` · `(Dark)` | ✅ |
+| `StockItemDetailsPage` — hierarquia de ações | `antes/antes-detalhes-360-light.png` · `antes/antes-detalhes-360-dark.png` | `ARQ-07` (Light) · `ARQ-08` (Dark) | `StockItemDetailsPage (Light) — Botão Arquivar.png` · `(Dark)` | ✅ |
 | `StockItemDetailsPage` — botão Arquivar (novo) | — | `ARQ-07` / `ARQ-08` | idem | ✅ |
 | `Modal Confirmar Arquivar` (novo) | — | `ARQ-09` (Light) · `ARQ-10` (Dark) | `Modal Confirmar Arquivar (Light).png` · `(Dark)` | ✅ |
 | `StockView` — estado filtro Arquivados (novo) | — | `ARQ-11` (Light) · `ARQ-12` (Dark) | `StockView Arquivados (Light) — Filtro ativo.png` · `(Dark)` | ✅ |
@@ -48,5 +48,5 @@ Funcionalidades existentes preservadas (sem alteração visual nos boards Antes)
 | Componentes novos desenhados | 6 (card arquivado, chip Arquivados, btn Bulk, btn Details, modal confirmar, view Arquivados) |
 | Componentes existentes revisados | 4 (ProductCard, StockView chips, Bulk Mode, DetailsPage) |
 | Prints exportados | 12 boards (nomes semânticos, sem overview separado) |
-| Capturas Antes | 3 (360-light, 360-dark, 375-light) |
+| Capturas Antes | 5 reais populadas (estoque 360-light/dark, 375-light + detalhes 360-light/dark) |
 | Arquivo .figcraft | docs/prototipo/estoque-arquivar/estoque-arquivar-prototipo.figcraft |

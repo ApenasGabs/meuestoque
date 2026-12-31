@@ -1,9 +1,9 @@
 # COBERTURA — APE-2983: Alertas de Validade em /profile
 
-**FigCraft Hub:** https://design.apenasgabs.dev/files/261fc9e4-6d55-4a0b-98a3-c407cff81f50  
+**FigCraft Hub:** https://design.apenasgabs.dev/files/42777f81-7e99-4caf-960c-60cb768d6e25  
 **Arquivo local:** `docs/prototipo/alertas-validade/alertas-validade.figcraft`  
-**Data:** 2026-12-31 (saneado — APE-3052)
-**Correções APE-3052:** nav bar 5 abas reais (Lista/Estoque/Congelados/Adega/Perfil), ✦ anotação reposicionada sem colisão, contraste WCAG >= 4.5:1
+**Data:** 2026-12-31 (saneado — APE-3052 · v6-final)
+**Correções APE-3052:** nav bar 5 abas reais (Lista/Estoque/Congelados/Adega/Perfil) alinhada, ✦ NOVO visível no header do card em todos os viewports, Membros/Integração IA (MCP)/Sobre o App preservados no Depois, contraste WCAG >= 4.5:1 (`0 high` em `design.audit`), capturas reais `antes/` (v1.51.0) com modais fechados
 
 ---
 
@@ -63,7 +63,7 @@
 - [x] 4 viewports cobertos (360×680 / 375×812 / 768×1024 / 1440×900)
 - [x] Light + Dark para mobile principal
 - [x] Label "✦ NOVO" e highlight sutil na seção nova
-- [x] 21 screenshots PNG exportados
+- [x] 21 screenshots PNG exportados (8 capturas reais `antes/` + 13 telas/tokens `telas/`)
 - [x] Arquivo `.figcraft` publicado no FigCraft Hub
 - [x] COBERTURA.md 100%: todas as telas afetadas mapeadas
 

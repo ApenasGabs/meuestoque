@@ -23,8 +23,10 @@
 | /profile sem card de alertas | 360×680 | Dark | `antes/Antes — _profile Dark (360×680).png` |
 | StockView badge hardcoded 7d | 360×480 | Light | `antes/StockView — Badges Validade (7d) Light (padrão hardcoded).png` |
 | StockView badge hardcoded 7d | 360×480 | Dark | `antes/StockView — Badges Validade (7d) Dark (padrão hardcoded).png` |
-| FreezerPage badges validade | 360×320 | Dark | `antes/FreezerPage — Badges Validade Dark.png` |
-| AdegaPage badges validade | 360×300 | Dark | `antes/AdegaPage — Badges Validade Dark.png` |
+| FreezerPage badges validade | 360×680 | Light | `antes/FreezerPage — Badges Validade Light.png` |
+| FreezerPage badges validade | 360×680 | Dark | `antes/FreezerPage — Badges Validade Dark.png` |
+| AdegaPage badges validade | 360×680 | Light | `antes/AdegaPage — Badges Validade Light.png` |
+| AdegaPage badges validade | 360×680 | Dark | `antes/AdegaPage — Badges Validade Dark.png` |
 
 **Destaques do estado Antes:**
 - ⚠ Sem seção "Alertas de Validade" na ProfilePage

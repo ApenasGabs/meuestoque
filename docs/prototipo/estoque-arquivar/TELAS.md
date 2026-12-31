@@ -1,6 +1,6 @@
 # Inventário de Telas — Arquivar/Restaurar Estoque
 
-**FigCraft Hub (v6):** https://design.apenasgabs.dev/files/32f744e2-43ba-40c3-b166-51296c9b5814
+**FigCraft Hub (v7):** https://design.apenasgabs.dev/files/cf25967b-d027-4a21-920a-2aaa3733748a
 
 ---
 
