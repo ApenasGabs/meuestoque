@@ -4,7 +4,7 @@
 **Trilha:** A — Aplicação Existente (Redesign / Evolução)
 **Responsável:** Kraken Drafter
 **Data:** 30/12/2026
-**FigCraft Hub:** [https://design.apenasgabs.dev/files/d533b16d-f824-45cd-85a2-432c9cb517d3](https://design.apenasgabs.dev/files/d533b16d-f824-45cd-85a2-432c9cb517d3)
+**FigCraft Hub (v2 sanado):** [https://design.apenasgabs.dev/files/354fdc47-7a49-4d96-928f-8ee2ca801d93](https://design.apenasgabs.dev/files/354fdc47-7a49-4d96-928f-8ee2ca801d93)
 **Time / Projeto:** `Kraken Studio / meuestoque`
 
 ---
@@ -74,17 +74,19 @@ Hierarquia de ações (do menos para o mais destrutivo):
 
 | Arquivo | Descrição |
 |---|---|
-| `estoque-arquivar-prototipo.figcraft` | Arquivo de design FigCraft com todos os 12 boards |
-| `telas/00-overview.png` | Overview completo da página de design |
-| `telas/01-product-card-light.png` | ProductCard: Normal vs Arquivado (Light) |
-| `telas/02-product-card-dark.png` | ProductCard: Normal vs Arquivado (Dark) |
-| `telas/03-stock-chips-light.png` | StockView Chips: +Arquivados (Light) |
-| `telas/04-stock-chips-dark.png` | StockView Chips: +Arquivados (Dark) |
-| `telas/05-bulk-mode-light.png` | Bulk Mode Action Bar: +Arquivar (Light) |
-| `telas/06-bulk-mode-dark.png` | Bulk Mode Action Bar: +Arquivar (Dark) |
-| `telas/07-details-page-light.png` | StockItemDetailsPage: Botão Arquivar (Light) |
-| `telas/08-details-page-dark.png` | StockItemDetailsPage: Botão Arquivar (Dark) |
-| `telas/09-modal-confirmar-light.png` | Modal Confirmar Arquivar (Light) |
-| `telas/10-modal-confirmar-dark.png` | Modal Confirmar Arquivar (Dark) |
-| `telas/11-stock-arquivados-light.png` | StockView filtro Arquivados ativo (Light) |
-| `telas/12-stock-arquivados-dark.png` | StockView filtro Arquivados ativo (Dark) |
+| `estoque-arquivar-prototipo.figcraft` | Arquivo de design FigCraft com todos os 12 boards (v2 sanado) |
+| `antes/antes-estoque-360-light.png` | Captura real Estoque 360px Light (antes da feature) |
+| `antes/antes-estoque-360-dark.png` | Captura real Estoque 360px Dark (antes da feature) |
+| `antes/antes-estoque-375-light.png` | Captura real Estoque 375px Light (antes da feature) |
+| `telas/ProductCard (Light) — Normal vs Arquivado.png` | ProductCard: Normal vs Arquivado (Light) |
+| `telas/ProductCard (Dark) — Normal vs Arquivado.png` | ProductCard: Normal vs Arquivado (Dark) |
+| `telas/StockView Chips (Light) — +Arquivados.png` | StockView Chips: +Arquivados (Light) |
+| `telas/StockView Chips (Dark) — +Arquivados.png` | StockView Chips: +Arquivados (Dark) |
+| `telas/Bulk Mode (Light) — Antes vs Depois.png` | Bulk Mode Action Bar: +Arquivar (Light) |
+| `telas/Bulk Mode (Dark) — Antes vs Depois.png` | Bulk Mode Action Bar: +Arquivar (Dark) |
+| `telas/StockItemDetailsPage (Light) — Botão Arquivar.png` | StockItemDetailsPage: Botão Arquivar (Light) |
+| `telas/StockItemDetailsPage (Dark) — Botão Arquivar.png` | StockItemDetailsPage: Botão Arquivar (Dark) |
+| `telas/Modal Confirmar Arquivar (Light).png` | Modal Confirmar Arquivar (Light) |
+| `telas/Modal Confirmar Arquivar (Dark).png` | Modal Confirmar Arquivar (Dark) |
+| `telas/StockView Arquivados (Light) — Filtro ativo.png` | StockView filtro Arquivados ativo (Light) |
+| `telas/StockView Arquivados (Dark) — Filtro ativo.png` | StockView filtro Arquivados ativo (Dark) |

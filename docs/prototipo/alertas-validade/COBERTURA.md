@@ -1,8 +1,10 @@
 # COBERTURA — APE-2983: Alertas de Validade em /profile
 
-**FigCraft Hub:** https://design.apenasgabs.dev/files/42aa3e94-b5e4-4b7f-a125-b9166fe2e370  
+**FigCraft Hub (v2 sanado):** https://design.apenasgabs.dev/files/5c019fa0-4208-4dea-b5d2-902f1bc684b7  
+**FigCraft Hub (v1 original):** https://design.apenasgabs.dev/files/42aa3e94-b5e4-4b7f-a125-b9166fe2e370  
 **Arquivo local:** `docs/prototipo/alertas-validade/alertas-validade.figcraft`  
-**Data:** 2026-12-30
+**Data:** 2026-12-31 (saneado — APE-3052)
+**Correções APE-3052:** nav bar 5 abas reais (Lista/Estoque/Congelados/Adega/Perfil), ✦ anotação reposicionada sem colisão
 
 ---
 
