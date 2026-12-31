@@ -103,6 +103,35 @@ export const isKeyOnlyNfceInput = (raw: string | null | undefined): boolean => {
 };
 
 /**
+ * Identifica se o texto informado corresponde a uma entrada de NFC-e
+ * (chave de acesso de 44 dígitos ou URL de consulta fiscal/QR Code).
+ *
+ * @param raw - Texto ou URL lido pela câmera ou digitado manualmente
+ * @returns True quando a entrada representa uma NFC-e
+ */
+export const isNfceInput = (raw: string | null | undefined): boolean => {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (isKeyOnlyNfceInput(trimmed)) return true;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      const isOfficialFiscalHost =
+        host.endsWith(".gov.br") &&
+        (host.includes("nfce") || host.includes("fazenda") || host.includes("satsp"));
+      if (isOfficialFiscalHost || extractChaveAcesso(trimmed) !== null) {
+        return true;
+      }
+    } catch {
+      return extractChaveAcesso(trimmed) !== null;
+    }
+  }
+  return false;
+};
+
+/**
  * Normaliza e codifica a URL da SEFAZ para evitar bloqueios de firewall WAF (ex: pipes '|').
  * Remove espaços internos em chaves numéricas de 44 dígitos e promove HTTP para HTTPS.
  *

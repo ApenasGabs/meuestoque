@@ -43,6 +43,58 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (31/12/2026) Scanner Unificado (Código de Barras + NFC-e), Leitura Térmica e Feedback Inline (GH #169)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["BarcodeScannerModal (ListPageNew / StockPageNew)"] -->|createUnifiedScanner| B["scannerDetector.ts (Full HD 1080p -> HD -> padrão)"]
+    A -->|QR/URL NFC-e| C["isNfceInput (nfceParser.ts)"]
+    C -->|ListPageNew| D["handleNfceScanUrl (nfceFetching sem desmontar lista)"]
+    C -->|StockPageNew| E["navigate('/list', state.pendingNfceUrl)"]
+    E --> D
+    F["NfceScannerModal"] -->|onScanUrl Promise| D
+    D -->|erro relançado| G["Alerta inline no modal (câmera preservada)"]
+    D -->|sucesso| H["NfceReviewDrawer"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/nfceParser.ts` | Adicionada função pura `isNfceInput` para reconhecer URLs fiscais/SEFAZ e chaves de 44 dígitos. |
+| `src/domain/nfceParser.test.ts` | Testes unitários cobrindo `isNfceInput` (HTTPS/HTTP, chave pura/espacada, EAN, URL genérica, vazios). |
+| `src/lib/scannerDetector.ts` | Constraints Full HD (`1920x1080`) com fallback HD (`1280x720`) -> padrão; proteção `.catch(() => undefined)` em `applyConstraints`/`applyVideoConstraints`; modo `"unified"`, `createUnifiedScanner()` e `useBarCodeDetectorIfSupported: true` no fallback `html5-qrcode`; `fps: 12` para QR/unificado. |
+| `src/lib/scannerDetector.test.ts` | Testes unitários de seleção nativa vs fallback para `createBarcodeScanner`, `createQrCodeScanner` e `createUnifiedScanner`. |
+| `src/components/Scanner/BarcodeScannerModal.tsx` | Suporte opcional `onScanNfce`, scanner unificado, separação de `cameraError` vs `inputError`, loading inline `scanner-nfce-loading` e botão de retentar câmera. |
+| `src/components/Scanner/__tests__/BarcodeScannerModal.test.tsx` | Testes unitários cobrindo modo EAN, modo unificado, erros sem ocultar câmera, aviso de CAPTCHA, loading/erro/sucesso assíncrono e roteamento de QR NFC-e. |
+| `src/components/Scanner/NfceScannerModal.tsx` | Separação de `cameraError` vs `actionError`, suporte a `Promise` em `onScanUrl`, loading/erro inline sem ocultar câmera, botão de retentar câmera e dica de foco em `1.0x`. |
+| `src/components/Scanner/__tests__/NfceScannerModal.test.tsx` | Testes expandidos para erro/sucesso assíncrono da SEFAZ e erro de foto preservando a câmera. |
+| `src/pages/ListPageNew.tsx` | Novo estado `nfceFetching` sem desmontar a lista, banner leve, erro relançado para o modal, `onScanNfce` no `BarcodeScannerModal` e consumo único de `location.state.pendingNfceUrl`. |
+| `src/pages/StockPageNew.tsx` | Redirecionamento de NFC-e lida no scanner do Estoque para `/list` via `location.state.pendingNfceUrl` e `aria-label` atualizado do FAB. |
+
+#### Lógica de Decisão
+```text
+SE onScanNfce estiver presente no BarcodeScannerModal:
+  - usar createUnifiedScanner() (QR + EAN/UPC)
+  - se entrada (câmera ou manual) satisfizer isNfceInput():
+      - se manual e isKeyOnlyNfceInput(): exibir inputError de CAPTCHA sem ocultar câmera
+      - senão: invocar onScanNfce (suporta Promise com loading/erro inline)
+  - senão se isValidEan(): invocar onScan
+  - senão: exibir inputError sem alterar cameraError
+```
+
+#### Comportamento
+- O botão de câmera na Lista e no Estoque passa a ler tanto código de barras (EAN/UPC) quanto QR Code/link de NFC-e.
+- Erros de digitação, chave de 44 dígitos sem hash ou falha de leitura de foto nunca mais escondem o visor da câmera.
+- Consultas à SEFAZ-SP mantêm o modal aberto exibindo spinner e erro inline sem desmontar a Lista de Compras.
+- NFC-e escaneada pelo FAB de câmera do Estoque redireciona automaticamente para `/list` e inicia a consulta uma única vez.
+
+#### Checklist de Aceite
+- [x] Lint passando
+- [x] Typecheck passando
+- [x] Testes unitários passando
+- [x] Build frontend e servidor sem erros
+
 ### 📝 (31/12/2026) Fluxo Unificado de Compras (Estoque/Congelados/Adega), Descontos e Inclusão Retroativa no Histórico e Correções NFC-e (GH #167)
 
 #### Arquitetura

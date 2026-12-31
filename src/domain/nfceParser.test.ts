@@ -8,6 +8,7 @@ import {
   extractChaveAcesso,
   extractSefazErrorMessage,
   isKeyOnlyNfceInput,
+  isNfceInput,
   parseNfceHtml,
 } from "./nfceParser";
 
@@ -224,6 +225,38 @@ describe("nfceParser", () => {
     it("deve extrair mensagem de erro embutida da SEFAZ-SP", () => {
       const sefazErrHtml = `<script>$('#divErroProsseguirMaster').html('<ul><li>Problemas na consulta via QR Code – QR Code inválido.</li></ul>');</script>`;
       expect(extractSefazErrorMessage(sefazErrHtml)).toContain("QR Code inválido");
+    });
+  });
+
+  describe("isNfceInput", () => {
+    it("deve reconhecer URLs da SEFAZ-SP em HTTPS e HTTP", () => {
+      expect(
+        isNfceInput(
+          "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261260494416004475652070000409961000742837|2|1|1|HASH",
+        ),
+      ).toBe(true);
+      expect(
+        isNfceInput(
+          "http://nfce.fazenda.sp.gov.br/consulta?p=35261260494416004475652070000409961000742837|2|1|1|HASH",
+        ),
+      ).toBe(true);
+      expect(isNfceInput("https://satsp.fazenda.sp.gov.br/consulta")).toBe(true);
+    });
+
+    it("deve reconhecer chave de 44 dígitos pura (com ou sem espaços)", () => {
+      expect(isNfceInput("35261260494416004475652070000409961000742837")).toBe(true);
+      expect(
+        isNfceInput("3526 1260 4944 1600 4475 6520 7000 0409 9610 0074 2837"),
+      ).toBe(true);
+    });
+
+    it("deve rejeitar EAN-13, URLs genéricas/spoofadas sem chave e entradas vazias", () => {
+      expect(isNfceInput("7891000100103")).toBe(false);
+      expect(isNfceInput("https://example.com/produto/123")).toBe(false);
+      expect(isNfceInput("https://evil-nfce.example.com/consulta")).toBe(false);
+      expect(isNfceInput("")).toBe(false);
+      expect(isNfceInput(null)).toBe(false);
+      expect(isNfceInput(undefined)).toBe(false);
     });
   });
 });

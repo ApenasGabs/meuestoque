@@ -1,6 +1,6 @@
 import type { ReactElement, ChangeEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Alert } from "../components/Alert/Alert";
 import { Button } from "../components/Button/Button";
 import { Drawer } from "../components/Drawer/Drawer";
@@ -85,7 +85,9 @@ import {
  * - Persistent active list management per group
  */
 export const ListPageNew = (): ReactElement => {
+  const location = useLocation();
   const navigate = useNavigate();
+  const consumedPendingNfceRef = useRef<string | null>(null);
   const groupId = useGroupStore((state) => state.groupId);
   const listId = useGroupStore((state) => state.listId);
   const setListId = useGroupStore((state) => state.setListId);
@@ -121,6 +123,7 @@ export const ListPageNew = (): ReactElement => {
   const [nfceParsedDoc, setNfceParsedDoc] = useState<NfceParsedDocument | null>(null);
   const [nfceMatchResult, setNfceMatchResult] = useState<MatchReceiptResult | null>(null);
   const [nfceProcessing, setNfceProcessing] = useState<boolean>(false);
+  const [nfceFetching, setNfceFetching] = useState<boolean>(false);
   const [nfceAppliedReceipt, setNfceAppliedReceipt] = useState<{
     marketName: string;
     purchaseDate: string;
@@ -1003,7 +1006,7 @@ export const ListPageNew = (): ReactElement => {
 
   const handleNfceScanUrl = useCallback(
     async (urlOrChave: string): Promise<void> => {
-      setLoading(true);
+      setNfceFetching(true);
       setError(null);
       setNotice("Consultando nota fiscal na SEFAZ...");
 
@@ -1017,12 +1020,24 @@ export const ListPageNew = (): ReactElement => {
         setNotice(`Nota fiscal de ${doc.emitente} carregada com sucesso!`);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Falha ao consultar nota fiscal");
+        throw err;
       } finally {
-        setLoading(false);
+        setNfceFetching(false);
       }
     },
     [products, shoppingList],
   );
+
+  useEffect(() => {
+    if (loading) return;
+    const state = location.state as { pendingNfceUrl?: string } | null;
+    const pendingUrl = typeof state?.pendingNfceUrl === "string" ? state.pendingNfceUrl.trim() : "";
+    if (!pendingUrl || consumedPendingNfceRef.current === pendingUrl) return;
+
+    consumedPendingNfceRef.current = pendingUrl;
+    navigate("/list", { replace: true, state: null });
+    void handleNfceScanUrl(pendingUrl).catch(() => undefined);
+  }, [loading, location.state, navigate, handleNfceScanUrl]);
 
   const handleConfirmNfceFinalize = useCallback(
     async (payload: NfceFinalizePayload): Promise<void> => {
@@ -1136,6 +1151,17 @@ export const ListPageNew = (): ReactElement => {
       </Toast>
 
       {error && <Alert type="error">{error}</Alert>}
+
+      {nfceFetching && !nfceScannerOpen && !scannerOpen && (
+        <div className="mx-auto w-full max-w-4xl px-4 pt-3">
+          <Alert type="info" testId="nfce-fetching-banner">
+            <span className="text-xs flex items-center gap-2">
+              <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+              Consultando nota fiscal na SEFAZ-SP...
+            </span>
+          </Alert>
+        </div>
+      )}
 
       {nfceAppliedReceipt && (
         <div
@@ -1319,6 +1345,7 @@ export const ListPageNew = (): ReactElement => {
           open={scannerOpen}
           onClose={() => setScannerOpen(false)}
           onScan={handleBarcodeScan}
+          onScanNfce={handleNfceScanUrl}
         />
       )}
 
@@ -1335,7 +1362,7 @@ export const ListPageNew = (): ReactElement => {
         <NfceScannerModal
           open={nfceScannerOpen}
           onClose={() => setNfceScannerOpen(false)}
-          onScanUrl={(urlOrChave) => void handleNfceScanUrl(urlOrChave)}
+          onScanUrl={handleNfceScanUrl}
         />
       )}
 
