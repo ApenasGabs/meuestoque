@@ -386,7 +386,7 @@ export const registerFreezerTools = (server: unknown): void => {
     {
       title: "Add Freezer Item",
       description:
-        "Cadastra um novo produto congelado no freezer, calculando automaticamente validade no freezer, dias pos-descongelamento e metodo sugerido pela categoria quando omitidos",
+        "Cadastra um produto congelado diretamente no freezer, SEM gerar registro financeiro de compra. Use quando: cadastrar preparo caseiro/marmitas feitas em casa (origem 'caseiro'), sobras congeladas ou carga inicial de congelados já existentes no freezer sem compra nova. Não use quando: o item congelado veio de uma compra nova ou compra recente — nesses casos, use o fluxo de compra (add_item_to_list com destino 'freezer' ou categoria 'Congelados' -> mark_item_as_bought -> finalize_shopping_list), ou add_item_to_closed_list se pertence a uma compra já fechada no histórico.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,

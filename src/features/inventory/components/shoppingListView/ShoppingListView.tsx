@@ -11,6 +11,7 @@ import {
   findMatchingAlarmForItem,
   type PriceAlarm,
 } from "../../../../services/priceAlarmService";
+import type { PurchaseDestination } from "../../../../domain/purchaseDestination";
 import type { InventoryProduct, InventoryShoppingListItem } from "../../types";
 import { ShoppingListItem } from "../shoppingListItem/ShoppingListItem";
 import { toUnit, type Unit } from "../../../../types/inventory.types";
@@ -50,6 +51,7 @@ interface ShoppingListViewProps {
   onUpdateItemQuantity?: (id: string, value: number) => void;
   onUpdateItemUnit?: (id: string, unit: Unit) => void;
   onUpdateItemName?: (id: string, name: string) => void;
+  onUpdateItemDestination?: (id: string, destination: PurchaseDestination) => void;
   onUpdateValidityDate?: (id: string, date: string | null, naoAplica?: boolean) => void;
   onUpdatePackSize?: (
     id: string,
@@ -118,6 +120,7 @@ export const ShoppingListView = ({
   onUpdateItemQuantity,
   onUpdateItemUnit,
   onUpdateItemName,
+  onUpdateItemDestination,
   onUpdateValidityDate,
   onUpdatePackSize,
   onBulkUpdateValidity,
@@ -253,6 +256,7 @@ export const ShoppingListView = ({
         onUpdateQuantity={onUpdateItemQuantity}
         onUpdateUnit={onUpdateItemUnit}
         onUpdateName={onUpdateItemName}
+        onUpdateDestination={onUpdateItemDestination}
         onUpdateValidityDate={onUpdateValidityDate}
         onUpdatePackSize={onUpdatePackSize}
         priceAlarm={matchingAlarm}

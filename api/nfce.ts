@@ -2,7 +2,13 @@ export const config = {
   runtime: "edge",
 };
 
-import { parseNfceHtml, normalizeNfceUrl, extractChaveAcesso } from "../src/domain/nfceParser";
+import {
+  parseNfceHtml,
+  normalizeNfceUrl,
+  extractChaveAcesso,
+  extractSefazErrorMessage,
+  isKeyOnlyNfceInput,
+} from "../src/domain/nfceParser";
 
 const ALLOWED_HOSTS = new Set([
   "www.nfce.fazenda.sp.gov.br",
@@ -330,6 +336,13 @@ export default async (req: Request): Promise<Response> => {
     return jsonError("Parâmetro 'url' ou 'chave' da nota fiscal é obrigatório.", 400);
   }
 
+  if (isKeyOnlyNfceInput(rawUrl)) {
+    return jsonError(
+      "A SEFAZ-SP exige o link completo do QR Code (com o código de validação) porque a consulta apenas pela chave de 44 dígitos possui CAPTCHA. Escaneie o QR Code pela câmera ou cole o link completo lido pelo celular.",
+      422,
+    );
+  }
+
   const targetUrl = normalizeNfceUrl(rawUrl);
 
   let parsedTarget: URL;
@@ -405,6 +418,21 @@ export default async (req: Request): Promise<Response> => {
     const parsedData = parseNfceHtml(html, targetUrl);
 
     if (parsedData.itens.length === 0) {
+      const sefazMessage = extractSefazErrorMessage(html);
+      if (sefazMessage) {
+        return jsonError(
+          `SEFAZ-SP: ${sefazMessage}. Use o link completo do QR Code impresso no cupom fiscal.`,
+          422,
+        );
+      }
+
+      if (/recaptcha|hcaptcha|captcha/i.test(html)) {
+        return jsonError(
+          "A SEFAZ-SP exigiu verificação anti-robô (CAPTCHA) para esta consulta. Escaneie ou cole o link completo do QR Code impresso no cupom fiscal.",
+          422,
+        );
+      }
+
       return jsonError("Nenhum item foi encontrado no comprovante retornado pela SEFAZ.", 422);
     }
 

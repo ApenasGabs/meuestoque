@@ -94,6 +94,9 @@ describe("retroactivePurchaseAdjustment", () => {
         unidade: "L",
         formattedQuantityLabel: "5 L",
         previousTotalPrice: 13,
+        previousDesconto: 0,
+        grossTotalPrice: 32.5,
+        newDesconto: 0,
         newTotalPrice: 32.5,
         newUnitPrice: 6.5,
         conversionFactor: 1,
@@ -250,6 +253,49 @@ describe("retroactivePurchaseAdjustment", () => {
       expect(result.movementQuantity).toBe(5);
     });
 
+    it("aplica desconto em R$ e % preservando valor bruto e R$ 0,00 líquido em desconto de 100%", () => {
+      const brlResult = computeRetroactiveItemAdjustment({
+        itemNome: "Queijo Prato",
+        currentQuantityNum: 2,
+        unidade: "Un",
+        currentPrecoUnitario: 25,
+        currentPrecoTotal: 50,
+        newDesconto: 12.5,
+        otherBoughtItemsTotal: 100,
+      });
+      expect(brlResult.grossTotalPrice).toBe(50);
+      expect(brlResult.newDesconto).toBe(12.5);
+      expect(brlResult.newTotalPrice).toBe(37.5);
+      expect(brlResult.newUnitPrice).toBe(18.75);
+      expect(brlResult.projectedListTotal).toBe(137.5);
+
+      const fullDiscount = computeRetroactiveItemAdjustment({
+        itemNome: "Brinde",
+        currentQuantityNum: 1,
+        unidade: "Un",
+        currentPrecoUnitario: 20,
+        currentPrecoTotal: 20,
+        newDescontoPercentual: 100,
+        otherBoughtItemsTotal: 50,
+      });
+      expect(fullDiscount.grossTotalPrice).toBe(20);
+      expect(fullDiscount.newDesconto).toBe(20);
+      expect(fullDiscount.newTotalPrice).toBe(0);
+      expect(fullDiscount.newUnitPrice).toBe(0);
+      expect(fullDiscount.projectedListTotal).toBe(50);
+
+      expect(() =>
+        computeRetroactiveItemAdjustment({
+          itemNome: "Item",
+          currentQuantityNum: 1,
+          unidade: "Un",
+          currentPrecoUnitario: 10,
+          currentPrecoTotal: 10,
+          newDesconto: 15,
+        }),
+      ).toThrow("Desconto");
+    });
+
     it("valida entradas inválidas", () => {
       expect(() =>
         computeRetroactiveItemAdjustment({
@@ -259,7 +305,7 @@ describe("retroactivePurchaseAdjustment", () => {
           currentPrecoUnitario: null,
           currentPrecoTotal: null,
         }),
-      ).toThrow("Informe ao menos quantidade ou preço para ajustar o item");
+      ).toThrow("Informe ao menos quantidade, preço ou desconto para ajustar o item");
 
       expect(() =>
         computeRetroactiveItemAdjustment({

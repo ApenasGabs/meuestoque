@@ -15,6 +15,30 @@ export interface ScannerInstance {
   setZoom(zoom: number): void;
 }
 
+const buildPreferredVideoConstraints = (): MediaTrackConstraints => ({
+  facingMode: { ideal: "environment" },
+  width: { ideal: 1280 },
+  height: { ideal: 720 },
+});
+
+const tryApplyContinuousFocus = (stream: MediaStream): void => {
+  const track = stream.getVideoTracks()[0];
+  if (!track || typeof track.getCapabilities !== "function") return;
+  try {
+    const capabilities = track.getCapabilities() as MediaTrackCapabilities & {
+      focusMode?: string[];
+    };
+    if (Array.isArray(capabilities.focusMode) && capabilities.focusMode.includes("continuous")) {
+      void track.applyConstraints({
+        // @ts-expect-error - focusMode ainda nao esta presente na definicao padrao de MediaTrackConstraintSet
+        advanced: [{ focusMode: "continuous" }],
+      });
+    }
+  } catch {
+    // Alguns navegadores nao permitem alterar foco dinamicamente
+  }
+};
+
 /**
  * Instancia o leitor de código de barras apropriado para o ambiente atual.
  * Prioriza a API nativa do navegador se disponível, caso contrário utiliza o fallback html5-qrcode.
@@ -22,15 +46,14 @@ export interface ScannerInstance {
  * @returns Promessa contendo a instância de ScannerInstance resolvida
  */
 export const createBarcodeScanner = async (): Promise<ScannerInstance> => {
-  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+  if (typeof window !== "undefined" && "BarcodeDetector" in window) {
     try {
-      // Feature check: ensure it supports EAN/UPC
-      const formats = await window.BarcodeDetector?.getSupportedFormats() || [];
-      if (formats.includes('ean_13') || formats.includes('upc_a')) {
-        return new NativeBarcodeScanner(['ean_13', 'ean_8', 'upc_a', 'upc_e']);
+      const formats = (await window.BarcodeDetector?.getSupportedFormats()) || [];
+      if (formats.includes("ean_13") || formats.includes("upc_a")) {
+        return new NativeBarcodeScanner(["ean_13", "ean_8", "upc_a", "upc_e"]);
       }
     } catch {
-      // Fallthrough to fallback on error
+      // Fallthrough para html5-qrcode
     }
   }
 
@@ -44,18 +67,79 @@ export const createBarcodeScanner = async (): Promise<ScannerInstance> => {
  * @returns Promessa contendo a instância de ScannerInstance configurada para QR Code
  */
 export const createQrCodeScanner = async (): Promise<ScannerInstance> => {
-  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+  if (typeof window !== "undefined" && "BarcodeDetector" in window) {
     try {
-      const formats = await window.BarcodeDetector?.getSupportedFormats() || [];
-      if (formats.includes('qr_code')) {
-        return new NativeBarcodeScanner(['qr_code']);
+      const formats = (await window.BarcodeDetector?.getSupportedFormats()) || [];
+      if (formats.includes("qr_code")) {
+        return new NativeBarcodeScanner(["qr_code"]);
       }
     } catch {
-      // Fallthrough to fallback on error
+      // Fallthrough para html5-qrcode
     }
   }
 
   return new FallbackBarcodeScanner(true);
+};
+
+/**
+ * Decodifica um QR Code a partir de um arquivo de imagem selecionado da galeria/câmera.
+ * Tenta primeiro a API nativa BarcodeDetector e faz fallback para html5-qrcode.
+ *
+ * @param file - Arquivo de imagem (JPEG, PNG, WebP) contendo o QR Code
+ * @returns Texto/URL lido do QR Code
+ * @throws {Error} Quando nenhum QR Code legível for encontrado na imagem
+ */
+export const decodeQrCodeFromImageFile = async (file: File): Promise<string> => {
+  if (typeof window !== "undefined" && "BarcodeDetector" in window) {
+    try {
+      const formats = (await window.BarcodeDetector?.getSupportedFormats()) || [];
+      if (formats.includes("qr_code") && typeof createImageBitmap === "function") {
+        const bitmap = await createImageBitmap(file);
+        try {
+          const detector = new BarcodeDetector({ formats: ["qr_code"] });
+          const results = await detector.detect(bitmap);
+          const rawValue = results[0]?.rawValue?.trim();
+          if (rawValue) return rawValue;
+        } finally {
+          bitmap.close?.();
+        }
+      }
+    } catch {
+      // Fallthrough para html5-qrcode
+    }
+  }
+
+  const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import("html5-qrcode");
+  const tempId = `qr-file-reader-${Date.now()}`;
+  const tempDiv = document.createElement("div");
+  tempDiv.id = tempId;
+  tempDiv.style.display = "none";
+  document.body.appendChild(tempDiv);
+
+  const reader = new Html5Qrcode(tempId, {
+    verbose: false,
+    formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+  });
+
+  try {
+    const decoded = await reader.scanFile(file, false);
+    const trimmed = decoded.trim();
+    if (!trimmed) {
+      throw new Error("Não foi possível ler o QR Code nesta imagem.");
+    }
+    return trimmed;
+  } catch {
+    throw new Error(
+      "Não foi possível ler o QR Code nesta imagem. Tente uma foto mais próxima, reta e bem iluminada ou cole o link da nota.",
+    );
+  } finally {
+    try {
+      reader.clear();
+    } catch {
+      // Ignora erro de limpeza do elemento temporario
+    }
+    tempDiv.remove();
+  }
 };
 
 class NativeBarcodeScanner implements ScannerInstance {
@@ -64,8 +148,9 @@ class NativeBarcodeScanner implements ScannerInstance {
   private video: HTMLVideoElement | null = null;
   private rafId: number | null = null;
   private isScanning = false;
+  private hasDetected = false;
 
-  constructor(formats: string[] = ['ean_13', 'ean_8', 'upc_a', 'upc_e']) {
+  constructor(formats: string[] = ["ean_13", "ean_8", "upc_a", "upc_e"]) {
     this.detector = new BarcodeDetector({ formats });
   }
 
@@ -77,13 +162,20 @@ class NativeBarcodeScanner implements ScannerInstance {
     this.video.style.width = "100%";
     this.video.style.height = "100%";
     this.video.style.objectFit = "cover";
-    this.video.setAttribute("playsinline", "true"); // required for iOS
+    this.video.setAttribute("playsinline", "true");
     container.appendChild(this.video);
 
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { facingMode: "environment" } 
-      });
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({
+          video: buildPreferredVideoConstraints(),
+        });
+      } catch {
+        this.stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+        });
+      }
+      tryApplyContinuousFocus(this.stream);
       this.video.srcObject = this.stream;
       await this.video.play();
     } catch {
@@ -91,31 +183,39 @@ class NativeBarcodeScanner implements ScannerInstance {
     }
 
     this.isScanning = true;
-    
-    const scanLoop = async () => {
-      if (!this.isScanning || !this.video) return;
-      
+    this.hasDetected = false;
+
+    const scanLoop = async (): Promise<void> => {
+      if (!this.isScanning || !this.video || this.hasDetected) return;
+
       if (this.video.readyState === this.video.HAVE_ENOUGH_DATA) {
         try {
           const barcodes = await this.detector.detect(this.video);
-          if (barcodes.length > 0) {
-            onScan(barcodes[0].rawValue);
+          if (barcodes.length > 0 && !this.hasDetected) {
+            const value = barcodes[0].rawValue?.trim();
+            if (value) {
+              this.hasDetected = true;
+              this.isScanning = false;
+              onScan(value);
+              return;
+            }
           }
         } catch {
-          // ignore detection errors (e.g. empty frames)
+          // Ignora frames vazios ou sem detecção
         }
       }
       this.rafId = requestAnimationFrame(scanLoop);
     };
 
-    scanLoop();
+    void scanLoop();
   }
 
   async stop(): Promise<void> {
     this.isScanning = false;
+    this.hasDetected = true;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     if (this.stream) {
-      this.stream.getTracks().forEach(track => track.stop());
+      this.stream.getTracks().forEach((track) => track.stop());
     }
     if (this.video && this.video.parentNode) {
       this.video.parentNode.removeChild(this.video);
@@ -130,19 +230,19 @@ class NativeBarcodeScanner implements ScannerInstance {
     if (track && track.getCapabilities) {
       try {
         const capabilities = track.getCapabilities();
-        if ('zoom' in capabilities) {
-          // @ts-expect-error - 'zoom' can exist in modern browsers but is often missing in standard TS definitions
+        if ("zoom" in capabilities) {
+          // @ts-expect-error - 'zoom' existe em navegadores modernos mas falta nas defs padrao do TS
           void track.applyConstraints({ advanced: [{ zoom }] });
         }
       } catch {
-        // Ignora erros caso o navegador ou a câmera não suporte constraints de zoom nativo
+        // Ignora erro caso zoom nativo nao seja suportado
       }
     }
   }
 }
 
 class FallbackBarcodeScanner implements ScannerInstance {
-  private scanner: import('html5-qrcode').Html5Qrcode | null = null;
+  private scanner: import("html5-qrcode").Html5Qrcode | null = null;
   private isQrCode: boolean;
 
   constructor(isQrCode = false) {
@@ -150,7 +250,7 @@ class FallbackBarcodeScanner implements ScannerInstance {
   }
 
   async start(containerId: string, onScan: (ean: string) => void): Promise<void> {
-    const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
+    const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import("html5-qrcode");
 
     const formatsToSupport = this.isQrCode
       ? [Html5QrcodeSupportedFormats.QR_CODE]
@@ -166,18 +266,40 @@ class FallbackBarcodeScanner implements ScannerInstance {
       formatsToSupport,
     });
 
-    await this.scanner.start(
-      { facingMode: "environment" },
-      {
-        fps: 10,
-        qrbox: this.isQrCode ? { width: 250, height: 250 } : { width: 250, height: 150 },
-        aspectRatio: 1.0,
-      },
-      (decodedText: string) => {
-        onScan(decodedText);
-      },
-      () => { /* ignore decode errors */ }
-    );
+    const scanConfig = {
+      fps: 10,
+      qrbox: this.isQrCode
+        ? (viewfinderWidth: number, viewfinderHeight: number) => {
+            const size = Math.max(180, Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.7));
+            return { width: size, height: size };
+          }
+        : { width: 250, height: 150 },
+      aspectRatio: 1.0,
+    };
+
+    try {
+      await this.scanner.start(
+        buildPreferredVideoConstraints(),
+        scanConfig,
+        (decodedText: string) => {
+          onScan(decodedText);
+        },
+        () => {
+          // Ignora erros de frame sem codigo
+        },
+      );
+    } catch {
+      await this.scanner.start(
+        { facingMode: "environment" },
+        scanConfig,
+        (decodedText: string) => {
+          onScan(decodedText);
+        },
+        () => {
+          // Ignora erros de frame sem codigo
+        },
+      );
+    }
   }
 
   async stop(): Promise<void> {
@@ -186,7 +308,7 @@ class FallbackBarcodeScanner implements ScannerInstance {
         await this.scanner.stop();
         this.scanner.clear();
       } catch {
-        // ignore errors during stop
+        // Ignora erros durante o stop
       }
       this.scanner = null;
     }
@@ -195,10 +317,10 @@ class FallbackBarcodeScanner implements ScannerInstance {
   setZoom(zoom: number): void {
     if (this.scanner) {
       try {
-        // @ts-expect-error - applyVideoConstraints pode não estar na tipagem base, mas existe na lib
+        // @ts-expect-error - applyVideoConstraints existe em runtime na biblioteca
         void this.scanner.applyVideoConstraints({ advanced: [{ zoom }] });
       } catch {
-        // Ignora caso a versão da lib não suporte ou a câmera não tenha suporte
+        // Ignora caso zoom nao seja suportado
       }
     }
   }

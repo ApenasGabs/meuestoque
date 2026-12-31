@@ -1,3 +1,4 @@
+import type { PurchaseDestination } from "../../domain/purchaseDestination";
 import type { Unit } from "../../types/inventory.types";
 
 export interface InventoryProduct extends InventoryProductBulkFlags {
@@ -57,6 +58,10 @@ export interface InventoryShoppingListItem {
   packSize?: number | null;
   /** Unidade do rendimento (ex: "Kg", "g", "Un") — usa o tipo Unit */
   packUnit?: string | null;
+  /** Destino ao finalizar a compra: stock (Estoque), freezer (Congelados) ou beverage (Adega) */
+  destination?: PurchaseDestination;
+  /** Desconto aplicado ao item em R$ */
+  discount?: number | null;
 }
 
 export type InventoryTab = "stock" | "list" | "settings";

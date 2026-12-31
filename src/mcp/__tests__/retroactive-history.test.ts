@@ -259,6 +259,116 @@ describe("MCP Retroactive History & updated_by parity (GH #153)", () => {
     expect(execPayload.updated_by_name).toBe("Gabriel");
   });
 
+  it("add_item_to_closed_list infers destination, applies percentage discount, supports dry_run and calls RPC", async () => {
+    const tools = collectTools();
+    const listId = "55555555-5555-4555-8555-555555555555";
+    const rpcMock = vi.fn().mockResolvedValue({
+      data: {
+        item_id: "new-item-1",
+        list_id: listId,
+        destino_estoque: "beverage",
+        beverage_item_id: "bev-1",
+        preco_total: 40,
+        desconto: 10,
+        list_total: 140,
+        updated_by: "user-2",
+      },
+      error: null,
+    });
+
+    const fakeSupabase = {
+      rpc: rpcMock,
+      from: vi.fn((table: string) => {
+        if (table === "profiles") {
+          return {
+            select: vi.fn(() => ({
+              in: vi.fn().mockResolvedValue({
+                data: [{ id: "user-2", nome: "Gabriel" }],
+                error: null,
+              }),
+            })),
+          };
+        }
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: listId,
+                  group_id: "g1",
+                  status: "closed",
+                  ativa: false,
+                  total: 100,
+                  closed_purchase_date: "2026-12-30",
+                },
+                error: null,
+              }),
+            })),
+          })),
+        };
+      }),
+    } as unknown as AuthenticatedContext["supabase"];
+
+    const extra: { authInfo: AuthenticatedContext } = {
+      authInfo: {
+        userId: "user-2",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        authMethod: "api_key",
+        supabase: fakeSupabase,
+      },
+    };
+
+    const dryRes = await tools.add_item_to_closed_list(
+      {
+        list_id: listId,
+        nome: "Vinho Tinto",
+        categoria: "Adega",
+        preco_total: 50,
+        desconto_percentual: 20,
+        dry_run: true,
+      },
+      extra,
+    );
+    expect(dryRes.isError).toBeUndefined();
+    const dryPayload = JSON.parse(dryRes.content[0].text) as {
+      dry_run: boolean;
+      destino_estoque: string;
+      desconto: number;
+      net_total: number;
+      projected_list_total: number;
+    };
+    expect(dryPayload.dry_run).toBe(true);
+    expect(dryPayload.destino_estoque).toBe("beverage");
+    expect(dryPayload.desconto).toBe(10);
+    expect(dryPayload.net_total).toBe(40);
+    expect(dryPayload.projected_list_total).toBe(140);
+    expect(rpcMock).not.toHaveBeenCalled();
+
+    const execRes = await tools.add_item_to_closed_list(
+      {
+        list_id: listId,
+        nome: "Vinho Tinto",
+        categoria: "Adega",
+        preco_total: 50,
+        desconto_percentual: 20,
+      },
+      extra,
+    );
+    expect(execRes.isError).toBeUndefined();
+    expect(rpcMock).toHaveBeenCalledWith(
+      "rpc_add_item_to_closed_list",
+      expect.objectContaining({
+        p_list_id: listId,
+        p_nome: "Vinho Tinto",
+        p_categoria: "Adega",
+        p_destino_estoque: "beverage",
+        p_preco_total: 50,
+        p_desconto: 10,
+      }),
+    );
+  });
+
   it("get_stock_items exposes updated_by_name when compact=false and item has updated_by", async () => {
     const tools = collectTools();
     const fakeSupabase = {

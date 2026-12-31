@@ -5,7 +5,12 @@ import { Toast } from "../components/Toast/Toast";
 import { Badge } from "../components/Badge/Badge";
 import { Button } from "../components/Button/Button";
 import { Card, CardBody } from "../components/Card/Card";
+import { RetroactiveAddItemDrawer } from "../components/RetroactiveAddItemDrawer/RetroactiveAddItemDrawer";
 import { RetroactiveEditDrawer } from "../components/RetroactiveEditDrawer/RetroactiveEditDrawer";
+import {
+  getPurchaseDestinationLabel,
+  inferPurchaseDestination,
+} from "../domain/purchaseDestination";
 import { LossesIncidentsTab } from "../features/inventory/components/loss/LossesIncidentsTab";
 import {
   addListItem,
@@ -15,13 +20,21 @@ import {
   getStockIncidents,
   loadShoppingHistory,
   updateShoppingHistoryPurchaseDate,
+  type AddItemToClosedListResult,
   type AdjustClosedListItemResult,
   type ItemRecord,
   type ShoppingListRecord,
   type StockIncidentRecord,
 } from "../lib/webData";
-import { ArrowLeftOutlined, EditOutlined, ShoppingCartOutlined } from "@ant-design/icons";
+import {
+  ArrowLeftOutlined,
+  EditOutlined,
+  PlusOutlined,
+  ShoppingCartOutlined,
+} from "@ant-design/icons";
 import { useAuthStore } from "../stores/authStore";
+import { useBeverageStore } from "../stores/beverageStore";
+import { useFreezerStore } from "../stores/freezerStore";
 import { useGroupStore } from "../stores/groupStore";
 import { useStockStore } from "../stores/stockStore";
 import { formatAuditTrail, hasAuditTrail } from "../utils/auditTrail";
@@ -57,6 +70,7 @@ export const HistoryPage = (): ReactElement => {
     list: ShoppingListRecord;
     item: ItemRecord;
   } | null>(null);
+  const [addingToList, setAddingToList] = useState<ShoppingListRecord | null>(null);
 
   const loadHistory = useCallback(async (): Promise<void> => {
     if (!groupId) return;
@@ -206,17 +220,33 @@ export const HistoryPage = (): ReactElement => {
     }
   };
 
+  const syncDomainStores = useCallback((): void => {
+    if (!groupId) return;
+    void useStockStore.getState().fetchItems(groupId).catch(() => undefined);
+    void useFreezerStore.getState().fetchItems(groupId).catch(() => undefined);
+    void useBeverageStore.getState().fetchItems(groupId).catch(() => undefined);
+  }, [groupId]);
+
   const handleRetroactiveSaved = async (
     result: AdjustClosedListItemResult,
     itemName: string,
   ): Promise<void> => {
     await loadHistory();
-    if (groupId) {
-      void useStockStore.getState().fetchItems(groupId).catch(() => undefined);
-    }
+    syncDomainStores();
     const totalLabel =
       result.list_total !== null ? formatBrl(result.list_total) : "Sem total";
     setNotice(`${itemName} atualizado · Total da compra: ${totalLabel}`);
+  };
+
+  const handleRetroactiveAdded = async (
+    result: AddItemToClosedListResult,
+  ): Promise<void> => {
+    await loadHistory();
+    syncDomainStores();
+    const destLabel = getPurchaseDestinationLabel(result.destino_estoque, true);
+    const totalLabel =
+      result.list_total !== null ? formatBrl(result.list_total) : "Sem total";
+    setNotice(`${result.nome} incluído (${destLabel}) · Total da compra: ${totalLabel}`);
   };
 
   return (
@@ -361,15 +391,36 @@ export const HistoryPage = (): ReactElement => {
                           const itemAudit = hasAuditTrail(item)
                             ? formatAuditTrail(item)
                             : null;
+                          const itemDest = inferPurchaseDestination(
+                            item.categoria,
+                            item.destino_estoque,
+                          );
+                          const itemDiscount = Number(item.desconto ?? 0);
                           return (
                             <div
                               key={item.id}
                               className="flex flex-col sm:flex-row sm:items-center justify-between bg-base-200/50 border border-base-300/50 p-2.5 sm:p-2 rounded-lg text-sm gap-2"
                             >
                               <div className="flex flex-col min-w-0 flex-1">
-                                <span className="font-medium break-words sm:truncate">
-                                  {item.nome}
-                                </span>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-medium break-words sm:truncate">
+                                    {item.nome}
+                                  </span>
+                                  {itemDest !== "stock" && (
+                                    <Badge
+                                      variant={itemDest === "freezer" ? "info" : "secondary"}
+                                      size="sm"
+                                      className="text-[10px] h-5"
+                                    >
+                                      {getPurchaseDestinationLabel(itemDest, true)}
+                                    </Badge>
+                                  )}
+                                  {itemDiscount > 0 && (
+                                    <Badge variant="success" size="sm" className="text-[10px] h-5 tabular-nums">
+                                      - {formatBrl(itemDiscount)}
+                                    </Badge>
+                                  )}
+                                </div>
                                 <span className="text-xs text-base-content/50 truncate">
                                   {item.quantidade} • {item.categoria}
                                 </span>
@@ -482,6 +533,17 @@ export const HistoryPage = (): ReactElement => {
                   <div className="actions-row mt-4 pt-3 border-t border-base-200 items-center">
                     <Button
                       type="button"
+                      variant="primary"
+                      size="sm"
+                      className="gap-1 min-h-11 sm:min-h-8"
+                      onClick={() => setAddingToList(list)}
+                      data-testid={`history-add-item-button-${list.id}`}
+                    >
+                      <PlusOutlined aria-hidden="true" />
+                      <span>Incluir item</span>
+                    </Button>
+                    <Button
+                      type="button"
                       variant="secondary"
                       size="sm"
                       className="min-h-11 sm:min-h-8"
@@ -534,6 +596,13 @@ export const HistoryPage = (): ReactElement => {
         item={editingEntry?.item ?? null}
         onClose={() => setEditingEntry(null)}
         onSaved={handleRetroactiveSaved}
+      />
+
+      <RetroactiveAddItemDrawer
+        open={Boolean(addingToList)}
+        list={addingToList}
+        onClose={() => setAddingToList(null)}
+        onAdded={handleRetroactiveAdded}
       />
     </main>
   );

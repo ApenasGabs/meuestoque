@@ -39,7 +39,7 @@ describe("NfceScannerModal", () => {
     expect(manualInput).toBeInTheDocument();
     expect(manualInput).toHaveAttribute(
       "aria-label",
-      "URL do QR Code ou chave de acesso de 44 dígitos",
+      "Link completo do QR Code da nota fiscal",
     );
 
     const closeBtn = screen.getByTestId("nfce-scanner-close-button");

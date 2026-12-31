@@ -6,6 +6,8 @@ import {
   getLocalDateString,
   normalizeNfceUrl,
   extractChaveAcesso,
+  extractSefazErrorMessage,
+  isKeyOnlyNfceInput,
   parseNfceHtml,
 } from "./nfceParser";
 
@@ -169,6 +171,59 @@ describe("nfceParser", () => {
       expect(item2.unidade).toBe("KG");
       expect(item2.valorUnitario).toBe(42.0);
       expect(item2.valorTotal).toBe(60.9);
+    });
+
+    it("deve extrair subtotalBruto e descontoTotal quando presentes na nota", () => {
+      const htmlWithDiscount = `
+        <html>
+          <body>
+            <div class="txtTopo">SUPERMERCADO DESCONTO</div>
+            <table id="tabResult">
+              <tr id="Item + 1">
+                <td>
+                  <span class="txtTit">QUEIJO PRATO</span>
+                  <span class="RCod">1</span>
+                  <span class="Rqtd">Qtde.: 1</span>
+                  <span class="RUN">UN: UN</span>
+                  <span class="RvlUnit">Vl. Unit.: 50,00</span>
+                </td>
+                <td><span class="valor">50,00</span></td>
+              </tr>
+            </table>
+            <div id="totalNota">
+              <label>Valor total R$:</label>
+              <span class="totalNumb">50,00</span>
+              <label>Descontos R$:</label>
+              <span class="totalNumb">10,00</span>
+              <label>Valor a pagar R$:</label>
+              <span class="totalNumb txtMax">40,00</span>
+            </div>
+          </body>
+        </html>
+      `;
+      const doc = parseNfceHtml(htmlWithDiscount);
+      expect(doc.subtotalBruto).toBe(50);
+      expect(doc.descontoTotal).toBe(10);
+      expect(doc.total).toBe(40);
+    });
+  });
+
+  describe("isKeyOnlyNfceInput e extractSefazErrorMessage", () => {
+    it("deve identificar chave de 44 dígitos pura (com ou sem espaços)", () => {
+      expect(isKeyOnlyNfceInput("35261260494416004475652070000409961000742837")).toBe(true);
+      expect(
+        isKeyOnlyNfceInput("3526 1260 4944 1600 4475 6520 7000 0409 9610 0074 2837"),
+      ).toBe(true);
+      expect(
+        isKeyOnlyNfceInput(
+          "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261260494416004475652070000409961000742837|2|1|1|HASH",
+        ),
+      ).toBe(false);
+    });
+
+    it("deve extrair mensagem de erro embutida da SEFAZ-SP", () => {
+      const sefazErrHtml = `<script>$('#divErroProsseguirMaster').html('<ul><li>Problemas na consulta via QR Code – QR Code inválido.</li></ul>');</script>`;
+      expect(extractSefazErrorMessage(sefazErrHtml)).toContain("QR Code inválido");
     });
   });
 });

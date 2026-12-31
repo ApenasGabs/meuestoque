@@ -503,7 +503,7 @@ export const registerBeverageTools = (server: unknown): void => {
     {
       title: "Add Beverage Item",
       description:
-        "Cadastra uma bebida alcoólica ou não alcoólica na Adega (tabela beverage_items), com tipo específico, teor alcoólico (% ABV), quantidade, volume (ml), dose padrão (50 ml), validade, local e estado térmico.",
+        "Cadastra uma bebida diretamente na Adega (tabela beverage_items), SEM gerar registro financeiro de compra. Use quando: cadastrar carga inicial de bebidas já existentes em casa, presentes ou itens sem registro de compra. Não use quando: a bebida veio de uma compra nova ou compra recente — nesses casos, use o fluxo de compra (add_item_to_list com destino 'beverage' ou categoria 'Adega'/'Bebidas' -> mark_item_as_bought -> finalize_shopping_list), ou add_item_to_closed_list se pertence a uma compra já fechada no histórico.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,

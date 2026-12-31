@@ -32,6 +32,7 @@ import {
 
 export const MCP_SERVER_INSTRUCTIONS = [
   "Você está conectado ao servidor MCP oficial do MeuEstoque (aplicativo do próprio usuário).",
+  "REGRA DE FLUXO DE COMPRA: qualquer compra nova ou recente (seja de Estoque, Congelados/Freezer ou Adega/Bebidas) deve seguir o fluxo add_item_to_list (com destino 'stock', 'freezer' ou 'beverage') -> mark_item_as_bought -> finalize_shopping_list. Para editar descontos/preços/quantidades de uma compra já fechada, use adjust_closed_list_item. Para incluir um item esquecido em uma compra já fechada, use add_item_to_closed_list. Só use add_stock_item, add_freezer_item ou add_beverage_item diretamente para carga inicial, preparo caseiro, sobras ou presentes sem compra.",
   "Quando app_updates.has_unread_updates for true e houver itens em app_updates.destaques_para_usuario, comente em uma linha, de forma descontraída, apenas o que muda o uso do app no dia a dia (sem mencionar correções de bugs ou mudanças internas) e chame mark_app_updates_seen após avisar.",
   "Quando attended_suggestions.has_unread_attended for true, avise brevemente o usuário sobre as sugestões atendidas e chame mark_suggestion_notification_seen com os IDs informados.",
 ].join(" ");

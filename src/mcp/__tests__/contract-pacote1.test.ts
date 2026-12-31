@@ -47,9 +47,9 @@ const collectAll26Tools = (): Map<string, RegisteredTool> => {
 };
 
 describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
-  it("registers all 40 tools with coherent annotations and clean JSON Schemas", () => {
+  it("registers all 41 tools with coherent annotations and clean JSON Schemas", () => {
     const tools = collectAll26Tools();
-    expect(tools.size).toBe(40);
+    expect(tools.size).toBe(41);
 
     const readOnlyTools = new Set([
       "get_context",
@@ -489,6 +489,20 @@ describe("MCP Pacote 1/3 Contract (Issue #86)", () => {
     expect(finalizeDesc).toContain("add_item_to_list");
     expect(finalizeDesc).toContain("mark_item_as_bought");
     expect(finalizeDesc).toContain("add_stock_item");
+
+    const addFreezerDesc = tools.get("add_freezer_item")?.config.description ?? "";
+    expect(addFreezerDesc).toContain("Use quando:");
+    expect(addFreezerDesc).toContain("Não use quando:");
+    expect(addFreezerDesc).toContain("add_item_to_list");
+    expect(addFreezerDesc).toContain("add_item_to_closed_list");
+
+    const addBeverageDesc = tools.get("add_beverage_item")?.config.description ?? "";
+    expect(addBeverageDesc).toContain("Use quando:");
+    expect(addBeverageDesc).toContain("Não use quando:");
+    expect(addBeverageDesc).toContain("add_item_to_list");
+    expect(addBeverageDesc).toContain("add_item_to_closed_list");
+
+    expect(tools.get("add_item_to_closed_list")).toBeDefined();
   });
 
   it("exposes boolean urgente schema with default false on add_item_to_list (Issue #121)", () => {
