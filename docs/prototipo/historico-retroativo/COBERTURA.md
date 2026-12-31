@@ -1,10 +1,9 @@
 # Matriz de Cobertura — Protótipo Edição Retroativa de Itens em /history
 
 > **APE-2984** · GitHub Issue [#153](https://github.com/ApenasGabs/meuestoque/issues/153)
-> **FigCraft Hub (v2 sanado):** https://design.apenasgabs.dev/files/075d5607-ea99-41ab-9393-c6b09b09790c
-> **FigCraft Hub (v1 original):** https://design.apenasgabs.dev/files/d23135bd-1cdf-4366-b87f-6b698a3617ab
+> **FigCraft Hub:** https://design.apenasgabs.dev/files/bcc738a1-74f7-49f1-8247-876028a465c5
 > **Status:** Sanado (APE-3052) · 15 prints exportados
-> **Correções APE-3052:** `[edit]` → ✏ ícone, drawer-rastro cut corrigido, item1 height fix (sem overflow de botões)
+> **Correções APE-3052:** `[edit]` → ✏ ícone, drawer-rastro cut corrigido, item1 height fix (sem overflow de botões), acentuação completa, contraste WCAG Dark Mode
 
 ---
 
