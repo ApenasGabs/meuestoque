@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.56.0",
+    "date": "2026-12-31",
+    "features": [
+      "**ui:** ✨ implementa indicador de sincronização (4 estados), banner offline e E2E PWA (Closes [#150](https://github.com/ApenasGabs/meuestoque/issues/150))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.55.0",
     "date": "2026-12-30",
     "features": [
@@ -160,17 +168,6 @@
     "features": [],
     "fixes": [
       "**e2e:** dismiss app-updates-modal if visible in auth-and-core-flow"
-    ]
-  },
-  {
-    "version": "1.46.0",
-    "date": "2026-12-23",
-    "features": [
-      "✨ flag urgente na lista de compras e parser rapido (GH [#121](https://github.com/ApenasGabs/meuestoque/issues/121))",
-      "✨ modal de novidades responsivo e card Sobre o App em /profile (GH [#122](https://github.com/ApenasGabs/meuestoque/issues/122))"
-    ],
-    "fixes": [
-      "**list:** evitar truncamento do nome em itens urgentes no mobile"
     ]
   }
 ]

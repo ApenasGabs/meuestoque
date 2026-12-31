@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.56.0](https://github.com/ApenasGabs/meuestoque/compare/v1.55.0...v1.56.0) (2026-12-31)
+
+### ✨ Features
+
+* **ui:** ✨ implementa indicador de sincronização (4 estados), banner offline e E2E PWA (Closes [#150](https://github.com/ApenasGabs/meuestoque/issues/150)) ([6e967ed](https://github.com/ApenasGabs/meuestoque/commit/6e967ed71602ab69bbed859eac37b5036c547ab7))
+
 ## [1.55.0](https://github.com/ApenasGabs/meuestoque/compare/v1.54.1...v1.55.0) (2026-12-30)
 
 ### ✨ Features
