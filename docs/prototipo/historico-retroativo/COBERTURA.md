@@ -1,8 +1,8 @@
 # Matriz de Cobertura — Protótipo Edição Retroativa de Itens em /history
 
 > **APE-2984** · GitHub Issue [#153](https://github.com/ApenasGabs/meuestoque/issues/153)
-> **FigCraft Hub:** https://design.apenasgabs.dev/files/bcc738a1-74f7-49f1-8247-876028a465c5
-> **Status:** Sanado (APE-3052) · 15 prints exportados
+> **FigCraft Hub:** https://design.apenasgabs.dev/files/0619778b-0de7-41db-8aaa-0da45c68ddb8
+> **Status:** Sanado (APE-3052) · 16 prints exportados
 > **Correções APE-3052:** `[edit]` → ✏ ícone, drawer-rastro cut corrigido, item1 height fix (sem overflow de botões), acentuação completa, contraste WCAG Dark Mode
 
 ---
@@ -53,13 +53,7 @@ docs/prototipo/historico-retroativo/
 │   ├── hist-antes-360-dark.png
 │   ├── hist-antes-375-light.png
 │   ├── hist-antes-768-light.png
-│   ├── hist-antes-1440-light.png
-│   ├── history-mobile-light.png               ← original da APE-2307
-│   ├── history-mobile-dark.png
-│   ├── history-tablet-light.png
-│   ├── history-tablet-dark.png
-│   ├── history-desktop-light.png
-│   └── history-desktop-dark.png
+│   └── hist-antes-1440-light.png
 └── telas/
     ├── hist-depois-360-light.png
     ├── hist-depois-360-dark.png

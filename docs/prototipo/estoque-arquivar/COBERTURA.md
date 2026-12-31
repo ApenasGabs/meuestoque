@@ -1,7 +1,7 @@
 # Matriz de Cobertura — Arquivar/Restaurar item no Estoque
 
 > **Issue:** APE-2982 / GitHub #151
-> **FigCraft Hub:** https://design.apenasgabs.dev/files/0eab8f81-c15c-48a4-81a1-64e4f6bb83d6
+> **FigCraft Hub:** https://design.apenasgabs.dev/files/32f744e2-43ba-40c3-b166-51296c9b5814
 > **Arquivo local:** `docs/prototipo/estoque-arquivar/estoque-arquivar-prototipo.figcraft`
 > **Status:** Sanado (APE-3052) · 12 boards exportados
 

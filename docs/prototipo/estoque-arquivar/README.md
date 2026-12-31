@@ -4,7 +4,7 @@
 **Trilha:** A — Aplicação Existente (Redesign / Evolução)
 **Responsável:** Kraken Drafter
 **Data:** 30/12/2026
-**FigCraft Hub (v3):** [https://design.apenasgabs.dev/files/5feab228-839f-4f06-ada8-c8e437fe48c5](https://design.apenasgabs.dev/files/5feab228-839f-4f06-ada8-c8e437fe48c5)
+**FigCraft Hub (v6):** [https://design.apenasgabs.dev/files/32f744e2-43ba-40c3-b166-51296c9b5814](https://design.apenasgabs.dev/files/32f744e2-43ba-40c3-b166-51296c9b5814)
 **Time / Projeto:** `Kraken Studio / meuestoque`
 
 ---

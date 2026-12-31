@@ -1,7 +1,7 @@
 # Protótipo — Edição Retroativa de Itens em /history
 
 > **APE-2984** · GitHub Issue [#153](https://github.com/ApenasGabs/meuestoque/issues/153)
-> **FigCraft Hub (v3):** https://design.apenasgabs.dev/files/f138e7b9-4d25-4b3e-b341-df46ea891acd
+> **FigCraft Hub (v6):** https://design.apenasgabs.dev/files/0619778b-0de7-41db-8aaa-0da45c68ddb8
 > **Responsável:** Kraken Drafter
 > **Data:** 30/12/2026
 

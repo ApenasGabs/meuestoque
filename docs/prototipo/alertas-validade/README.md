@@ -1,6 +1,6 @@
 # APE-2983 — Protótipo: Preferências de Alertas de Validade em /profile
 
-**FigCraft Hub (v3):** https://design.apenasgabs.dev/files/fe016480-adc2-4a79-a52b-b242c2e764c7
+**FigCraft Hub (v5):** https://design.apenasgabs.dev/files/261fc9e4-6d55-4a0b-98a3-c407cff81f50
 
 **Trilha:** A — Evolução de aplicação existente  
 **Data:** 2026-12-30  
