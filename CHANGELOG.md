@@ -5,6 +5,14 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.57.1](https://github.com/ApenasGabs/meuestoque/compare/v1.57.0...v1.57.1) (2026-12-31)
+
+### 🐛 Bug Fixes
+
+* **scanner:** adicionar resume() para evitar congelamento apos leitura rejeitada (Refs [#169](https://github.com/ApenasGabs/meuestoque/issues/169)) ([e78a7f3](https://github.com/ApenasGabs/meuestoque/commit/e78a7f3a77800bdd04929d3fcba4f70a4d36b1b2))
+* **scanner:** corrigir apontamentos de revisao (race, leak, validacao EAN/QR) (Refs [#169](https://github.com/ApenasGabs/meuestoque/issues/169)) ([1aa6eff](https://github.com/ApenasGabs/meuestoque/commit/1aa6eff7cb1e03a079ce72d8e97587b056177731))
+* **scanner:** unificar leitura de codigo de barras e NFC-e com feedback inline (Refs [#169](https://github.com/ApenasGabs/meuestoque/issues/169)) ([a7800ec](https://github.com/ApenasGabs/meuestoque/commit/a7800ec98cf3a7c90d654fa9df48d53c16d9ffef))
+
 ## [1.57.0](https://github.com/ApenasGabs/meuestoque/compare/v1.56.0...v1.57.0) (2026-12-31)
 
 ### ✨ Features

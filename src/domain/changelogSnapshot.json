@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.57.1",
+    "date": "2026-12-31",
+    "features": [],
+    "fixes": [
+      "**scanner:** adicionar resume() para evitar congelamento apos leitura rejeitada (Refs [#169](https://github.com/ApenasGabs/meuestoque/issues/169))",
+      "**scanner:** corrigir apontamentos de revisao (race, leak, validacao EAN/QR) (Refs [#169](https://github.com/ApenasGabs/meuestoque/issues/169))",
+      "**scanner:** unificar leitura de codigo de barras e NFC-e com feedback inline (Refs [#169](https://github.com/ApenasGabs/meuestoque/issues/169))"
+    ]
+  },
+  {
     "version": "1.57.0",
     "date": "2026-12-31",
     "features": [
@@ -164,14 +174,6 @@
     "features": [],
     "fixes": [
       "**e2e:** use app-updates-close-button to dismiss modal"
-    ]
-  },
-  {
-    "version": "1.46.2",
-    "date": "2026-12-23",
-    "features": [],
-    "fixes": [
-      "**e2e:** increase timeout when dismissing app-updates-modal"
     ]
   }
 ]
