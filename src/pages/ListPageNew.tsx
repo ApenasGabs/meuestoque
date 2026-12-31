@@ -17,8 +17,13 @@ import {
   ensureActiveListForGroup,
   finishShoppingList,
   loadListItems,
+  updateListItemDestination,
   type ItemRecord,
 } from "../lib/webData";
+import {
+  inferPurchaseDestination,
+  type PurchaseDestination,
+} from "../domain/purchaseDestination";
 import {
   applyPendingListMutations,
   getCachedListItems,
@@ -43,6 +48,8 @@ import {
 import { useSyncStore } from "../stores/syncStore";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../stores/authStore";
+import { useBeverageStore } from "../stores/beverageStore";
+import { useFreezerStore } from "../stores/freezerStore";
 import { useGroupStore } from "../stores/groupStore";
 import { usePriceAlarmStore } from "../stores/priceAlarmStore";
 import { useStockStore } from "../stores/stockStore";
@@ -302,6 +309,8 @@ export const ListPageNew = (): ReactElement => {
           packLabel: item.pack_label ?? null,
           packSize: item.pack_size ?? null,
           packUnit: item.pack_unit ?? null,
+          destination: inferPurchaseDestination(item.categoria, item.destino_estoque),
+          discount: item.desconto ?? 0,
         };
       }),
     [isPriceOlderThan30Days, parseListQuantity, shoppingItems],
@@ -816,6 +825,31 @@ export const ListPageNew = (): ReactElement => {
     [handleUpdatePackSize],
   );
 
+  const handleUpdateDestination = useCallback(
+    async (itemId: string, destination: PurchaseDestination): Promise<void> => {
+      if (!listId) return;
+      setShoppingItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId ? { ...item, destino_estoque: destination } : item,
+        ),
+      );
+      try {
+        await updateListItemDestination(itemId, destination);
+      } catch (err) {
+        await refreshItems(listId);
+        setError(err instanceof Error ? err.message : "Falha ao atualizar destino do item");
+      }
+    },
+    [listId, refreshItems],
+  );
+
+  const fireUpdateDestination = useCallback(
+    (id: string, destination: PurchaseDestination): void => {
+      void handleUpdateDestination(id, destination);
+    },
+    [handleUpdateDestination],
+  );
+
   const importPreview = useMemo(() => {
     return parseShoppingImportText(importText, { source: importSource });
   }, [importSource, importText]);
@@ -873,8 +907,13 @@ export const ListPageNew = (): ReactElement => {
         setListId(nextListId);
       }
       setNfceAppliedReceipt(null);
-      await Promise.all([refreshItems(nextListId), fetchStockItems(groupId)]);
-      setNotice("Compra finalizada e registrada no histórico e no estoque.");
+      await Promise.all([
+        refreshItems(nextListId),
+        fetchStockItems(groupId),
+        useFreezerStore.getState().fetchItems(groupId).catch(() => undefined),
+        useBeverageStore.getState().fetchItems(groupId).catch(() => undefined),
+      ]);
+      setNotice("Compra finalizada e registrada no histórico, estoque, congelados e adega.");
     } catch (finishError) {
       setError(finishError instanceof Error ? finishError.message : "Falha ao finalizar compra");
     } finally {
@@ -1001,6 +1040,8 @@ export const ListPageNew = (): ReactElement => {
               unit: item.unit,
               unitPrice: item.unitPrice,
               totalPrice: item.totalPrice,
+              discount: item.discount,
+              destination: item.destination,
               validityDate: item.validityDate,
               naoAplicaValidade: item.naoAplicaValidade,
             }),
@@ -1013,10 +1054,17 @@ export const ListPageNew = (): ReactElement => {
               listId,
               nome: newItem.name,
               quantidade: `${newItem.quantity} ${newItem.unit}`,
-              categoria: "Outros",
+              categoria:
+                newItem.destination === "freezer"
+                  ? "Congelados"
+                  : newItem.destination === "beverage"
+                    ? "Adega"
+                    : "Outros",
               price: newItem.totalPrice,
               precoUnitario: newItem.unitPrice,
               precoTotal: newItem.totalPrice,
+              desconto: newItem.discount,
+              destinoEstoque: newItem.destination,
               comprado: true,
               createdBy: userId,
             }),
@@ -1141,6 +1189,7 @@ export const ListPageNew = (): ReactElement => {
           onUpdateItemName={handleUpdateItemName}
           onUpdateValidityDate={fireUpdateValidityDate}
           onUpdatePackSize={fireUpdatePackSize}
+          onUpdateItemDestination={fireUpdateDestination}
           onBulkRemove={async (itemIds: string[]) => {
             const idSet = new Set(itemIds);
             setShoppingItems((prev) => prev.filter((item) => !idSet.has(item.id)));

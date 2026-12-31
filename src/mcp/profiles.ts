@@ -20,6 +20,7 @@ export const CORE_PROFILE_TOOLS: readonly string[] = [
   "mark_item_as_bought",
   "finalize_shopping_list",
   "adjust_closed_list_item",
+  "add_item_to_closed_list",
   "get_stock_items",
   "consume_stock_item",
   "add_stock_item",

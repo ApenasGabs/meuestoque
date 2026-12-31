@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { inferPurchaseDestination, type PurchaseDestination } from "../../domain/purchaseDestination";
 import { type AuthenticatedContext } from "../auth";
 import { isMissingAuditColumnError, loadMcpProfileNamesByIds } from "../audit";
 import { extractContext } from "../context";
@@ -14,6 +15,83 @@ import {
   mcpJsonResult,
   resolveGroupOrError,
 } from "../responses";
+
+const isMissingDestinationOrDiscountError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean => {
+  if (!error) return false;
+  if (isMissingAuditColumnError(error)) return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    error.code === "42703" ||
+    error.code === "PGRST204" ||
+    msg.includes("destino_estoque") ||
+    msg.includes("desconto")
+  );
+};
+
+interface NonStockPurchaseItemRow {
+  id: string;
+  nome: string;
+  categoria?: string | null;
+  quantidade?: string | null;
+  quantidade_num?: number | null;
+  unidade?: string | null;
+  preco?: number | null;
+  preco_unitario?: number | null;
+  preco_total?: number | null;
+  desconto?: number | null;
+  destino_estoque?: PurchaseDestination | null;
+  data_validade?: string | null;
+  shopping_lists?:
+    | { group_id?: string | null; ativa?: boolean | null; closed_purchase_date?: string | null; finalizada_em?: string | null }
+    | Array<{ group_id?: string | null; ativa?: boolean | null; closed_purchase_date?: string | null; finalizada_em?: string | null }>
+    | null;
+}
+
+const fetchClosedNonStockPurchasedItems = async (
+  supabase: AuthenticatedContext["supabase"],
+  groupId: string,
+  fromDate: string,
+  toDate?: string,
+  produto?: string,
+): Promise<NonStockPurchaseItemRow[]> => {
+  try {
+    let query = supabase
+      .from("items")
+      .select(
+        "id, nome, categoria, quantidade, quantidade_num, unidade, preco, preco_unitario, preco_total, desconto, destino_estoque, data_validade, shopping_lists!inner(group_id, ativa, closed_purchase_date, finalizada_em)",
+      )
+      .eq("shopping_lists.group_id", groupId)
+      .eq("shopping_lists.ativa", false)
+      .eq("comprado", true)
+      .in("destino_estoque", ["freezer", "beverage"]);
+
+    if (produto) {
+      query = query.ilike("nome", `%${produto}%`);
+    }
+
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) {
+      return [];
+    }
+
+    return (data as unknown as NonStockPurchaseItemRow[]).filter((row) => {
+      const parent = Array.isArray(row.shopping_lists) ? row.shopping_lists[0] : row.shopping_lists;
+      const purchaseDate = (
+        parent?.closed_purchase_date ??
+        parent?.finalizada_em ??
+        ""
+      ).slice(0, 10);
+      if (!purchaseDate) return false;
+      if (purchaseDate < fromDate) return false;
+      if (toDate && purchaseDate > toDate) return false;
+      return true;
+    });
+  } catch {
+    return [];
+  }
+};
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -213,6 +291,8 @@ export const registerInsightTools = (server: unknown) => {
 
       const de = (args as { de: string }).de;
       const ate = (args as { ate: string }).ate;
+      const nonStockItems = await fetchClosedNonStockPurchasedItems(supabase, groupId, de, ate);
+
       const porCategoria = (data || []).reduce(
         (acc: Record<string, { total_gasto: number; num_compras: number }>, row: unknown) => {
           const cat =
@@ -229,6 +309,18 @@ export const registerInsightTools = (server: unknown) => {
         },
         {},
       );
+
+      for (const item of nonStockItems) {
+        const dest = inferPurchaseDestination(item.categoria, item.destino_estoque);
+        const cat =
+          item.categoria?.trim() || (dest === "freezer" ? "Congelados" : "Adega");
+        const cost = Number(item.preco_total ?? item.preco ?? 0);
+        if (!porCategoria[cat]) {
+          porCategoria[cat] = { total_gasto: 0, num_compras: 0 };
+        }
+        porCategoria[cat].total_gasto = Number((porCategoria[cat].total_gasto + cost).toFixed(2));
+        porCategoria[cat].num_compras += 1;
+      }
 
       const totalGeral = Number(
         Object.values(porCategoria)
@@ -374,11 +466,20 @@ export const registerInsightTools = (server: unknown) => {
       };
 
       const lots = (data || []) as unknown as LotRecord[];
-      const formatted = lots.map((lot) => {
+      const nonStockItems = await fetchClosedNonStockPurchasedItems(
+        supabase,
+        groupId,
+        thresholdDate,
+        undefined,
+        produto,
+      );
+
+      const formattedLots = lots.map((lot) => {
         const itemObj = Array.isArray(lot.stock_items) ? lot.stock_items[0] : lot.stock_items;
         return {
           nome: itemObj?.nome ?? "Item desconhecido",
           categoria: itemObj?.categoria ?? null,
+          destino: "stock" as PurchaseDestination,
           data_compra: lot.data_compra,
           quantidade_inicial: lot.quantidade_inicial,
           quantidade_restante: lot.quantidade_restante,
@@ -388,6 +489,40 @@ export const registerInsightTools = (server: unknown) => {
           data_validade: lot.data_validade,
         };
       });
+
+      const formattedNonStock = nonStockItems.map((item) => {
+        const parent = Array.isArray(item.shopping_lists)
+          ? item.shopping_lists[0]
+          : item.shopping_lists;
+        const purchaseDate = (
+          parent?.closed_purchase_date ??
+          parent?.finalizada_em ??
+          ""
+        ).slice(0, 10) || null;
+        const destino = inferPurchaseDestination(item.categoria, item.destino_estoque);
+        const totalCost =
+          item.preco_total !== undefined && item.preco_total !== null
+            ? Number(item.preco_total)
+            : item.preco !== undefined && item.preco !== null
+              ? Number(item.preco)
+              : null;
+        return {
+          nome: item.nome,
+          categoria: item.categoria ?? (destino === "freezer" ? "Congelados" : "Adega"),
+          destino,
+          data_compra: purchaseDate,
+          quantidade_inicial: item.quantidade_num ?? null,
+          quantidade_restante: null,
+          unidade: item.unidade ?? null,
+          custo_unitario: item.preco_unitario ?? null,
+          custo_total: totalCost,
+          data_validade: item.data_validade ?? null,
+        };
+      });
+
+      const formatted = [...formattedLots, ...formattedNonStock].sort((a, b) =>
+        (b.data_compra ?? "").localeCompare(a.data_compra ?? ""),
+      );
 
       const typedArgs = args as {
         search?: string;
@@ -410,6 +545,7 @@ export const registerInsightTools = (server: unknown) => {
           }))
         : paged.items.map((lot) => ({
             nome: lot.nome,
+            destino: lot.destino,
             data_compra: lot.data_compra,
             quantidade_inicial: lot.quantidade_inicial,
             quantidade_restante: lot.quantidade_restante,
@@ -761,6 +897,8 @@ export const registerInsightTools = (server: unknown) => {
       const thresholdIso = threshold.toISOString();
 
       const selectWithAudit =
+        "id, ativa, finalizada_em, closed_purchase_date, total, group_id, updated_by, atualizado_em, items(id, nome, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, desconto, destino_estoque, atualizado_em, updated_by)";
+      const selectWithAuditLegacy =
         "id, ativa, finalizada_em, closed_purchase_date, total, group_id, updated_by, atualizado_em, items(id, nome, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, atualizado_em, updated_by)";
       const selectBase =
         "id, ativa, finalizada_em, closed_purchase_date, total, group_id, items(id, nome, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total)";
@@ -776,6 +914,8 @@ export const registerInsightTools = (server: unknown) => {
         preco?: number | null;
         preco_unitario?: number | null;
         preco_total?: number | null;
+        desconto?: number | null;
+        destino_estoque?: PurchaseDestination | null;
         atualizado_em?: string | null;
         updated_by?: string | null;
       };
@@ -792,19 +932,24 @@ export const registerInsightTools = (server: unknown) => {
         items?: HistoryItemRow[];
       };
 
-      const executeHistoryQuery = async (withAudit: boolean) => {
+      const executeHistoryQuery = async (selectExpr: string) => {
         return supabase
           .from("shopping_lists")
-          .select(withAudit ? selectWithAudit : selectBase)
+          .select(selectExpr)
           .eq("group_id", groupId)
           .eq("ativa", false)
           .order("finalizada_em", { ascending: false })
           .limit(200);
       };
 
-      let { data, error } = await executeHistoryQuery(true);
+      let { data, error } = await executeHistoryQuery(selectWithAudit);
+      if (error && isMissingDestinationOrDiscountError(error)) {
+        const legacyAuditRes = await executeHistoryQuery(selectWithAuditLegacy);
+        data = legacyAuditRes.data;
+        error = legacyAuditRes.error;
+      }
       if (error && isMissingAuditColumnError(error)) {
-        const fallbackRes = await executeHistoryQuery(false);
+        const fallbackRes = await executeHistoryQuery(selectBase);
         data = fallbackRes.data;
         error = fallbackRes.error;
       }
@@ -858,6 +1003,8 @@ export const registerInsightTools = (server: unknown) => {
             preco: item.preco ?? null,
             preco_unitario: item.preco_unitario ?? null,
             preco_total: item.preco_total ?? item.preco ?? null,
+            desconto: Number(item.desconto ?? 0),
+            destino_estoque: inferPurchaseDestination(item.categoria, item.destino_estoque),
             atualizado_em: item.atualizado_em ?? null,
             updated_by: item.updated_by ?? null,
             updated_by_name: item.updated_by
@@ -898,6 +1045,8 @@ export const registerInsightTools = (server: unknown) => {
               nome: item.nome,
               quantidade: item.quantidade,
               preco_total: item.preco_total,
+              desconto: item.desconto,
+              destino_estoque: item.destino_estoque,
               atualizado_em: item.atualizado_em,
               updated_by: item.updated_by,
               updated_by_name: item.updated_by_name,

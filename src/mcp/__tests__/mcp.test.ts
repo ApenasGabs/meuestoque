@@ -1304,6 +1304,7 @@ describe("MCP Issue #68 Improvements", () => {
     expect(parsed.items).toHaveLength(1);
     expect(parsed.items[0]).toEqual({
       nome: "Arroz Tio João",
+      destino: "stock",
       data_compra: "2026-10-15",
       quantidade_inicial: 10,
       quantidade_restante: 6,

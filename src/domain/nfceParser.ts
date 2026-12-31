@@ -14,6 +14,8 @@ export interface NfceParsedDocument {
   cnpj: string | null;
   endereco: string | null;
   dataEmissao: string | null;
+  subtotalBruto?: number;
+  descontoTotal?: number;
   total: number;
   itens: NfceItem[];
 }
@@ -85,8 +87,24 @@ export const getLocalDateString = (date: Date = new Date()): string => {
 };
 
 /**
+ * Identifica se a entrada informada é apenas a chave de acesso numérica de 44 dígitos
+ * (com ou sem espaços), sem a URL completa e o hash de validação do QR Code.
+ *
+ * @param raw - Texto ou URL digitado/colado pelo usuário
+ * @returns True quando corresponde apenas a uma chave de 44 dígitos isolada
+ */
+export const isKeyOnlyNfceInput = (raw: string | null | undefined): boolean => {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (/^https?:\/\//i.test(trimmed)) return false;
+  const digitsOnly = trimmed.replace(/[\s.-]/g, "");
+  return /^\d{44}$/.test(digitsOnly);
+};
+
+/**
  * Normaliza e codifica a URL da SEFAZ para evitar bloqueios de firewall WAF (ex: pipes '|').
- * Promove automaticamente requisições HTTP para HTTPS.
+ * Remove espaços internos em chaves numéricas de 44 dígitos e promove HTTP para HTTPS.
  *
  * @param rawUrl - URL do QR Code ou chave de acesso de 44 dígitos
  * @returns URL normalizada com pipes codificados como %7C e protocolo HTTPS
@@ -95,8 +113,9 @@ export const normalizeNfceUrl = (rawUrl: string): string => {
   const trimmed = rawUrl.trim();
   if (!trimmed) return "";
 
-  if (/^\d{44}$/.test(trimmed)) {
-    return `https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=${trimmed}%7C2%7C1%7C1%7C`;
+  if (isKeyOnlyNfceInput(trimmed)) {
+    const cleanKey = trimmed.replace(/[\s.-]/g, "");
+    return `https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=${cleanKey}%7C2%7C1%7C1%7C`;
   }
 
   try {
@@ -140,7 +159,36 @@ const stripHtml = (html: string): string => {
 };
 
 /**
+ * Extrai mensagens de erro ou alerta embutidas nos scripts/diálogos da SEFAZ-SP
+ * (`ErroProsseguirMaster`, `ErroMaster` ou `AlertaMaster`).
+ *
+ * @param html - HTML retornado pela consulta pública da SEFAZ-SP
+ * @returns Mensagem limpa em texto puro ou null quando ausente
+ */
+export const extractSefazErrorMessage = (html: string): string | null => {
+  if (!html) return null;
+
+  const patterns = [
+    /ErroProsseguirMaster['"]\)\.html\(\s*['"]([\s\S]*?)['"]\s*\)/i,
+    /ErroMaster['"]\)\.html\(\s*['"]([\s\S]*?)['"]\s*\)/i,
+    /id=["']div(?:Erro|Alerta)(?:Prosseguir)?Master["'][^>]*>([\s\S]*?)<\/div>/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (!match?.[1]) continue;
+    const cleaned = stripHtml(match[1].replace(/<br\s*\/?>/gi, " ").replace(/\\n/g, " "));
+    if (cleaned.length >= 4 && !/^(erro|alerta)$/i.test(cleaned)) {
+      return cleaned;
+    }
+  }
+
+  return null;
+};
+
+/**
  * Parser resiliente do HTML da NFC-e de São Paulo (SEFAZ-SP / padrão nacional).
+ * Extrai cabeçalho, subtotal bruto, descontos totais, valor a pagar e lista de itens.
  * Funciona tanto no Vercel Edge Runtime quanto no Node.js e browser.
  *
  * @param html - Conteúdo HTML retornado pela página de consulta pública da SEFAZ
@@ -185,6 +233,22 @@ export const parseNfceHtml = (html: string, fallbackUrl?: string): NfceParsedDoc
   const emissaoMatch = html.match(/Emiss[aã]o:\s*<\/strong>\s*([^<]+)/i);
   if (emissaoMatch) {
     dataEmissao = parseBrazilianDate(emissaoMatch[1]);
+  }
+
+  let subtotalBruto = 0;
+  const subtotalMatch = html.match(
+    /Valor\s+total\s*(?:R\$)?:?\s*<\/label>\s*<span[^>]*class=["'][^"']*totalNumb[^"']*["'][^>]*>([^<]+)<\/span>/i,
+  );
+  if (subtotalMatch) {
+    subtotalBruto = parseBrazilianNumber(subtotalMatch[1]);
+  }
+
+  let descontoTotal = 0;
+  const descontoMatch = html.match(
+    /Descontos?\s*(?:itens?)?\s*(?:R\$)?:?\s*<\/label>\s*<span[^>]*class=["'][^"']*totalNumb[^"']*["'][^>]*>([^<]+)<\/span>/i,
+  );
+  if (descontoMatch) {
+    descontoTotal = Math.abs(parseBrazilianNumber(descontoMatch[1]));
   }
 
   let total = 0;
@@ -301,13 +365,30 @@ export const parseNfceHtml = (html: string, fallbackUrl?: string): NfceParsedDoc
     }
   }
 
+  const itemsSum = Math.round(itens.reduce((sum, item) => sum + item.valorTotal, 0) * 100) / 100;
+  const resolvedTotal = total || itemsSum;
+  const resolvedSubtotal =
+    subtotalBruto > 0
+      ? Math.round(subtotalBruto * 100) / 100
+      : itemsSum > 0
+        ? itemsSum
+        : resolvedTotal;
+  const resolvedDiscount =
+    descontoTotal > 0
+      ? Math.round(descontoTotal * 100) / 100
+      : resolvedSubtotal > resolvedTotal && resolvedTotal > 0
+        ? Math.round((resolvedSubtotal - resolvedTotal) * 100) / 100
+        : 0;
+
   return {
     chaveAcesso,
     emitente: emitente || "Mercado / Estabelecimento",
     cnpj,
     endereco,
     dataEmissao,
-    total: total || itens.reduce((sum, item) => sum + item.valorTotal, 0),
+    subtotalBruto: resolvedSubtotal,
+    descontoTotal: resolvedDiscount,
+    total: resolvedTotal,
     itens,
   };
 };

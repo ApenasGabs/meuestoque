@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { Modal } from "../Modal/Modal";
 import { Alert } from "../Alert/Alert";
 import { Input } from "../Input/Input";
 import { Button } from "../Button/Button";
-import { createQrCodeScanner, type ScannerInstance } from "../../lib/scannerDetector";
+import {
+  createQrCodeScanner,
+  decodeQrCodeFromImageFile,
+  type ScannerInstance,
+} from "../../lib/scannerDetector";
+import { isKeyOnlyNfceInput } from "../../domain/nfceParser";
 
 export interface NfceScannerModalProps {
   open: boolean;
@@ -13,11 +18,12 @@ export interface NfceScannerModalProps {
 
 /**
  * Modal para leitura do QR Code da Nota Fiscal de Consumidor Eletrônica (NFC-e).
- * Permite leitura pela câmera com controle de zoom e campo alternativo para colar a URL ou chave.
+ * Permite leitura pela câmera com controle de zoom, envio de foto/imagem da galeria
+ * e campo alternativo para colar o link completo do QR Code.
  *
  * @param props.open - Indica se o modal está aberto
  * @param props.onClose - Callback disparado ao fechar o modal
- * @param props.onScanUrl - Callback disparado ao capturar a URL ou chave da nota fiscal
+ * @param props.onScanUrl - Callback disparado ao capturar a URL do QR Code
  * @returns Elemento React do modal de leitura de QR Code ou null
  */
 export const NfceScannerModal = ({
@@ -28,17 +34,20 @@ export const NfceScannerModal = ({
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [manualInput, setManualInput] = useState("");
+  const [readingFile, setReadingFile] = useState(false);
   const scannerRef = useRef<ScannerInstance | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const containerId = "nfce-qr-scanner-container";
 
   const canUseCamera = typeof window !== "undefined" && window.isSecureContext;
+  const showsKeyOnlyHint = isKeyOnlyNfceInput(manualInput);
 
   useEffect(() => {
     if (!open || !canUseCamera) return;
 
     let mounted = true;
 
-    const startScanner = async () => {
+    const startScanner = async (): Promise<void> => {
       try {
         setError(null);
         const scanner = await createQrCodeScanner();
@@ -46,6 +55,7 @@ export const NfceScannerModal = ({
 
         await scanner.start(containerId, (scannedText: string) => {
           if (!mounted) return;
+          void scanner.stop();
 
           if (navigator.vibrate) {
             navigator.vibrate(100);
@@ -59,7 +69,7 @@ export const NfceScannerModal = ({
           setError(
             err instanceof Error
               ? err.message
-              : "Erro ao acessar a câmera. Você também pode colar o link da nota abaixo.",
+              : "Erro ao acessar a câmera. Você também pode enviar uma foto ou colar o link completo do QR Code.",
           );
         }
       }
@@ -96,42 +106,104 @@ export const NfceScannerModal = ({
     setManualInput("");
   };
 
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setReadingFile(true);
+    setError(null);
+    try {
+      const decodedUrl = await decodeQrCodeFromImageFile(file);
+      onScanUrl(decodedUrl);
+      onClose();
+    } catch (fileError) {
+      setError(
+        fileError instanceof Error
+          ? fileError.message
+          : "Não foi possível ler o QR Code da imagem selecionada.",
+      );
+    } finally {
+      setReadingFile(false);
+    }
+  };
+
+  const manualControls = (
+    <div className="mt-4 space-y-2.5">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(event) => void handleFileChange(event)}
+        data-testid="nfce-scanner-file-input"
+      />
+      <Button
+        type="button"
+        variant="secondary"
+        className="w-full min-h-11 sm:min-h-9"
+        disabled={readingFile}
+        onClick={() => fileInputRef.current?.click()}
+        data-testid="nfce-scanner-upload-button"
+      >
+        {readingFile ? "Lendo QR Code da foto..." : "Ler QR Code de uma foto/imagem"}
+      </Button>
+
+      <div className="flex gap-2 items-center">
+        <Input
+          value={manualInput}
+          onChange={(e) => setManualInput(e.target.value)}
+          placeholder="Cole o link completo do QR Code da nota (SEFAZ-SP)..."
+          aria-label="Link completo do QR Code da nota fiscal"
+          className="flex-1"
+          data-testid="nfce-scanner-manual-input"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleManualSubmit();
+          }}
+        />
+        <Button
+          onClick={handleManualSubmit}
+          disabled={!manualInput.trim()}
+          data-testid="nfce-scanner-manual-submit"
+        >
+          Carregar
+        </Button>
+      </div>
+
+      {showsKeyOnlyHint && (
+        <Alert type="warning" testId="nfce-key-only-warning">
+          <span className="text-xs">
+            A SEFAZ-SP exige o link completo do QR Code (com o código de validação). A consulta
+            apenas pela chave de 44 dígitos possui CAPTCHA.
+          </span>
+        </Alert>
+      )}
+    </div>
+  );
+
   if (!canUseCamera && open) {
     return (
-      <Modal open={open} onClose={onClose} title="Escanear Nota Fiscal" data-testid="nfce-scanner-modal">
+      <Modal
+        open={open}
+        onClose={onClose}
+        title="Escanear Nota Fiscal"
+        testId="nfce-scanner-modal"
+      >
         <Button
           variant="ghost"
           size="sm"
           onClick={onClose}
-          className="btn-circle absolute right-2 top-2 z-50"
+          className="btn-circle min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 absolute right-2 top-2 z-50"
           aria-label="Fechar scanner de nota fiscal"
           data-testid="nfce-scanner-close-button"
         >
           ✕
         </Button>
         <Alert type="warning">
-          A câmera só pode ser acessada em conexões seguras (HTTPS).
+          A câmera só pode ser acessada em conexões seguras (HTTPS). Envie uma foto do QR Code ou
+          cole o link completo abaixo.
         </Alert>
-        <div className="mt-4 flex gap-2 items-center">
-          <Input
-            value={manualInput}
-            onChange={(e) => setManualInput(e.target.value)}
-            placeholder="Cole o link da nota ou a chave de 44 dígitos..."
-            aria-label="URL do QR Code ou chave de acesso de 44 dígitos"
-            className="flex-1"
-            data-testid="nfce-scanner-manual-input"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleManualSubmit();
-            }}
-          />
-          <Button
-            onClick={handleManualSubmit}
-            disabled={!manualInput.trim()}
-            data-testid="nfce-scanner-manual-submit"
-          >
-            Carregar
-          </Button>
-        </div>
+        {manualControls}
       </Modal>
     );
   }
@@ -142,13 +214,13 @@ export const NfceScannerModal = ({
       onClose={onClose}
       title="Escanear QR Code da Nota Fiscal"
       className="p-4"
-      data-testid="nfce-scanner-modal"
+      testId="nfce-scanner-modal"
     >
       <Button
         variant="ghost"
         size="sm"
         onClick={onClose}
-        className="btn-circle absolute right-2 top-2 z-50"
+        className="btn-circle min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 absolute right-2 top-2 z-50"
         aria-label="Fechar scanner de nota fiscal"
         data-testid="nfce-scanner-close-button"
       >
@@ -156,9 +228,11 @@ export const NfceScannerModal = ({
       </Button>
 
       {error ? (
-        <Alert type="warning">
-          Não foi possível iniciar a câmera para leitura do QR Code.
-          {error && <div className="text-xs mt-2 opacity-70">{error}</div>}
+        <Alert type="warning" testId="nfce-scanner-error">
+          <div>
+            Não foi possível ler pela câmera.
+            <div className="text-xs mt-1 opacity-80">{error}</div>
+          </div>
         </Alert>
       ) : (
         <div className="relative w-full aspect-square bg-base-300 rounded-xl overflow-hidden mt-2">
@@ -185,7 +259,10 @@ export const NfceScannerModal = ({
               >
                 -
               </Button>
-              <span className="font-mono text-sm w-10 text-center" data-testid="nfce-scanner-zoom-level">
+              <span
+                className="font-mono text-sm w-10 text-center"
+                data-testid="nfce-scanner-zoom-level"
+              >
                 {zoom.toFixed(1)}x
               </span>
               <Button
@@ -203,26 +280,7 @@ export const NfceScannerModal = ({
         </div>
       )}
 
-      <div className="mt-4 flex gap-2 items-center">
-        <Input
-          value={manualInput}
-          onChange={(e) => setManualInput(e.target.value)}
-          placeholder="Ou cole a URL da nota ou chave..."
-          aria-label="URL do QR Code ou chave de acesso de 44 dígitos"
-          className="flex-1"
-          data-testid="nfce-scanner-manual-input"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleManualSubmit();
-          }}
-        />
-        <Button
-          onClick={handleManualSubmit}
-          disabled={!manualInput.trim()}
-          data-testid="nfce-scanner-manual-submit"
-        >
-          Carregar
-        </Button>
-      </div>
+      {manualControls}
     </Modal>
   );
 };

@@ -149,6 +149,8 @@ describe("NfceReviewDrawer", () => {
           receiptName: "ARROZ BRANCO 5KG TIPO 1",
           unitPrice: 35.8,
           totalPrice: 35.8,
+          discount: 0,
+          destination: "stock",
           quantity: 1,
           unit: "Un",
           validityDate: "2027-01-10",
@@ -176,5 +178,176 @@ describe("NfceReviewDrawer", () => {
     fireEvent.click(cancelBtn);
 
     expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("exibe descontos da nota, rateia proporcionalmente e permite alterar destino para freezer", () => {
+    const handleConfirm = vi.fn().mockResolvedValue(undefined);
+    const docWithDiscount = {
+      ...mockParsedDoc,
+      subtotalBruto: 35.8,
+      descontoTotal: 5.8,
+      total: 30.0,
+    };
+
+    render(
+      <NfceReviewDrawer
+        open={true}
+        onClose={vi.fn()}
+        parsedDoc={docWithDiscount}
+        matchResult={mockMatchResult}
+        onConfirmFinalize={handleConfirm}
+      />,
+    );
+
+    expect(screen.getByTestId("nfce-discount-alert")).toBeInTheDocument();
+    expect(screen.getByTestId("nfce-receipt-discount-total")).toHaveTextContent("5,80");
+
+    fireEvent.click(screen.getByTestId("nfce-distribute-discount-button"));
+    expect(
+      (screen.getByTestId("nfce-item-discount-list-item-1") as HTMLInputElement).value,
+    ).toBe("5.80");
+
+    fireEvent.change(screen.getByTestId("nfce-item-destination-list-item-1"), {
+      target: { value: "freezer" },
+    });
+
+    fireEvent.click(screen.getByTestId("nfce-confirm-finalize-button"));
+
+    expect(handleConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        matchedItemsToUpdate: [
+          expect.objectContaining({
+            listItemId: "list-item-1",
+            totalPrice: 30,
+            discount: 5.8,
+            destination: "freezer",
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("reseta seleções, descontos e destinos quando open ou parsedDoc mudam", () => {
+    const secondNewItemDoc: NfceParsedDocument = {
+      ...mockParsedDoc,
+      chaveAcesso: "35261000000000000000652080000999991006519038",
+      emitente: "OUTRO MERCADO LTDA",
+      total: 50.0,
+      itens: [
+        {
+          id: "nfce-item-1",
+          codigo: "202",
+          descricao: "QUEIJO PRATO 200G",
+          quantidade: 1,
+          unidade: "UN",
+          valorUnitario: 50.0,
+          valorTotal: 50.0,
+        },
+      ],
+    };
+
+    const initialMatchWithNew: MatchReceiptResult = {
+      ...mockMatchResult,
+      unmatchedNota: [
+        {
+          notaItem: {
+            id: "nfce-item-1",
+            codigo: "999",
+            descricao: "ITEM EXTRA NOTA 1",
+            quantidade: 1,
+            unidade: "UN",
+            valorUnitario: 12,
+            valorTotal: 12,
+          },
+          proposedPrice: 12,
+          proposedUnitPrice: 12,
+          proposedQuantity: 1,
+          proposedUnit: "Un",
+          selected: true,
+        },
+      ],
+    };
+
+    const secondMatchWithNew: MatchReceiptResult = {
+      matches: [],
+      unmatchedNota: [
+        {
+          notaItem: secondNewItemDoc.itens[0],
+          proposedPrice: 50,
+          proposedUnitPrice: 50,
+          proposedQuantity: 1,
+          proposedUnit: "Un",
+          selected: true,
+        },
+      ],
+      unmatchedList: [],
+    };
+
+    const { rerender } = render(
+      <NfceReviewDrawer
+        open={true}
+        onClose={vi.fn()}
+        parsedDoc={mockParsedDoc}
+        matchResult={initialMatchWithNew}
+        onConfirmFinalize={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("checkbox-match-list-item-1"));
+    expect(screen.getByTestId("checkbox-match-list-item-1")).not.toBeChecked();
+
+    fireEvent.change(screen.getByTestId("nfce-new-item-discount-nfce-item-1"), {
+      target: { value: "4.00" },
+    });
+    fireEvent.change(screen.getByTestId("nfce-new-item-destination-nfce-item-1"), {
+      target: { value: "beverage" },
+    });
+    fireEvent.click(screen.getByTestId("checkbox-new-nfce-item-1"));
+    expect(screen.getByTestId("checkbox-new-nfce-item-1")).not.toBeChecked();
+
+    // Troca para uma nova nota com o mesmo id sintetico nfce-item-1
+    rerender(
+      <NfceReviewDrawer
+        open={true}
+        onClose={vi.fn()}
+        parsedDoc={secondNewItemDoc}
+        matchResult={secondMatchWithNew}
+        onConfirmFinalize={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("checkbox-new-nfce-item-1")).toBeChecked();
+    expect(
+      (screen.getByTestId("nfce-new-item-discount-nfce-item-1") as HTMLInputElement).value,
+    ).toBe("");
+    expect(
+      (screen.getByTestId("nfce-new-item-destination-nfce-item-1") as HTMLSelectElement).value,
+    ).toBe("stock");
+
+    // Também reseta ao fechar e reabrir com a mesma nota
+    fireEvent.change(screen.getByTestId("nfce-new-item-discount-nfce-item-1"), {
+      target: { value: "7.50" },
+    });
+    rerender(
+      <NfceReviewDrawer
+        open={false}
+        onClose={vi.fn()}
+        parsedDoc={secondNewItemDoc}
+        matchResult={secondMatchWithNew}
+        onConfirmFinalize={vi.fn()}
+      />,
+    );
+    rerender(
+      <NfceReviewDrawer
+        open={true}
+        onClose={vi.fn()}
+        parsedDoc={secondNewItemDoc}
+        matchResult={secondMatchWithNew}
+        onConfirmFinalize={vi.fn()}
+      />,
+    );
+    expect(
+      (screen.getByTestId("nfce-new-item-discount-nfce-item-1") as HTMLInputElement).value,
+    ).toBe("");
   });
 });

@@ -262,6 +262,8 @@ describe("HistoryPage", () => {
       expect(webData.adjustClosedListItem).toHaveBeenCalledWith({
         itemId: "item-retro-1",
         quantidadeNum: 2,
+        precoBruto: 25.8,
+        desconto: 0,
         precoTotal: 25.8,
       });
     });

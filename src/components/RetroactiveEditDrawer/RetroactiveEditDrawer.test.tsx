@@ -158,6 +158,8 @@ describe("RetroactiveEditDrawer", () => {
       expect(webData.adjustClosedListItem).toHaveBeenCalledWith({
         itemId: "item-1",
         quantidadeNum: 3,
+        precoBruto: 14.7,
+        desconto: 0,
         precoTotal: 14.7,
       });
     });
@@ -189,5 +191,55 @@ describe("RetroactiveEditDrawer", () => {
     expect(await screen.findByTestId("retroactive-edit-error")).toHaveTextContent(
       "Não é possível reduzir a quantidade para 1 pois 2 já foi consumido deste lote",
     );
+  });
+
+  it("aplica desconto percentual e envia precoBruto, desconto e precoTotal líquidos", async () => {
+    vi.mocked(webData.adjustClosedListItem).mockResolvedValueOnce({
+      item_id: "item-1",
+      list_id: "list-1",
+      stock_item_id: "stock-1",
+      lot_id: "lot-1",
+      movement_id: "mv-1",
+      previous_quantidade_num: 2,
+      new_quantidade_num: 2,
+      unidade: "Un",
+      previous_preco_total: 9.8,
+      new_preco_total: 7.84,
+      new_preco_unitario: 3.92,
+      previous_desconto: 0,
+      new_desconto: 1.96,
+      stock_quantity_delta: 0,
+      new_stock_quantity: 2,
+      list_total: 85.54,
+      updated_by: "user-1",
+    });
+
+    render(
+      <RetroactiveEditDrawer
+        open
+        list={baseList}
+        item={baseItem}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("retroactive-edit-discount-mode-pct"));
+    fireEvent.change(screen.getByTestId("retroactive-edit-discount-input"), {
+      target: { value: "20" },
+    });
+
+    expect(screen.getByTestId("retroactive-edit-preview")).toHaveTextContent("R$ 7,84");
+    fireEvent.click(screen.getByTestId("retroactive-edit-submit"));
+
+    await waitFor(() => {
+      expect(webData.adjustClosedListItem).toHaveBeenCalledWith({
+        itemId: "item-1",
+        quantidadeNum: 2,
+        precoBruto: 9.8,
+        desconto: 1.96,
+        precoTotal: 7.84,
+      });
+    });
   });
 });

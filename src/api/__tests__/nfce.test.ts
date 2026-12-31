@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import handleNfce from "../../../api/nfce";
 
+const SAMPLE_QR_URL =
+  "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261000000000000000652080000474581006519038|2|1|1|abc123hash";
+
 describe("api/nfce Edge Function", () => {
   const originalFetch = globalThis.fetch;
 
@@ -85,6 +88,41 @@ describe("api/nfce Edge Function", () => {
     expect(body.error).toContain("44 dígitos");
   });
 
+  it("deve rejeitar chave de 44 dígitos sem hash de QR Code com orientação clara (422)", async () => {
+    const req = new Request("http://localhost/api/nfce", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chave: "3526 1260 4944 1600 4475 6520 7000 0409 9610 0074 2837" }),
+    });
+    const res = await handleNfce(req);
+
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("QR Code");
+    expect(body.error).toContain("CAPTCHA");
+  });
+
+  it("deve retornar mensagem explícita quando a SEFAZ-SP devolver erro de QR Code", async () => {
+    const sefazErrHtml = `<html><body>${" ".repeat(600)}<script>$('#divErroProsseguirMaster').html('<ul><li>QR Code inválido.</li></ul>');</script></body></html>`;
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(
+      new Response(sefazErrHtml, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+    );
+
+    const req = new Request("http://localhost/api/nfce", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: SAMPLE_QR_URL }),
+    });
+    const res = await handleNfce(req);
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("SEFAZ-SP:");
+    expect(body.error).toContain("QR Code inválido");
+  });
+
   it("deve retornar 504 Gateway Timeout quando upstream estoura o tempo limite", async () => {
     globalThis.fetch = vi.fn().mockImplementation(() => {
       const error = new Error("The operation was aborted");
@@ -92,11 +130,10 @@ describe("api/nfce Edge Function", () => {
       return Promise.reject(error);
     });
 
-    const chave = "35261000000000000000652080000474581006519038";
     const req = new Request("http://localhost/api/nfce", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chave }),
+      body: JSON.stringify({ url: SAMPLE_QR_URL }),
     });
 
     const res = await handleNfce(req);
@@ -114,11 +151,10 @@ describe("api/nfce Edge Function", () => {
       }),
     );
 
-    const chave = "35261000000000000000652080000474581006519038";
     const req = new Request("http://localhost/api/nfce", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chave }),
+      body: JSON.stringify({ url: SAMPLE_QR_URL }),
     });
 
     const res = await handleNfce(req);
@@ -157,11 +193,10 @@ describe("api/nfce Edge Function", () => {
       }),
     );
 
-    const chave = "35261000000000000000652080000474581006519038";
     const req = new Request("http://localhost/api/nfce", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chave }),
+      body: JSON.stringify({ url: SAMPLE_QR_URL }),
     });
 
     const res = await handleNfce(req);
@@ -181,11 +216,10 @@ describe("api/nfce Edge Function", () => {
       }),
     );
 
-    const chave = "35261000000000000000652080000474581006519038";
     const req = new Request("http://localhost/api/nfce", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chave }),
+      body: JSON.stringify({ url: SAMPLE_QR_URL }),
     });
 
     const res = await handleNfce(req);
@@ -236,11 +270,10 @@ describe("api/nfce Edge Function", () => {
       );
     globalThis.fetch = fetchMock;
 
-    const chave = "35261000000000000000652080000474581006519038";
     const req = new Request("http://localhost/api/nfce", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chave }),
+      body: JSON.stringify({ url: SAMPLE_QR_URL }),
     });
 
     const res = await handleNfce(req);
@@ -378,11 +411,10 @@ describe("api/nfce Edge Function", () => {
       .mockResolvedValueOnce(redirectResponse());
     globalThis.fetch = fetchMock;
 
-    const chave = "35261000000000000000652080000474581006519038";
     const req = new Request("http://localhost/api/nfce", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chave }),
+      body: JSON.stringify({ url: SAMPLE_QR_URL }),
     });
 
     const res = await handleNfce(req);

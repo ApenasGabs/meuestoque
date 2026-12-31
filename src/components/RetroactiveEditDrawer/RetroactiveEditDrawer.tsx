@@ -22,6 +22,8 @@ interface RetroactiveEditDrawerProps {
   onSaved: (result: AdjustClosedListItemResult, itemName: string) => Promise<void> | void;
 }
 
+type DiscountMode = "brl" | "pct";
+
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button:not([disabled])",
@@ -60,9 +62,12 @@ const parseDecimalInput = (raw: string): number | null => {
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 };
 
+const roundMoney = (value: number): number => Math.round(value * 100) / 100;
+
 /**
  * Responsive bottom-sheet (mobile) / modal dialog (desktop) for retroactive
- * editing of a bought item's quantity and total price in a closed shopping list.
+ * editing of a bought item's quantity, gross price, and discount (R$ or %)
+ * in a closed shopping list.
  */
 export const RetroactiveEditDrawer = ({
   open,
@@ -74,25 +79,43 @@ export const RetroactiveEditDrawer = ({
   const titleId = useId();
   const qtyInputId = useId();
   const priceInputId = useId();
+  const discountInputId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [quantityDraft, setQuantityDraft] = useState<string>("");
   const [priceDraft, setPriceDraft] = useState<string>("");
+  const [discountMode, setDiscountMode] = useState<DiscountMode>("brl");
+  const [discountDraft, setDiscountDraft] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const initialParsed = useMemo(() => {
-    if (!item) return { quantity: 1, unit: "Un", totalPrice: null as number | null };
+    if (!item) {
+      return {
+        quantity: 1,
+        unit: "Un",
+        netTotal: null as number | null,
+        discount: 0,
+        grossTotal: null as number | null,
+      };
+    }
     const { quantity, unit } = parseQuantityAndUnit(item);
-    const totalPrice = item.preco_total ?? item.preco ?? null;
+    const rawNet = item.preco_total ?? item.preco ?? null;
+    const netTotal =
+      rawNet !== null && Number.isFinite(rawNet) && rawNet >= 0 ? roundMoney(rawNet) : null;
+    const rawDiscount = Number(item.desconto ?? 0);
+    const discount =
+      Number.isFinite(rawDiscount) && rawDiscount > 0 ? roundMoney(rawDiscount) : 0;
+    const grossTotal =
+      netTotal !== null ? roundMoney(netTotal + discount) : null;
+
     return {
       quantity,
       unit,
-      totalPrice:
-        totalPrice !== null && Number.isFinite(totalPrice) && totalPrice > 0
-          ? Number(totalPrice.toFixed(2))
-          : null,
+      netTotal,
+      discount,
+      grossTotal,
     };
   }, [item]);
 
@@ -100,7 +123,11 @@ export const RetroactiveEditDrawer = ({
     if (!open || !item) return;
     setQuantityDraft(String(initialParsed.quantity));
     setPriceDraft(
-      initialParsed.totalPrice !== null ? initialParsed.totalPrice.toFixed(2) : "",
+      initialParsed.grossTotal !== null ? initialParsed.grossTotal.toFixed(2) : "",
+    );
+    setDiscountMode("brl");
+    setDiscountDraft(
+      initialParsed.discount > 0 ? initialParsed.discount.toFixed(2) : "",
     );
     setSubmitting(false);
     setError(null);
@@ -164,42 +191,82 @@ export const RetroactiveEditDrawer = ({
   }, [open, onClose, submitting]);
 
   const parsedQuantity = parseDecimalInput(quantityDraft);
-  const parsedPrice = parseDecimalInput(priceDraft);
+  const parsedGross = parseDecimalInput(priceDraft);
+  const parsedDiscountInput = parseDecimalInput(discountDraft);
 
   const isQuantityValid =
     parsedQuantity !== null && Number.isFinite(parsedQuantity) && parsedQuantity > 0;
-  const isPriceValid =
-    parsedPrice === null || (Number.isFinite(parsedPrice) && parsedPrice >= 0);
+  const isGrossValid =
+    parsedGross === null || (Number.isFinite(parsedGross) && parsedGross >= 0);
+
+  const normalizedGross =
+    parsedGross !== null && Number.isFinite(parsedGross) && parsedGross >= 0
+      ? roundMoney(parsedGross)
+      : null;
+
+  const isDiscountInputValid =
+    parsedDiscountInput === null ||
+    (Number.isFinite(parsedDiscountInput) &&
+      parsedDiscountInput >= 0 &&
+      (discountMode === "pct" ? parsedDiscountInput <= 100 : true));
+
+  const resolvedDiscountBrl = useMemo(() => {
+    if (normalizedGross === null) return 0;
+    if (parsedDiscountInput === null || !Number.isFinite(parsedDiscountInput)) return 0;
+    if (parsedDiscountInput <= 0) return 0;
+    if (discountMode === "pct") {
+      return roundMoney(normalizedGross * (Math.min(100, parsedDiscountInput) / 100));
+    }
+    return roundMoney(parsedDiscountInput);
+  }, [normalizedGross, parsedDiscountInput, discountMode]);
+
+  const discountExceedsGross =
+    normalizedGross !== null &&
+    isDiscountInputValid &&
+    resolvedDiscountBrl > normalizedGross + 0.001;
+
+  const hasDiscountWithoutGross =
+    normalizedGross === null &&
+    parsedDiscountInput !== null &&
+    Number.isFinite(parsedDiscountInput) &&
+    parsedDiscountInput > 0;
+
+  const normalizedNet = useMemo(() => {
+    if (normalizedGross === null) return null;
+    if (discountExceedsGross) return null;
+    return roundMoney(Math.max(0, normalizedGross - resolvedDiscountBrl));
+  }, [normalizedGross, discountExceedsGross, resolvedDiscountBrl]);
+
+  const isPriceValid = isGrossValid && isDiscountInputValid && !discountExceedsGross && !hasDiscountWithoutGross;
 
   const quantityChanged =
     isQuantityValid && Math.abs((parsedQuantity as number) - initialParsed.quantity) > 0.0001;
 
-  const normalizedDraftPrice =
-    parsedPrice !== null && Number.isFinite(parsedPrice) && parsedPrice > 0
-      ? Number(parsedPrice.toFixed(2))
-      : null;
-  const priceCleared = initialParsed.totalPrice !== null && normalizedDraftPrice === null;
-  const priceChanged =
-    priceCleared ||
-    (normalizedDraftPrice !== null &&
-      (initialParsed.totalPrice === null ||
-        Math.abs(normalizedDraftPrice - initialParsed.totalPrice) > 0.001));
+  const priceCleared = initialParsed.netTotal !== null && normalizedGross === null;
+  const grossChanged =
+    (initialParsed.grossTotal === null && normalizedGross !== null) ||
+    (initialParsed.grossTotal !== null &&
+      normalizedGross !== null &&
+      Math.abs(normalizedGross - initialParsed.grossTotal) > 0.001);
+  const discountChanged = Math.abs(resolvedDiscountBrl - initialParsed.discount) > 0.001;
+  const priceChanged = priceCleared || grossChanged || discountChanged;
 
   const hasChanges = quantityChanged || priceChanged;
 
   const projectedUnitPrice = useMemo(() => {
-    if (!isQuantityValid || !parsedQuantity || normalizedDraftPrice === null) return null;
-    return normalizedDraftPrice / parsedQuantity;
-  }, [isQuantityValid, parsedQuantity, normalizedDraftPrice]);
+    if (!isQuantityValid || !parsedQuantity || normalizedNet === null) return null;
+    return normalizedNet / parsedQuantity;
+  }, [isQuantityValid, parsedQuantity, normalizedNet]);
 
   const projectedListTotal = useMemo(() => {
     if (!list) return null;
     const currentListTotal = list.total ?? 0;
-    const previousItemTotal = initialParsed.totalPrice ?? 0;
-    const nextItemTotal = normalizedDraftPrice ?? 0;
+    const previousItemTotal = initialParsed.netTotal ?? 0;
+    const nextItemTotal = normalizedNet ?? 0;
     const nextTotal = Math.max(0, currentListTotal - previousItemTotal + nextItemTotal);
-    return nextTotal > 0 ? Number(nextTotal.toFixed(2)) : null;
-  }, [list, initialParsed.totalPrice, normalizedDraftPrice]);
+    const hasAnyValue = normalizedNet !== null || nextTotal > 0;
+    return hasAnyValue ? roundMoney(nextTotal) : null;
+  }, [list, initialParsed.netTotal, normalizedNet]);
 
   const showAuditBox = item ? hasAuditTrail(item) : false;
   const formattedAudit = item && showAuditBox ? formatAuditTrail(item) : null;
@@ -219,13 +286,23 @@ export const RetroactiveEditDrawer = ({
       return;
     }
 
+    if (hasDiscountWithoutGross) {
+      setError("Informe o valor bruto do item para aplicar desconto.");
+      return;
+    }
+
+    if (discountExceedsGross) {
+      setError("O desconto não pode ser maior que o valor bruto do item.");
+      return;
+    }
+
     if (!isPriceValid) {
-      setError("Informe um preço total válido (maior ou igual a zero).");
+      setError("Informe valores válidos para preço e desconto.");
       return;
     }
 
     if (!hasChanges) {
-      setError("Altere a quantidade ou o preço antes de salvar.");
+      setError("Altere a quantidade, o preço ou o desconto antes de salvar.");
       return;
     }
 
@@ -238,8 +315,12 @@ export const RetroactiveEditDrawer = ({
         quantidadeNum: parsedQuantity,
         ...(priceCleared
           ? { clearPrice: true }
-          : normalizedDraftPrice !== null
-            ? { precoTotal: normalizedDraftPrice }
+          : normalizedGross !== null && normalizedNet !== null
+            ? {
+                precoBruto: normalizedGross,
+                desconto: resolvedDiscountBrl,
+                precoTotal: normalizedNet,
+              }
             : {}),
       });
       await onSaved(result, item.nome);
@@ -257,7 +338,7 @@ export const RetroactiveEditDrawer = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget && !submitting) {
           onClose();
@@ -271,14 +352,14 @@ export const RetroactiveEditDrawer = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="w-full sm:max-w-[480px] max-h-[90dvh] sm:max-h-[85dvh] bg-base-100 text-base-content rounded-t-2xl sm:rounded-2xl border border-base-300 shadow-2xl flex flex-col overflow-hidden outline-none"
+        className="w-full sm:max-w-[480px] max-h-[94dvh] sm:max-h-[85dvh] bg-base-100 text-base-content rounded-t-2xl sm:rounded-2xl border border-base-300 shadow-lg flex flex-col overflow-hidden outline-none"
         data-testid="retroactive-edit-drawer"
       >
-        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+        <div className="sm:hidden flex justify-center pt-1.5 pb-0.5 shrink-0">
           <span className="h-1 w-10 rounded-full bg-base-300" aria-hidden="true" />
         </div>
 
-        <header className="px-5 pt-2 pb-3 sm:pt-4 border-b border-base-300 flex items-start justify-between gap-3 shrink-0">
+        <header className="px-4 pt-1 pb-2 sm:px-5 sm:pt-4 sm:pb-3 border-b border-base-300 flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="font-bold text-lg sm:text-xl tracking-tight truncate">
               Editar item retroativamente
@@ -300,11 +381,11 @@ export const RetroactiveEditDrawer = ({
         </header>
 
         <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col flex-1 min-h-0">
-          <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-4">
+          <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-2 sm:space-y-4">
             <Alert type="warning" testId="retroactive-edit-warning">
               <span className="text-xs sm:text-sm font-medium">
-                Esta edição recalculará o total desta compra e atualizará o saldo do lote no
-                estoque.
+                Esta edição recalculará o total desta compra e sincronizará o saldo no estoque,
+                congelados ou adega.
               </span>
             </Alert>
 
@@ -314,9 +395,9 @@ export const RetroactiveEditDrawer = ({
               </Alert>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
               <div>
-                <Label htmlFor={qtyInputId} size="sm" required className="block mb-1.5">
+                <Label htmlFor={qtyInputId} size="sm" required className="block mb-0.5 sm:mb-1.5">
                   Quantidade
                 </Label>
                 <div className="relative flex items-center">
@@ -337,34 +418,37 @@ export const RetroactiveEditDrawer = ({
                     disabled={submitting}
                     data-testid="retroactive-edit-quantity-input"
                   />
-                  <span className="absolute right-3 text-xs font-medium text-base-content/60 pointer-events-none">
+                  <span className="absolute right-3 z-10 text-xs font-medium text-base-content/60 pointer-events-none">
                     {initialParsed.unit}
                   </span>
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center justify-between gap-2 mb-0.5 sm:mb-1.5">
                   <Label htmlFor={priceInputId} size="sm" className="block">
-                    Preço Total (R$)
+                    Valor Bruto (R$)
                   </Label>
                   {priceDraft.trim().length > 0 && (
-                    <button
+                    <Button
                       type="button"
-                      className="text-xs text-primary hover:underline cursor-pointer"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-11 h-11 sm:min-h-0 sm:h-auto px-2 sm:px-1 text-xs text-primary hover:underline font-normal"
                       onClick={() => {
                         setPriceDraft("");
+                        setDiscountDraft("");
                         if (error) setError(null);
                       }}
                       disabled={submitting}
                       data-testid="retroactive-edit-clear-price"
                     >
                       Limpar preço
-                    </button>
+                    </Button>
                   )}
                 </div>
                 <div className="relative flex items-center">
-                  <span className="absolute left-3 text-xs font-medium text-base-content/60 pointer-events-none">
+                  <span className="absolute left-3 z-10 text-xs font-medium text-base-content/60 pointer-events-none">
                     R$
                   </span>
                   <input
@@ -375,7 +459,7 @@ export const RetroactiveEditDrawer = ({
                     inputMode="decimal"
                     placeholder="0,00"
                     className={`input input-bordered w-full pl-9 min-h-11 sm:min-h-10 tabular-nums ${
-                      !isPriceValid ? "input-error" : ""
+                      !isGrossValid ? "input-error" : ""
                     }`}
                     value={priceDraft}
                     onChange={(event) => {
@@ -389,24 +473,125 @@ export const RetroactiveEditDrawer = ({
               </div>
             </div>
 
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-0.5 sm:mb-1.5">
+                <Label htmlFor={discountInputId} size="sm" className="block">
+                  Desconto no item
+                </Label>
+                <div className="join">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={discountMode === "brl" ? "primary" : "ghost"}
+                      aria-pressed={discountMode === "brl"}
+                      aria-label="Desconto em reais"
+                      className={`join-item min-h-11 min-w-11 h-11 sm:min-h-7 sm:min-w-0 sm:h-7 px-3 sm:px-2 text-xs ${
+                        discountMode === "brl" ? "" : "border border-base-300"
+                      }`}
+                      onClick={() => {
+                        setDiscountMode("brl");
+                        if (error) setError(null);
+                      }}
+                      disabled={submitting}
+                      data-testid="retroactive-edit-discount-mode-brl"
+                    >
+                      R$
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={discountMode === "pct" ? "primary" : "ghost"}
+                      aria-pressed={discountMode === "pct"}
+                      aria-label="Desconto em percentual"
+                      className={`join-item min-h-11 min-w-11 h-11 sm:min-h-7 sm:min-w-0 sm:h-7 px-3 sm:px-2 text-xs ${
+                        discountMode === "pct" ? "" : "border border-base-300"
+                      }`}
+                      onClick={() => {
+                        setDiscountMode("pct");
+                        if (error) setError(null);
+                      }}
+                      disabled={submitting}
+                      data-testid="retroactive-edit-discount-mode-pct"
+                    >
+                      %
+                    </Button>
+                </div>
+              </div>
+              <div className="relative flex items-center">
+                <span className="absolute left-3 z-10 text-xs font-medium text-base-content/60 pointer-events-none">
+                  {discountMode === "brl" ? "R$" : "%"}
+                </span>
+                <input
+                  id={discountInputId}
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max={discountMode === "pct" ? "100" : undefined}
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className={`input input-bordered w-full pl-9 min-h-11 sm:min-h-10 tabular-nums ${
+                    !isDiscountInputValid || discountExceedsGross || hasDiscountWithoutGross
+                      ? "input-error"
+                      : ""
+                  }`}
+                  value={discountDraft}
+                  onChange={(event) => {
+                    setDiscountDraft(event.target.value);
+                    if (error) setError(null);
+                  }}
+                  disabled={submitting}
+                  data-testid="retroactive-edit-discount-input"
+                />
+              </div>
+              {(discountExceedsGross || hasDiscountWithoutGross) && (
+                <p className="text-xs text-error mt-1">
+                  {hasDiscountWithoutGross
+                    ? "Informe o valor bruto para aplicar desconto."
+                    : "O desconto não pode ser maior que o valor bruto."}
+                </p>
+              )}
+            </div>
+
             <div
-              className="rounded-lg bg-base-200/70 border border-base-300 px-3 py-2 text-xs text-base-content/75 flex flex-wrap items-center justify-between gap-2 tabular-nums"
+              className="rounded-lg bg-base-200/70 border border-base-300 px-3 py-1.5 sm:py-2.5 text-xs text-base-content/75 space-y-0.5 sm:space-y-1 tabular-nums"
               data-testid="retroactive-edit-preview"
             >
-              <span>
-                Preço unitário:{" "}
-                <strong className="text-base-content">
-                  {projectedUnitPrice !== null
-                    ? `${formatBrl(projectedUnitPrice)}/${initialParsed.unit}`
-                    : "Não informado"}
-                </strong>
-              </span>
-              <span>
-                Total da compra:{" "}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Valor bruto:{" "}
+                  <strong className="text-base-content">
+                    {normalizedGross !== null ? formatBrl(normalizedGross) : "Não informado"}
+                  </strong>
+                </span>
+                <span>
+                  Desconto:{" "}
+                  <strong className={resolvedDiscountBrl > 0 ? "text-success" : "text-base-content"}>
+                    {resolvedDiscountBrl > 0 ? `- ${formatBrl(resolvedDiscountBrl)}` : "R$ 0,00"}
+                  </strong>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-base-300/60">
+                <span>
+                  Valor líquido:{" "}
+                  <strong className="text-primary">
+                    {normalizedNet !== null ? formatBrl(normalizedNet) : "Não informado"}
+                  </strong>
+                </span>
+                <span>
+                  Unitário líquido:{" "}
+                  <strong className="text-base-content">
+                    {projectedUnitPrice !== null
+                      ? `${formatBrl(projectedUnitPrice)}/${initialParsed.unit}`
+                      : "—"}
+                  </strong>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-base-300/60">
+                <span>Total da compra:</span>
                 <strong className="text-base-content">
                   {projectedListTotal !== null ? formatBrl(projectedListTotal) : "Sem total"}
                 </strong>
-              </span>
+              </div>
             </div>
 
             {formattedAudit && (
@@ -420,7 +605,7 @@ export const RetroactiveEditDrawer = ({
             )}
           </div>
 
-          <footer className="shrink-0 border-t border-base-300 px-5 py-3 bg-base-100 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+          <footer className="shrink-0 border-t border-base-300 px-4 py-2.5 sm:px-5 sm:py-3 bg-base-100 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
             <Button
               type="button"
               variant="ghost"

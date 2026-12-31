@@ -43,6 +43,58 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (31/12/2026) Fluxo Unificado de Compras (Estoque/Congelados/Adega), Descontos e Inclusão Retroativa no Histórico e Correções NFC-e (GH #167)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Lista de Compras / MCP (add_item_to_list -> mark_item_as_bought)"] --> B["rpc_finalize_shopping_list"]
+    B -->|destino = stock| C["stock_items + stock_lots + stock_movements"]
+    B -->|destino = freezer| D["freezer_items (source_list_item_id + custo_total)"]
+    B -->|destino = beverage| E["beverage_items (source_list_item_id + custo_total)"]
+    F["HistoryPage / RetroactiveEditDrawer / MCP adjust_closed_list_item"] -->|desconto R$/% + bruto| G["rpc_adjust_closed_list_item"]
+    H["HistoryPage / RetroactiveAddItemDrawer / MCP add_item_to_closed_list"] -->|item esquecido| I["rpc_add_item_to_closed_list"]
+    G --> C
+    G --> D
+    G --> E
+    I --> C
+    I --> D
+    I --> E
+    J["NfceScannerModal (HD + foto) -> /api/nfce -> nfceParser"] --> K["NfceReviewDrawer (subtotal, desconto, rateio, destino)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20261231_01_purchase_destinations_discounts_and_retroactive_add.sql` | Adiciona `destino_estoque`, `destination_metadata` e `desconto` em `items`; `source_list_item_id` e `custo_total` em `freezer_items` e `beverage_items`; helpers `infer_purchase_destination`, `insert_freezer_item_from_purchase`, `insert_beverage_item_from_purchase`; atualiza `rpc_finalize_shopping_list` e `rpc_adjust_closed_list_item`; cria `rpc_add_item_to_closed_list` |
+| `docs/ai/04_RPC_CONTRACTS.md` | Atualiza contratos das RPCs de finalização, ajuste retroativo e inclusão retroativa |
+| `src/domain/purchaseDestination.ts` + `.test.ts` | Tipo `PurchaseDestination` (`stock` / `freezer` / `beverage`) e inferência automática (`Congelados` -> `freezer`, `Adega`/`Bebidas` -> `beverage`) |
+| `src/domain/retroactivePurchaseAdjustment.ts` + `.test.ts` | Suporte a `currentDesconto`, `newDesconto`, `newDescontoPercentual`, `newPrecoBruto`, preservando líquido `R$ 0,00` (100% desconto) |
+| `src/domain/nfceParser.ts` + `.test.ts`, `api/nfce.ts` + `src/api/__tests__/nfce.test.ts` | Extrai `subtotalBruto` e `descontoTotal`; adiciona `isKeyOnlyNfceInput` e `extractSefazErrorMessage`; rejeita chave de 44 dígitos sem hash com aviso claro de CAPTCHA |
+| `src/mcp/tools/list.ts`, `freezer.ts`, `beverages.ts`, `insights.ts`, `profiles.ts`, `api/mcp.ts` | Roteamento de compra por destino, nova tool `add_item_to_closed_list` (total: 45 tools, `core`: 30), diretrizes `Use quando / Não use quando` em `add_freezer_item` e `add_beverage_item`, e inclusão de gastos de `freezer`/`beverage` em `get_spending_summary` e `get_purchase_history` |
+| `src/lib/webData.ts`, `src/features/inventory/types.ts`, `ShoppingListItem.tsx`, `ShoppingListView.tsx`, `ListPageNew.tsx` | Destino editável na lista ativa com badge `Congelados`/`Adega`, sync de `freezerStore`/`beverageStore` ao finalizar compras e integração com descontos/destinos da NFC-e |
+| `src/components/RetroactiveEditDrawer/RetroactiveEditDrawer.tsx` + `.test.tsx` | Desconto em `R$` ou `%` e preview de valor bruto, desconto, líquido final e total da compra |
+| `src/components/RetroactiveAddItemDrawer/RetroactiveAddItemDrawer.tsx` + `.test.tsx` | Drawer/modal acessível para incluir item esquecido em compra fechada (com destino, desconto e validade) |
+| `src/pages/HistoryPage.tsx` + `.test.tsx` | Badges de destino e desconto por item, botão `Incluir item` e sincronização das stores (`stock`, `freezer`, `beverage`) |
+| `src/lib/scannerDetector.ts`, `src/components/Scanner/NfceScannerModal.tsx` + `.test.tsx`, `src/components/NfceReviewDrawer/NfceReviewDrawer.tsx` + `.test.tsx` | Câmera HD com foco contínuo seguro, trava anti-duplicata, leitura de QR Code via foto/imagem, resumo de subtotal/desconto, rateio proporcional e seletor de destino por item |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (Destino Unificado): Congelados -> freezer; Adega/Bebidas -> beverage; demais -> stock (sem duplicar em stock_items, sempre mantendo o registro financeiro em shopping_lists/items).
+REGRA 2 (Descontos Retroativos): preco_total permanece sempre líquido; desconto >= 0 e <= valor bruto; desconto 100% preserva 0.00 líquido (somente clear_price=true limpa para NULL).
+REGRA 3 (NFC-e SEFAZ-SP): chave de 44 dígitos sem hash do QR Code cai em CAPTCHA e agora retorna HTTP 422 explicativo; erros reais da SEFAZ (ErroProsseguirMaster) são extraídos e repassados.
+```
+
+#### Comportamento
+- Compras de Congelados e Adega agora passam pelo fluxo padrão de lista -> compra -> finalização, caindo em `freezer_items` ou `beverage_items` e permanecendo nos relatórios de gastos.
+- No histórico (`/history`) e via MCP, é possível editar descontos (`R$`/`%`) preservando o valor bruto e incluir itens esquecidos em compras já fechadas.
+- Na NFC-e, usuários podem escanear com câmera HD, enviar foto do QR Code, visualizar descontos totais da nota, rateá-los proporcionalmente e definir o destino de cada item.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (94 arquivos / 666 testes)
+- [x] `npm run build` e `npm run build:server` concluídos sem erros
+
 ### 📝 (31/12/2026) Indicador Visual de Sincronização (4 Estados), Banner Offline e E2E PWA (GH #150 / APE-2988)
 
 #### Arquitetura

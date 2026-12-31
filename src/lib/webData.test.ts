@@ -990,7 +990,7 @@ describe("web data helpers", () => {
     vi.restoreAllMocks();
     await expect(adjustClosedListItem({ itemId: "" })).rejects.toThrow("itemId é obrigatório");
     await expect(adjustClosedListItem({ itemId: "item-1" })).rejects.toThrow(
-      "Informe ao menos quantidade ou preço para ajustar o item",
+      "Informe ao menos quantidade, preço ou desconto para ajustar o item",
     );
     await expect(
       adjustClosedListItem({ itemId: "item-1", quantidadeNum: 0 }),

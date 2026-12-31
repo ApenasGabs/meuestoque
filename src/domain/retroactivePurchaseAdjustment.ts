@@ -22,9 +22,13 @@ export interface RetroactiveAdjustmentInput {
   unidade: string;
   currentPrecoUnitario: number | null;
   currentPrecoTotal: number | null;
+  currentDesconto?: number | null;
   newQuantidadeNum?: number | null;
   newPrecoUnitario?: number | null;
   newPrecoTotal?: number | null;
+  newPrecoBruto?: number | null;
+  newDesconto?: number | null;
+  newDescontoPercentual?: number | null;
   clearPrice?: boolean;
   packSize?: number | null;
   lotInitialQuantity?: number | null;
@@ -39,6 +43,9 @@ export interface RetroactiveAdjustmentCalculation {
   unidade: string;
   formattedQuantityLabel: string;
   previousTotalPrice: number | null;
+  previousDesconto: number;
+  grossTotalPrice: number | null;
+  newDesconto: number;
   newTotalPrice: number | null;
   newUnitPrice: number | null;
   conversionFactor: number;
@@ -99,8 +106,8 @@ export const canAdjustClosedListItem = (
 };
 
 /**
- * Calcula de forma deterministica o impacto de quantidade, precos, lote FIFO,
- * saldo de estoque, total da compra e tipo de movimento de ajuste retroativo.
+ * Calcula de forma deterministica o impacto de quantidade, precos, descontos (R$ ou %),
+ * lote FIFO, saldo de estoque, total da compra e tipo de movimento de ajuste retroativo.
  *
  * @param input - Estado atual do item/lote/estoque e novos valores informados
  * @returns Projecao completa validada para persistencia ou preview
@@ -133,16 +140,56 @@ export const computeRetroactiveItemAdjustment = (
     throw new Error("Preço total não pode ser negativo");
   }
 
+  if (
+    input.newPrecoBruto !== undefined &&
+    input.newPrecoBruto !== null &&
+    (!Number.isFinite(input.newPrecoBruto) || input.newPrecoBruto < 0)
+  ) {
+    throw new Error("Preço bruto não pode ser negativo");
+  }
+
+  if (
+    input.newDesconto !== undefined &&
+    input.newDesconto !== null &&
+    (!Number.isFinite(input.newDesconto) || input.newDesconto < 0)
+  ) {
+    throw new Error("Desconto não pode ser negativo");
+  }
+
+  if (
+    input.newDescontoPercentual !== undefined &&
+    input.newDescontoPercentual !== null &&
+    (!Number.isFinite(input.newDescontoPercentual) ||
+      input.newDescontoPercentual < 0 ||
+      input.newDescontoPercentual > 100)
+  ) {
+    throw new Error("Desconto percentual deve estar entre 0% e 100%");
+  }
+
   const hasQtyInput =
     input.newQuantidadeNum !== undefined && input.newQuantidadeNum !== null;
   const hasUnitPriceInput =
     input.newPrecoUnitario !== undefined && input.newPrecoUnitario !== null;
   const hasTotalPriceInput =
     input.newPrecoTotal !== undefined && input.newPrecoTotal !== null;
+  const hasGrossPriceInput =
+    input.newPrecoBruto !== undefined && input.newPrecoBruto !== null;
+  const hasDiscountInput =
+    input.newDesconto !== undefined && input.newDesconto !== null;
+  const hasDiscountPctInput =
+    input.newDescontoPercentual !== undefined && input.newDescontoPercentual !== null;
   const clearPrice = Boolean(input.clearPrice);
 
-  if (!hasQtyInput && !hasUnitPriceInput && !hasTotalPriceInput && !clearPrice) {
-    throw new Error("Informe ao menos quantidade ou preço para ajustar o item");
+  if (
+    !hasQtyInput &&
+    !hasUnitPriceInput &&
+    !hasTotalPriceInput &&
+    !hasGrossPriceInput &&
+    !hasDiscountInput &&
+    !hasDiscountPctInput &&
+    !clearPrice
+  ) {
+    throw new Error("Informe ao menos quantidade, preço ou desconto para ajustar o item");
   }
 
   const previousQuantityNum =
@@ -157,42 +204,95 @@ export const computeRetroactiveItemAdjustment = (
   const formattedQuantityLabel = `${formatNumericLabel(newQuantityNum)} ${unidade}`;
 
   const previousTotalPrice =
-    input.currentPrecoTotal !== null && input.currentPrecoTotal > 0
+    input.currentPrecoTotal !== null &&
+    input.currentPrecoTotal !== undefined &&
+    Number.isFinite(input.currentPrecoTotal) &&
+    input.currentPrecoTotal >= 0
       ? roundTo(input.currentPrecoTotal, 2)
       : null;
 
+  const previousDesconto =
+    input.currentDesconto !== null &&
+    input.currentDesconto !== undefined &&
+    Number.isFinite(input.currentDesconto) &&
+    input.currentDesconto >= 0
+      ? roundTo(input.currentDesconto, 2)
+      : 0;
+
+  let grossTotalPrice: number | null =
+    previousTotalPrice !== null ? roundTo(previousTotalPrice + previousDesconto, 2) : null;
+  let newDesconto = previousDesconto;
   let newTotalPrice: number | null = null;
   let newUnitPrice: number | null = null;
 
   if (clearPrice) {
+    grossTotalPrice = null;
+    newDesconto = 0;
     newTotalPrice = null;
     newUnitPrice = null;
+  } else if (hasGrossPriceInput || hasDiscountInput || hasDiscountPctInput) {
+    let resolvedGross = 0;
+    if (hasGrossPriceInput) {
+      resolvedGross = roundTo(input.newPrecoBruto as number, 2);
+    } else if (hasTotalPriceInput) {
+      resolvedGross = roundTo(
+        (input.newPrecoTotal as number) +
+          (hasDiscountInput ? (input.newDesconto as number) : previousDesconto),
+        2,
+      );
+    } else if (hasUnitPriceInput) {
+      resolvedGross = roundTo((input.newPrecoUnitario as number) * newQuantityNum, 2);
+    } else if (previousTotalPrice !== null) {
+      resolvedGross = roundTo(previousTotalPrice + previousDesconto, 2);
+    }
+
+    if (hasDiscountInput) {
+      newDesconto = roundTo(input.newDesconto as number, 2);
+    } else if (hasDiscountPctInput) {
+      newDesconto = roundTo(
+        resolvedGross * ((input.newDescontoPercentual as number) / 100),
+        2,
+      );
+    } else {
+      newDesconto = previousDesconto;
+    }
+
+    if (newDesconto > resolvedGross) {
+      throw new Error(
+        `Desconto (${newDesconto.toFixed(2)}) não pode ser maior que o valor bruto do item (${resolvedGross.toFixed(2)})`,
+      );
+    }
+
+    grossTotalPrice = resolvedGross;
+    newTotalPrice = roundTo(Math.max(0, resolvedGross - newDesconto), 2);
+    newUnitPrice = newQuantityNum > 0 ? roundTo(newTotalPrice / newQuantityNum, 4) : null;
   } else if (hasTotalPriceInput && hasUnitPriceInput) {
     const roundedTotal = roundTo(input.newPrecoTotal as number, 2);
     const roundedUnit = roundTo(input.newPrecoUnitario as number, 4);
-    newTotalPrice = roundedTotal > 0 ? roundedTotal : null;
-    newUnitPrice = roundedUnit > 0 ? roundedUnit : null;
+    newTotalPrice = roundedTotal;
+    newUnitPrice = roundedUnit;
+    grossTotalPrice = roundTo(roundedTotal + newDesconto, 2);
   } else if (hasTotalPriceInput) {
     const roundedTotal = roundTo(input.newPrecoTotal as number, 2);
-    newTotalPrice = roundedTotal > 0 ? roundedTotal : null;
+    newTotalPrice = roundedTotal;
     newUnitPrice =
-      newTotalPrice !== null && newQuantityNum > 0
-        ? roundTo(newTotalPrice / newQuantityNum, 4)
-        : null;
+      newQuantityNum > 0 ? roundTo(newTotalPrice / newQuantityNum, 4) : null;
+    grossTotalPrice = roundTo(roundedTotal + newDesconto, 2);
   } else if (hasUnitPriceInput) {
     const roundedUnit = roundTo(input.newPrecoUnitario as number, 4);
-    newUnitPrice = roundedUnit > 0 ? roundedUnit : null;
-    newTotalPrice =
-      newUnitPrice !== null && newQuantityNum > 0
-        ? roundTo(newUnitPrice * newQuantityNum, 2)
-        : null;
+    newUnitPrice = roundedUnit;
+    newTotalPrice = newQuantityNum > 0 ? roundTo(newUnitPrice * newQuantityNum, 2) : null;
+    grossTotalPrice =
+      newTotalPrice !== null ? roundTo(newTotalPrice + newDesconto, 2) : null;
   } else if (input.currentPrecoUnitario !== null && input.currentPrecoUnitario > 0) {
     newUnitPrice = roundTo(input.currentPrecoUnitario, 4);
     newTotalPrice = roundTo(newUnitPrice * newQuantityNum, 2);
-  } else if (previousTotalPrice !== null && previousTotalPrice > 0) {
+    grossTotalPrice = roundTo(newTotalPrice + newDesconto, 2);
+  } else if (previousTotalPrice !== null) {
     newTotalPrice = previousTotalPrice;
     newUnitPrice =
       newQuantityNum > 0 ? roundTo(newTotalPrice / newQuantityNum, 4) : null;
+    grossTotalPrice = roundTo(newTotalPrice + newDesconto, 2);
   }
 
   const hasLot =
@@ -247,17 +347,19 @@ export const computeRetroactiveItemAdjustment = (
       : null;
 
   const lotUnitCost =
-    newTotalPrice !== null && newTotalPrice > 0 && newLotInitialQuantity > 0
+    newTotalPrice !== null && newLotInitialQuantity > 0
       ? roundTo(newTotalPrice / newLotInitialQuantity, 6)
       : null;
 
   const otherTotal = roundTo(input.otherBoughtItemsTotal ?? 0, 2);
+  const hasAnyPrice = newTotalPrice !== null || otherTotal > 0;
   const rawListTotal = roundTo(otherTotal + (newTotalPrice ?? 0), 2);
-  const projectedListTotal = rawListTotal > 0 ? rawListTotal : null;
+  const projectedListTotal = hasAnyPrice ? rawListTotal : null;
 
   const priceChanged =
     newTotalPrice !== previousTotalPrice ||
-    newUnitPrice !== input.currentPrecoUnitario;
+    newUnitPrice !== input.currentPrecoUnitario ||
+    newDesconto !== previousDesconto;
   const qtyChanged = stockQuantityDelta !== 0;
 
   let movementType: RetroactiveMovementType | null = null;
@@ -282,6 +384,9 @@ export const computeRetroactiveItemAdjustment = (
     unidade,
     formattedQuantityLabel,
     previousTotalPrice,
+    previousDesconto,
+    grossTotalPrice,
+    newDesconto,
     newTotalPrice,
     newUnitPrice,
     conversionFactor,

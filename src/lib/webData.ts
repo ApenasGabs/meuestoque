@@ -1,4 +1,9 @@
 import { normalizeInviteCode } from "../domain/listRules";
+import {
+  inferPurchaseDestination,
+  type PurchaseDestination,
+  type PurchaseDestinationMetadata,
+} from "../domain/purchaseDestination";
 import { pickActiveGroup, type GroupRecord } from "../domain/sessionRules";
 import { supabase } from "./supabase";
 import { toUnit, type Unit } from "../types/inventory.types";
@@ -59,6 +64,12 @@ export interface ItemRecord {
   pack_size?: number | null;
   /** Unidade do rendimento (ex: "Kg", "g", "Un") */
   pack_unit?: string | null;
+  /** Destino ao finalizar compra: stock | freezer | beverage */
+  destino_estoque?: PurchaseDestination;
+  /** Metadados opcionais para freezer ou beverage */
+  destination_metadata?: PurchaseDestinationMetadata;
+  /** Desconto em R$ aplicado sobre o valor bruto do item */
+  desconto?: number | null;
 }
 
 /**
@@ -342,6 +353,11 @@ const isMissingAuditColumnError = (
   error: { code?: string; message?: string } | null | undefined,
 ): boolean => isMissingColumnError(error, ["updated_by", "atualizado_em"]);
 
+const isMissingPurchaseColumnError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean =>
+  isMissingColumnError(error, ["destino_estoque", "destination_metadata", "desconto"]);
+
 const stripUrgente = <T extends { urgente?: boolean }>(payload: T): Omit<T, "urgente"> => {
   const copy = { ...payload };
   delete copy.urgente;
@@ -352,13 +368,24 @@ const LIST_ITEMS_SELECT_CORE =
   "id, nome, marca, produto_base, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, criado_por, list_id, criado_em, data_validade, nao_aplica_validade, product_id, pack_label, pack_size, pack_unit";
 const LIST_ITEMS_SELECT_BASE = `${LIST_ITEMS_SELECT_CORE}, atualizado_em, updated_by`;
 const LIST_ITEMS_SELECT_WITH_URGENT = `${LIST_ITEMS_SELECT_BASE}, urgente`;
+const LIST_ITEMS_SELECT_FULL = `${LIST_ITEMS_SELECT_WITH_URGENT}, destino_estoque, destination_metadata, desconto`;
 
 export async function loadListItems(listId: string): Promise<ItemRecord[]> {
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("items")
-    .select(LIST_ITEMS_SELECT_WITH_URGENT)
+    .select(LIST_ITEMS_SELECT_FULL)
     .eq("list_id", listId)
     .order("criado_em", { ascending: true });
+
+  if (error && isMissingPurchaseColumnError(error)) {
+    const retry = await supabase
+      .from("items")
+      .select(LIST_ITEMS_SELECT_WITH_URGENT)
+      .eq("list_id", listId)
+      .order("criado_em", { ascending: true });
+    data = retry.data as typeof data;
+    error = retry.error;
+  }
 
   let rows: ItemRecord[];
   if (!error) {
@@ -446,6 +473,12 @@ export interface AddListItemInput {
   packSize?: number | null;
   /** Unidade do rendimento (ex: "Kg", "g") */
   packUnit?: string | null;
+  /** Destino ao finalizar compra: stock | freezer | beverage */
+  destinoEstoque?: PurchaseDestination;
+  /** Metadados opcionais para freezer ou beverage */
+  destinationMetadata?: PurchaseDestinationMetadata;
+  /** Desconto em R$ aplicado ao item */
+  desconto?: number | null;
 }
 
 const isDuplicatePrimaryKeyError = (
@@ -461,6 +494,11 @@ const isDuplicatePrimaryKeyError = (
 export async function addListItem(input: AddListItemInput): Promise<void> {
   const parsed = parseListQuantityLabel(input.quantidade);
   const parts = extractProductParts(input.nome);
+  const destino = inferPurchaseDestination(input.categoria, input.destinoEstoque);
+  const desconto =
+    input.desconto !== undefined && input.desconto !== null && Number.isFinite(input.desconto)
+      ? Math.max(0, Number(input.desconto.toFixed(2)))
+      : 0;
   const basePayload = {
     ...(input.id ? { id: input.id } : {}),
     list_id: input.listId,
@@ -485,12 +523,24 @@ export async function addListItem(input: AddListItemInput): Promise<void> {
   const { error } = await supabase.from("items").insert({
     ...basePayload,
     urgente: input.urgente ?? false,
+    destino_estoque: destino,
+    desconto,
+    ...(input.destinationMetadata ? { destination_metadata: input.destinationMetadata } : {}),
   });
 
   if (!error) return;
   if (input.id && isDuplicatePrimaryKeyError(error)) return;
 
-  if (!isMissingUrgentColumnError(error)) {
+  if (isMissingPurchaseColumnError(error)) {
+    const { error: withoutDestError } = await supabase.from("items").insert({
+      ...basePayload,
+      urgente: input.urgente ?? false,
+    });
+    if (!withoutDestError || (input.id && isDuplicatePrimaryKeyError(withoutDestError))) return;
+    if (!isMissingUrgentColumnError(withoutDestError)) {
+      throw new Error(withoutDestError.message);
+    }
+  } else if (!isMissingUrgentColumnError(error)) {
     throw new Error(error.message);
   }
 
@@ -499,6 +549,24 @@ export async function addListItem(input: AddListItemInput): Promise<void> {
     throw new Error(fallbackError.message);
   }
 }
+
+/**
+ * Updates the target storage destination (`stock`, `freezer`, or `beverage`)
+ * for an active shopping list item.
+ *
+ * @param itemId - Shopping list item UUID
+ * @param destination - New destination
+ */
+export const updateListItemDestination = async (
+  itemId: string,
+  destination: PurchaseDestination,
+): Promise<void> => {
+  const { error } = await supabase
+    .from("items")
+    .update({ destino_estoque: destination })
+    .eq("id", itemId);
+  if (error) throw new Error(error.message);
+};
 
 /**
  * Atualiza o nome de um item da lista de compras e re-extrai sua marca e produto base.
@@ -585,6 +653,8 @@ export interface ApplyReceiptMatchInput {
   unit: string;
   unitPrice: number;
   totalPrice: number;
+  discount?: number;
+  destination?: PurchaseDestination;
   validityDate?: string | null;
   naoAplicaValidade?: boolean;
 }
@@ -610,6 +680,8 @@ export const applyReceiptMatchToListItem = async (
     preco_total: number;
     preco: number;
     comprado: boolean;
+    desconto?: number;
+    destino_estoque?: PurchaseDestination;
     data_validade?: string | null;
     nao_aplica_validade?: boolean;
   } = {
@@ -623,6 +695,12 @@ export const applyReceiptMatchToListItem = async (
     comprado: true,
   };
 
+  if (input.discount !== undefined) {
+    updatePayload.desconto = Math.max(0, Number(input.discount.toFixed(2)));
+  }
+  if (input.destination !== undefined) {
+    updatePayload.destino_estoque = input.destination;
+  }
   if (input.validityDate !== undefined) {
     updatePayload.data_validade = input.validityDate;
   }
@@ -630,10 +708,21 @@ export const applyReceiptMatchToListItem = async (
     updatePayload.nao_aplica_validade = input.naoAplicaValidade;
   }
 
-  const { error } = await supabase
+  let { error } = await supabase
     .from("items")
     .update(updatePayload)
     .eq("id", input.itemId);
+
+  if (error && isMissingPurchaseColumnError(error)) {
+    const fallbackPayload = { ...updatePayload };
+    delete fallbackPayload.desconto;
+    delete fallbackPayload.destino_estoque;
+    const retry = await supabase
+      .from("items")
+      .update(fallbackPayload)
+      .eq("id", input.itemId);
+    error = retry.error;
+  }
 
   if (error) throw new Error(error.message);
 };
@@ -735,6 +824,7 @@ export async function duplicateShoppingListToActive(
         preco: item.preco,
         comprado: false,
         urgente: false,
+        destino_estoque: inferPurchaseDestination(item.categoria, item.destino_estoque ?? null),
         criado_por: createdBy ?? item.criado_por ?? null,
       };
     });
@@ -746,12 +836,29 @@ export async function duplicateShoppingListToActive(
   const { error } = await supabase.from("items").insert(itemsToInsert);
 
   if (error) {
-    if (!isMissingUrgentColumnError(error)) {
+    if (isMissingPurchaseColumnError(error)) {
+      const withoutDest = itemsToInsert.map((entry) => {
+        const copy: Record<string, unknown> = { ...entry };
+        delete copy.destino_estoque;
+        return copy;
+      });
+      const { error: retryErr } = await supabase.from("items").insert(withoutDest as never);
+      if (!retryErr) {
+        return { targetListId: activeList.id, duplicatedCount: itemsToInsert.length };
+      }
+      if (!isMissingUrgentColumnError(retryErr)) {
+        throw new Error(retryErr.message);
+      }
+    } else if (!isMissingUrgentColumnError(error)) {
       throw new Error(error.message);
     }
 
-    const itemsWithoutUrgente = itemsToInsert.map(stripUrgente);
-    const { error: fallbackError } = await supabase.from("items").insert(itemsWithoutUrgente);
+    const itemsWithoutUrgente = itemsToInsert.map((entry) => {
+      const copy: Record<string, unknown> = { ...stripUrgente(entry) };
+      delete copy.destino_estoque;
+      return copy;
+    });
+    const { error: fallbackError } = await supabase.from("items").insert(itemsWithoutUrgente as never);
     if (fallbackError) {
       throw new Error(fallbackError.message);
     }
@@ -1645,13 +1752,21 @@ export const autoAddToShoppingList = async (
   if (existingError) throw new Error(existingError.message);
   if (existing && existing.length > 0) return false;
 
-  const { error: insertError } = await supabase.from("items").insert({
+  const baseAutoPayload = {
     list_id: list.id,
     nome: normalizedName,
     quantidade: "1 un",
     categoria: category,
     comprado: false,
+  };
+  let { error: insertError } = await supabase.from("items").insert({
+    ...baseAutoPayload,
+    destino_estoque: inferPurchaseDestination(category, null),
   });
+  if (insertError && isMissingPurchaseColumnError(insertError)) {
+    const retry = await supabase.from("items").insert(baseAutoPayload);
+    insertError = retry.error;
+  }
 
   if (insertError) throw new Error(insertError.message);
   return true;
@@ -2630,6 +2745,8 @@ export interface AdjustClosedListItemInput {
   quantidadeNum?: number | null;
   precoUnitario?: number | null;
   precoTotal?: number | null;
+  precoBruto?: number | null;
+  desconto?: number | null;
   clearPrice?: boolean;
   observacao?: string | null;
 }
@@ -2638,6 +2755,9 @@ export interface AdjustClosedListItemResult {
   item_id: string;
   list_id: string;
   stock_item_id: string | null;
+  freezer_item_id?: string | null;
+  beverage_item_id?: string | null;
+  destino_estoque?: PurchaseDestination;
   lot_id: string | null;
   movement_id: string | null;
   previous_quantidade_num: number;
@@ -2646,15 +2766,54 @@ export interface AdjustClosedListItemResult {
   previous_preco_total: number | null;
   new_preco_total: number | null;
   new_preco_unitario: number | null;
+  previous_desconto?: number;
+  new_desconto?: number;
   stock_quantity_delta: number;
   new_stock_quantity: number | null;
   list_total: number | null;
   updated_by: string | null;
 }
 
+export interface AddItemToClosedListInput {
+  listId: string;
+  nome: string;
+  quantidadeNum: number;
+  unidade: string;
+  categoria: string;
+  precoTotal?: number | null;
+  precoUnitario?: number | null;
+  desconto?: number;
+  destinoEstoque?: PurchaseDestination;
+  destinationMetadata?: PurchaseDestinationMetadata;
+  dataValidade?: string | null;
+  naoAplicaValidade?: boolean;
+  observacao?: string | null;
+}
+
+export interface AddItemToClosedListResult {
+  item_id: string;
+  list_id: string;
+  destino_estoque: PurchaseDestination;
+  stock_item_id: string | null;
+  freezer_item_id: string | null;
+  beverage_item_id: string | null;
+  lot_id: string | null;
+  movement_id: string | null;
+  nome: string;
+  quantidade_num: number;
+  unidade: string;
+  categoria: string;
+  preco_total: number | null;
+  preco_unitario: number | null;
+  desconto: number;
+  list_total: number | null;
+  purchase_date: string | null;
+  updated_by: string | null;
+}
+
 /**
- * Edita retroativamente quantidade e/ou preco de um item comprado em uma lista ja fechada
- * via RPC transacional `rpc_adjust_closed_list_item`, recalculando lotes, saldo de estoque,
+ * Edita retroativamente quantidade, preco e/ou desconto de um item comprado em uma lista ja fechada
+ * via RPC transacional `rpc_adjust_closed_list_item`, recalculando lotes/freezer/adega, saldo,
  * total da lista e registrando movimento de ajuste auditavel.
  *
  * @param input - Parametros de ajuste retroativo do item
@@ -2671,6 +2830,8 @@ export const adjustClosedListItem = async (
   const hasQty = input.quantidadeNum !== undefined && input.quantidadeNum !== null;
   const hasUnitPrice = input.precoUnitario !== undefined && input.precoUnitario !== null;
   const hasTotalPrice = input.precoTotal !== undefined && input.precoTotal !== null;
+  const hasGrossPrice = input.precoBruto !== undefined && input.precoBruto !== null;
+  const hasDiscount = input.desconto !== undefined && input.desconto !== null;
   const clearPrice = Boolean(input.clearPrice);
 
   if (hasQty && (!Number.isFinite(input.quantidadeNum) || (input.quantidadeNum as number) <= 0)) {
@@ -2688,18 +2849,34 @@ export const adjustClosedListItem = async (
     throw new Error("Preço total não pode ser negativo");
   }
 
-  if (!hasQty && !hasUnitPrice && !hasTotalPrice && !clearPrice) {
-    throw new Error("Informe ao menos quantidade ou preço para ajustar o item");
+  if (hasGrossPrice && (!Number.isFinite(input.precoBruto) || (input.precoBruto as number) < 0)) {
+    throw new Error("Preço bruto não pode ser negativo");
   }
 
-  const { data, error } = await supabase.rpc("rpc_adjust_closed_list_item", {
+  if (hasDiscount && (!Number.isFinite(input.desconto) || (input.desconto as number) < 0)) {
+    throw new Error("Desconto não pode ser negativo");
+  }
+
+  if (!hasQty && !hasUnitPrice && !hasTotalPrice && !hasGrossPrice && !hasDiscount && !clearPrice) {
+    throw new Error("Informe ao menos quantidade, preço ou desconto para ajustar o item");
+  }
+
+  const rpcArgs: Record<string, unknown> = {
     p_item_id: input.itemId,
     p_quantidade_num: input.quantidadeNum ?? null,
     p_preco_unitario: input.precoUnitario ?? null,
     p_preco_total: input.precoTotal ?? null,
     p_clear_price: clearPrice,
     p_observacao: input.observacao ?? null,
-  });
+  };
+  if (hasDiscount) {
+    rpcArgs.p_desconto = input.desconto;
+  }
+  if (hasGrossPrice) {
+    rpcArgs.p_preco_bruto = input.precoBruto;
+  }
+
+  const { data, error } = await supabase.rpc("rpc_adjust_closed_list_item", rpcArgs);
 
   if (error) throw new Error(error.message);
 
@@ -2708,6 +2885,9 @@ export const adjustClosedListItem = async (
     item_id: raw.item_id ?? input.itemId,
     list_id: raw.list_id ?? "",
     stock_item_id: raw.stock_item_id ?? null,
+    freezer_item_id: raw.freezer_item_id ?? null,
+    beverage_item_id: raw.beverage_item_id ?? null,
+    destino_estoque: raw.destino_estoque ?? "stock",
     lot_id: raw.lot_id ?? null,
     movement_id: raw.movement_id ?? null,
     previous_quantidade_num: Number(raw.previous_quantidade_num ?? 0),
@@ -2725,6 +2905,8 @@ export const adjustClosedListItem = async (
       raw.new_preco_unitario !== undefined && raw.new_preco_unitario !== null
         ? Number(raw.new_preco_unitario)
         : null,
+    previous_desconto: Number(raw.previous_desconto ?? 0),
+    new_desconto: Number(raw.new_desconto ?? 0),
     stock_quantity_delta: Number(raw.stock_quantity_delta ?? 0),
     new_stock_quantity:
       raw.new_stock_quantity !== undefined && raw.new_stock_quantity !== null
@@ -2732,6 +2914,79 @@ export const adjustClosedListItem = async (
         : null,
     list_total:
       raw.list_total !== undefined && raw.list_total !== null ? Number(raw.list_total) : null,
+    updated_by: raw.updated_by ?? null,
+  };
+};
+
+/**
+ * Inclui retroativamente um item comprado esquecido dentro de uma compra já fechada
+ * via RPC `rpc_add_item_to_closed_list`, roteando para Estoque, Congelados ou Adega.
+ *
+ * @param input - Dados do item a incluir na compra fechada
+ * @returns Resumo do item persistido e novo total da compra
+ * @throws {Error} Quando os parametros sao invalidos ou a RPC retorna erro
+ */
+export const addItemToClosedList = async (
+  input: AddItemToClosedListInput,
+): Promise<AddItemToClosedListResult> => {
+  if (!input.listId.trim()) {
+    throw new Error("listId é obrigatório");
+  }
+  const nome = input.nome.trim();
+  if (!nome) {
+    throw new Error("Nome do item é obrigatório");
+  }
+  if (!Number.isFinite(input.quantidadeNum) || input.quantidadeNum <= 0) {
+    throw new Error("Quantidade deve ser maior que zero");
+  }
+  const discount = Number(input.desconto ?? 0);
+  if (!Number.isFinite(discount) || discount < 0) {
+    throw new Error("Desconto não pode ser negativo");
+  }
+
+  const destino = inferPurchaseDestination(input.categoria, input.destinoEstoque);
+  const { data, error } = await supabase.rpc("rpc_add_item_to_closed_list", {
+    p_list_id: input.listId,
+    p_nome: nome,
+    p_quantidade_num: input.quantidadeNum,
+    p_unidade: input.unidade.trim() || "Un",
+    p_categoria: input.categoria.trim() || "Outros",
+    p_preco_total: input.precoTotal ?? null,
+    p_preco_unitario: input.precoUnitario ?? null,
+    p_desconto: discount,
+    p_destino_estoque: destino,
+    p_destination_metadata: input.destinationMetadata ?? null,
+    p_data_validade: input.naoAplicaValidade ? null : (input.dataValidade ?? null),
+    p_nao_aplica_validade: Boolean(input.naoAplicaValidade),
+    p_observacao: input.observacao ?? null,
+  });
+
+  if (error) throw new Error(error.message);
+
+  const raw = (data ?? {}) as Partial<AddItemToClosedListResult>;
+  return {
+    item_id: raw.item_id ?? "",
+    list_id: raw.list_id ?? input.listId,
+    destino_estoque: raw.destino_estoque ?? destino,
+    stock_item_id: raw.stock_item_id ?? null,
+    freezer_item_id: raw.freezer_item_id ?? null,
+    beverage_item_id: raw.beverage_item_id ?? null,
+    lot_id: raw.lot_id ?? null,
+    movement_id: raw.movement_id ?? null,
+    nome: raw.nome ?? nome,
+    quantidade_num: Number(raw.quantidade_num ?? input.quantidadeNum),
+    unidade: raw.unidade ?? input.unidade,
+    categoria: raw.categoria ?? input.categoria,
+    preco_total:
+      raw.preco_total !== undefined && raw.preco_total !== null ? Number(raw.preco_total) : null,
+    preco_unitario:
+      raw.preco_unitario !== undefined && raw.preco_unitario !== null
+        ? Number(raw.preco_unitario)
+        : null,
+    desconto: Number(raw.desconto ?? discount),
+    list_total:
+      raw.list_total !== undefined && raw.list_total !== null ? Number(raw.list_total) : null,
+    purchase_date: raw.purchase_date ?? null,
     updated_by: raw.updated_by ?? null,
   };
 };

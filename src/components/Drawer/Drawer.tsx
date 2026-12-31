@@ -11,6 +11,7 @@ interface DrawerProps {
   side?: "start" | "end";
   width?: string;
   className?: string;
+  bodyClassName?: string;
   testId?: string;
   hideCloseButton?: boolean;
 }
@@ -50,6 +51,7 @@ export const Drawer = ({
   side = "end",
   width = "w-80 sm:w-96",
   className = "",
+  bodyClassName = "flex-1 overflow-y-auto p-5 overscroll-contain",
   testId,
   hideCloseButton = false,
 }: DrawerProps): ReactElement | null => {
@@ -204,7 +206,7 @@ export const Drawer = ({
             )}
           </div>
         )}
-        <div className="flex-1 overflow-y-auto p-5 overscroll-contain">{children}</div>
+        <div className={bodyClassName}>{children}</div>
       </div>
     </div>,
     document.body,

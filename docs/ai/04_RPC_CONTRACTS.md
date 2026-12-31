@@ -33,14 +33,13 @@ Finaliza uma lista de compras transacionalmente.
 ### Efeitos
 
 1. Trava a lista (`FOR UPDATE`) e marca como `closed`.
-2. Para cada item comprado:
-   - Resolve/insere em `product_catalog`.
-   - Upsert em `stock_items`.
-   - Aplica regra de validade (não se aplica / data informada / pendente perecível).
-   - Cria `stock_lots`.
-   - Cria `stock_movements` (`tipo='entrada'`, `origem='list_finalize'`).
-3. Cria nova lista `active` (ou reaproveita).
-4. Migra itens não comprados.
+2. Calcula `finalized_total` somando apenas itens com `comprado = true` (`preco_total`/`preco`, já líquidos de `desconto`).
+3. Para cada item comprado, resolve `destino_estoque` via `infer_purchase_destination(categoria, destino_estoque)`:
+   - `'freezer'` (`Congelados`): cria `freezer_items` (`origem = 'industrializado'`, `source_list_item_id`, `custo_total`, `data_congelamento = p_purchase_date`) sem duplicar em `stock_items`.
+   - `'beverage'` (`Adega` / `Bebidas`): cria `beverage_items` (`source_list_item_id`, `custo_total`, `status = 'fechada'`) sem duplicar em `stock_items`.
+   - `'stock'`: fluxo padrão (`product_catalog` + `stock_items` + `stock_lots` + `stock_movements`).
+4. Cria nova lista `active` (ou reaproveita).
+5. Migra itens não comprados preservando `urgente`, `destino_estoque`, `destination_metadata` e `desconto`.
 
 ### Erros
 
@@ -208,9 +207,9 @@ Arquiva ou restaura um ou mais itens de `public.stock_items` de forma atômica e
 | `nome` | `text` |
 | `archived_at` | `timestamptz` |
 
-## `rpc_adjust_closed_list_item(...) -> jsonb` (`20261230_03_updated_by_and_retroactive_purchase_rpc.sql`)
+## `rpc_adjust_closed_list_item(...) -> jsonb` (`20261231_01_purchase_destinations_discounts_and_retroactive_add.sql`)
 
-Edita retroativamente a quantidade e/ou o preço unitário/total de um item comprado em uma lista já fechada (`shopping_lists.status = 'closed'`), mantendo consistência transacional com `stock_lots`, `stock_items`, `shopping_lists.total` e `stock_movements` (GH #153).
+Edita retroativamente a quantidade, o preço unitário/total, o preço bruto e/ou o desconto de um item comprado em uma lista já fechada (`shopping_lists.status = 'closed'`), mantendo consistência transacional com `stock_lots`, `stock_items`, `freezer_items`, `beverage_items`, `shopping_lists.total` e `stock_movements` (GH #153 / GH #167).
 
 ### Parâmetros
 
@@ -219,9 +218,11 @@ Edita retroativamente a quantidade e/ou o preço unitário/total de um item comp
 | `p_item_id` | `uuid` | — | UUID do item em `public.items` (deve pertencer a lista `closed` e estar com `comprado = true`). |
 | `p_quantidade_num` | `numeric` | `null` | Nova quantidade numérica (`> 0`). Se omitida, preserva a quantidade atual. |
 | `p_preco_unitario` | `numeric` | `null` | Novo preço unitário (`>= 0`). Recalcula `preco_total` se `p_preco_total` for omitido. |
-| `p_preco_total` | `numeric` | `null` | Novo preço total (`>= 0`). Recalcula `preco_unitario` se `p_preco_unitario` for omitido. |
-| `p_clear_price` | `boolean` | `false` | Quando `true`, limpa `preco`, `preco_total`, `preco_unitario` e custos do lote (`NULL`). |
+| `p_preco_total` | `numeric` | `null` | Novo preço líquido total (`>= 0`). Preserva `0.00` explícito sem converter em `NULL`. |
+| `p_clear_price` | `boolean` | `false` | Quando `true`, limpa `preco`, `preco_total`, `preco_unitario`, zera `desconto` e limpa custos do lote (`NULL`). |
 | `p_observacao` | `text` | `null` | Observação opcional gravada no movimento de auditoria em `stock_movements`. |
+| `p_desconto` | `numeric` | `null` | Desconto em R$ (`>= 0` e `<= valor bruto`). Quando informado, recalcula `preco_total = valor_bruto - desconto` preservando `0.00`. |
+| `p_preco_bruto` | `numeric` | `null` | Valor bruto opcional do item (`>= 0`). Se omitido ao informar `p_desconto`, usa `preco_total_atual + desconto_atual`. |
 
 ### Retorno (`jsonb`)
 
@@ -230,17 +231,22 @@ Edita retroativamente a quantidade e/ou o preço unitário/total de um item comp
   "item_id": "uuid",
   "list_id": "uuid",
   "stock_item_id": "uuid | null",
+  "freezer_item_id": "uuid | null",
+  "beverage_item_id": "uuid | null",
+  "destino_estoque": "stock | freezer | beverage",
   "lot_id": "uuid | null",
   "movement_id": "uuid | null",
   "previous_quantidade_num": 2,
   "new_quantidade_num": 3,
   "unidade": "Un",
   "previous_preco_total": 20.0,
-  "new_preco_total": 30.0,
-  "new_preco_unitario": 10.0,
+  "new_preco_total": 25.0,
+  "new_preco_unitario": 8.3333,
+  "previous_desconto": 0,
+  "new_desconto": 5.0,
   "stock_quantity_delta": 1,
   "new_stock_quantity": 5,
-  "list_total": 130.0,
+  "list_total": 125.0,
   "updated_by": "uuid"
 }
 ```
@@ -248,19 +254,30 @@ Edita retroativamente a quantidade e/ou o preço unitário/total de um item comp
 ### Validações e Efeitos
 
 1. Exige `auth.uid()` não-nulo e bloqueia (`FOR UPDATE OF i, sl`) o item e a lista pai.
-2. Valida `is_group_member(group_id)`, `shopping_lists.status = 'closed'` (`ativa = false`) e `items.comprado = true`.
-3. Localiza e bloqueia o lote `stock_lots` (`source_list_item_id = p_item_id`), respeitando `pack_size` quando aplicável e impedindo redução abaixo do volume já consumido (`quantidade_inicial - quantidade_restante`).
-4. Atualiza `stock_lots` (`quantidade_inicial`, `quantidade_restante`, `custo_total`, `custo_unitario`), deixando `trg_sync_stock_item_quantity` recalcular `stock_items.quantidade` e sincronizando `stock_items.quantidade_atual` e `updated_by`. Para listas legadas sem lote, aplica o delta diretamente em `stock_items` sem permitir saldo negativo.
-5. Atualiza `items` (`quantidade`, `quantidade_raw`, `quantidade_num`, `preco`, `preco_total`, `preco_unitario`, `updated_by`, `atualizado_em`) e recalcula `shopping_lists.total`, `updated_by` e `atualizado_em`.
-6. Grava registro append-only em `stock_movements` com `origem = 'retroactive_adjustment'` e `tipo` em `'ajuste_compra_entrada'`, `'ajuste_compra_saida'` ou `'ajuste_compra_preco'` (também suportados por `rpc_get_stock_as_of` sem contaminar métricas de consumo).
+2. Valida `is_group_member(group_id)`, `shopping_lists.status = 'closed'` (`ativa = false`), `items.comprado = true` e `desconto <= valor bruto`.
+3. Se houver `freezer_items` ou `beverage_items` vinculados via `source_list_item_id = p_item_id`, sincroniza `quantidade` (quando status ativo) e `custo_total` líquido.
+4. Caso contrário, localiza e bloqueia o lote `stock_lots` (`source_list_item_id = p_item_id`), respeitando `pack_size` e impedindo redução abaixo do volume já consumido (`quantidade_inicial - quantidade_restante`).
+5. Atualiza `items` (`quantidade`, `quantidade_raw`, `quantidade_num`, `preco`, `preco_total`, `preco_unitario`, `desconto`, `updated_by`, `atualizado_em`) e recalcula `shopping_lists.total`, `updated_by` e `atualizado_em`.
+6. Grava registro append-only em `stock_movements` (para itens de `stock_items`) com `origem = 'retroactive_adjustment'`.
 
-### Erros
+## `rpc_add_item_to_closed_list(...) -> jsonb` (`20261231_01_purchase_destinations_discounts_and_retroactive_add.sql`)
 
-- `Usuário não autenticado`
-- `Item da lista inválido` / `Item da lista não encontrado`
-- `Sem permissão para editar item deste grupo`
-- `Ajuste retroativo permitido apenas para listas já fechadas`
-- `Apenas itens comprados podem ser ajustados retroativamente`
-- `Quantidade deve ser maior que zero` / `Preço unitário não pode ser negativo` / `Preço total não pode ser negativo`
-- `Informe ao menos quantidade ou preço para ajustar o item`
-- `Não é possível reduzir a quantidade para <X> pois <Y> já foi consumido deste lote`
+Inclui retroativamente um item comprado esquecido em uma lista já fechada (`shopping_lists.status = 'closed'`), roteando para `stock_items` (com lote FIFO e movimento `ajuste_compra_entrada`), `freezer_items` ou `beverage_items`, com suporte a desconto e usando `closed_purchase_date` da compra (GH #167).
+
+### Parâmetros
+
+| Nome | Tipo | Default | Descrição |
+|---|---|---|---|
+| `p_list_id` | `uuid` | — | UUID da lista fechada (`status = 'closed'`, `ativa = false`). |
+| `p_nome` | `text` | — | Nome do item (obrigatório). |
+| `p_quantidade_num` | `numeric` | `1` | Quantidade numérica (`> 0`). |
+| `p_unidade` | `text` | `'Un'` | Unidade de medida. |
+| `p_categoria` | `text` | `'Outros'` | Categoria (usada para inferir destino se `p_destino_estoque` for omitido). |
+| `p_preco_total` | `numeric` | `null` | Preço bruto total do item (`>= 0`). |
+| `p_preco_unitario` | `numeric` | `null` | Preço bruto unitário (`>= 0`), usado quando `p_preco_total` é nulo. |
+| `p_desconto` | `numeric` | `0` | Desconto em R$ (`>= 0` e `<= valor bruto`). |
+| `p_destino_estoque` | `text` | `null` | `'stock'`, `'freezer'` ou `'beverage'`. |
+| `p_destination_metadata` | `jsonb` | `null` | Metadados opcionais de freezer ou bebida. |
+| `p_data_validade` | `date` | `null` | Validade opcional do item. |
+| `p_nao_aplica_validade` | `boolean` | `false` | Marca como não perecível. |
+| `p_observacao` | `text` | `null` | Observação gravada no movimento de auditoria. |

@@ -8,6 +8,11 @@ import {
   isPriceBelowTarget,
   type PriceAlarm,
 } from "../../../../services/priceAlarmService";
+import {
+  getPurchaseDestinationLabel,
+  PURCHASE_DESTINATION_OPTIONS,
+  type PurchaseDestination,
+} from "../../../../domain/purchaseDestination";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import type { InventoryProduct, InventoryShoppingListItem } from "../../types";
 import { BellFilled, BellOutlined, InboxOutlined } from "@ant-design/icons";
@@ -29,6 +34,7 @@ interface ShoppingListItemProps {
   onUpdateValidityDate?: (id: string, date: string | null, naoAplica?: boolean) => void;
   onUpdatePackSize?: (id: string, packLabel: string | null, packSize: number | null, packUnit: string | null) => void;
   onUpdateName?: (id: string, name: string) => void;
+  onUpdateDestination?: (id: string, destination: PurchaseDestination) => void;
   priceAlarm?: PriceAlarm | null;
   onConfigureAlarm?: (item: InventoryShoppingListItem, product: InventoryProduct) => void;
 }
@@ -68,6 +74,7 @@ export const ShoppingListItem = memo(({
   onUpdateValidityDate,
   onUpdatePackSize,
   onUpdateName,
+  onUpdateDestination,
   priceAlarm = null,
   onConfigureAlarm,
 }: ShoppingListItemProps): ReactElement => {
@@ -262,6 +269,8 @@ export const ShoppingListItem = memo(({
 
   const isUrgent = Boolean(item.urgente);
   const isPendingUrgent = isUrgent && !item.checked;
+  const itemDestination: PurchaseDestination = item.destination ?? "stock";
+  const showDestinationBadge = itemDestination !== "stock";
 
   return (
     <Card
@@ -389,11 +398,21 @@ export const ShoppingListItem = memo(({
                 </>
               )}
             </div>
-            {(item.checked || isUrgent || priceAlarm) && !isEditingName && (
+            {(item.checked || isUrgent || priceAlarm || showDestinationBadge) && !isEditingName && (
               <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                 {item.checked && (
                   <Badge variant="success" size="sm" className="shrink-0 text-[11px] h-5">
                     No carrinho
+                  </Badge>
+                )}
+                {showDestinationBadge && (
+                  <Badge
+                    variant={itemDestination === "freezer" ? "info" : "secondary"}
+                    size="sm"
+                    className="shrink-0 text-xs h-5"
+                    data-testid={`shopping-item-destination-badge-${item.id}`}
+                  >
+                    {getPurchaseDestinationLabel(itemDestination, true)}
                   </Badge>
                 )}
                 {isUrgent && (
@@ -666,6 +685,30 @@ export const ShoppingListItem = memo(({
                 />
                 <span className="text-[10px] uppercase font-bold text-base-content/70">N/A</span>
               </label>
+            </div>
+          )}
+
+          {onUpdateDestination && !listBulk && (
+            <div className="flex items-center gap-1 shrink-0 border-l border-base-300 pl-2">
+              <label htmlFor={`dest-${item.id}`} className="text-xs uppercase font-bold text-base-content/70">
+                Destino:
+              </label>
+              <select
+                id={`dest-${item.id}`}
+                value={itemDestination}
+                onChange={(e) =>
+                  onUpdateDestination(item.id, e.target.value as PurchaseDestination)
+                }
+                aria-label={`Destino de ${product.name}`}
+                data-testid={`shopping-item-destination-select-${item.id}`}
+                className="select select-bordered select-xs h-11 min-h-11 sm:h-7 sm:min-h-7 text-xs"
+              >
+                {PURCHASE_DESTINATION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.shortLabel}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
         </div>
