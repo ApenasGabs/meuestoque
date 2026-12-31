@@ -304,9 +304,10 @@ const NfceReviewDrawerContent = ({
       title="Revisão da Nota Fiscal"
       subtitle={`${parsedDoc.emitente} • ${formattedEmissionDate}`}
       width="w-full sm:w-[540px] md:w-[620px]"
+      bodyClassName="flex-1 min-h-0 flex flex-col overflow-hidden p-0"
       testId="nfce-review-drawer"
     >
-      <div className="flex flex-col gap-6 pb-28">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 flex flex-col gap-5 sm:gap-6">
         <div className="bg-base-200/80 rounded-2xl p-4 border border-base-300 space-y-3">
           <div className="flex justify-between items-center gap-3">
             <div>
@@ -459,7 +460,7 @@ const NfceReviewDrawerContent = ({
                     </label>
 
                     {isChecked && (
-                      <div className="flex flex-wrap items-center gap-2 pl-7 pt-1 border-t border-base-300/50">
+                      <div className="flex flex-wrap items-center gap-2 sm:pl-7 pt-2 border-t border-base-300/50">
                         <label className="flex items-center gap-1.5 text-xs text-base-content/70">
                           <span>Desc. R$</span>
                           <input
@@ -470,7 +471,7 @@ const NfceReviewDrawerContent = ({
                             inputMode="decimal"
                             placeholder="0,00"
                             aria-label={`Desconto em reais para ${m.product.name}`}
-                            className="input input-bordered input-xs w-20 tabular-nums"
+                            className="input input-bordered min-h-11 h-11 sm:min-h-7 sm:h-7 sm:text-xs w-24 sm:w-20 tabular-nums"
                             value={discountDrafts[key] ?? ""}
                             onChange={(e) =>
                               setDiscountDrafts((prev) => ({ ...prev, [key]: e.target.value }))
@@ -480,7 +481,7 @@ const NfceReviewDrawerContent = ({
                         </label>
                         <select
                           aria-label={`Destino de ${m.product.name}`}
-                          className="select select-bordered select-xs"
+                          className="select select-bordered min-h-11 h-11 sm:min-h-7 sm:h-7 sm:text-xs flex-1 sm:flex-none min-w-0"
                           value={destination}
                           onChange={(e) =>
                             setDestinationOverrides((prev) => ({
@@ -566,7 +567,7 @@ const NfceReviewDrawerContent = ({
                     </label>
 
                     {isChecked && (
-                      <div className="flex flex-wrap items-center gap-2 pl-7 pt-1 border-t border-base-300/50">
+                      <div className="flex flex-wrap items-center gap-2 sm:pl-7 pt-2 border-t border-base-300/50">
                         <label className="flex items-center gap-1.5 text-xs text-base-content/70">
                           <span>Desc. R$</span>
                           <input
@@ -577,7 +578,7 @@ const NfceReviewDrawerContent = ({
                             inputMode="decimal"
                             placeholder="0,00"
                             aria-label={`Desconto em reais para ${u.notaItem.descricao}`}
-                            className="input input-bordered input-xs w-20 tabular-nums"
+                            className="input input-bordered min-h-11 h-11 sm:min-h-7 sm:h-7 sm:text-xs w-24 sm:w-20 tabular-nums"
                             value={discountDrafts[key] ?? ""}
                             onChange={(e) =>
                               setDiscountDrafts((prev) => ({ ...prev, [key]: e.target.value }))
@@ -587,7 +588,7 @@ const NfceReviewDrawerContent = ({
                         </label>
                         <select
                           aria-label={`Destino de ${u.notaItem.descricao}`}
-                          className="select select-bordered select-xs"
+                          className="select select-bordered min-h-11 h-11 sm:min-h-7 sm:h-7 sm:text-xs flex-1 sm:flex-none min-w-0"
                           value={destination}
                           onChange={(e) =>
                             setDestinationOverrides((prev) => ({
@@ -638,16 +639,18 @@ const NfceReviewDrawerContent = ({
         )}
       </div>
 
-      <div className="p-4 border-t border-base-300 bg-base-100/90 backdrop-blur-md fixed bottom-0 left-0 right-0 z-30 flex items-center justify-between gap-4">
-        <div className="tabular-nums">
-          <div className="text-[11px] text-base-content/60 uppercase font-semibold">
-            Selecionados ({selectedCount})
-          </div>
-          <div className="text-lg font-black text-base-content">
-            {totalSelected.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+      <div className="shrink-0 px-3 py-3 sm:p-4 border-t border-base-300 bg-base-100 flex flex-col items-stretch sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+        <div className="tabular-nums min-w-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 sm:block">
+            <div className="text-xs text-base-content/60 uppercase font-semibold">
+              Selecionados ({selectedCount})
+            </div>
+            <div className="text-lg font-black text-base-content">
+              {totalSelected.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+            </div>
           </div>
           {totalDiscountsApplied > 0 && (
-            <div className="text-xs text-success font-medium">
+            <div className="text-xs text-success font-medium truncate">
               Descontos aplicados: -{" "}
               {totalDiscountsApplied.toLocaleString("pt-BR", {
                 style: "currency",
@@ -657,8 +660,13 @@ const NfceReviewDrawerContent = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={loading}>
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+          <Button
+            variant="ghost"
+            onClick={onClose}
+            disabled={loading}
+            className="border border-base-300 min-h-11 sm:min-h-9 w-full sm:w-auto"
+          >
             Cancelar
           </Button>
           <Button
@@ -666,7 +674,7 @@ const NfceReviewDrawerContent = ({
             onClick={handleConfirm}
             disabled={loading || selectedCount === 0}
             data-testid="nfce-confirm-finalize-button"
-            className="shadow-md"
+            className="min-h-11 sm:min-h-9 w-full sm:w-auto"
           >
             {loading ? "Aplicando na lista..." : "Aplicar na Lista"}
           </Button>

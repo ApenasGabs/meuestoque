@@ -187,13 +187,13 @@ export const NfceScannerModal = ({
         open={open}
         onClose={onClose}
         title="Escanear Nota Fiscal"
-        data-testid="nfce-scanner-modal"
+        testId="nfce-scanner-modal"
       >
         <Button
           variant="ghost"
           size="sm"
           onClick={onClose}
-          className="btn-circle absolute right-2 top-2 z-50"
+          className="btn-circle min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 absolute right-2 top-2 z-50"
           aria-label="Fechar scanner de nota fiscal"
           data-testid="nfce-scanner-close-button"
         >
@@ -214,13 +214,13 @@ export const NfceScannerModal = ({
       onClose={onClose}
       title="Escanear QR Code da Nota Fiscal"
       className="p-4"
-      data-testid="nfce-scanner-modal"
+      testId="nfce-scanner-modal"
     >
       <Button
         variant="ghost"
         size="sm"
         onClick={onClose}
-        className="btn-circle absolute right-2 top-2 z-50"
+        className="btn-circle min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 absolute right-2 top-2 z-50"
         aria-label="Fechar scanner de nota fiscal"
         data-testid="nfce-scanner-close-button"
       >

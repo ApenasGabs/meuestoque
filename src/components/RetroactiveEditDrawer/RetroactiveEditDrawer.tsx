@@ -338,7 +338,7 @@ export const RetroactiveEditDrawer = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget && !submitting) {
           onClose();
@@ -352,14 +352,14 @@ export const RetroactiveEditDrawer = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="w-full sm:max-w-[480px] max-h-[90dvh] sm:max-h-[85dvh] bg-base-100 text-base-content rounded-t-2xl sm:rounded-2xl border border-base-300 shadow-2xl flex flex-col overflow-hidden outline-none"
+        className="w-full sm:max-w-[480px] max-h-[94dvh] sm:max-h-[85dvh] bg-base-100 text-base-content rounded-t-2xl sm:rounded-2xl border border-base-300 shadow-lg flex flex-col overflow-hidden outline-none"
         data-testid="retroactive-edit-drawer"
       >
-        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+        <div className="sm:hidden flex justify-center pt-1.5 pb-0.5 shrink-0">
           <span className="h-1 w-10 rounded-full bg-base-300" aria-hidden="true" />
         </div>
 
-        <header className="px-5 pt-2 pb-3 sm:pt-4 border-b border-base-300 flex items-start justify-between gap-3 shrink-0">
+        <header className="px-4 pt-1 pb-2 sm:px-5 sm:pt-4 sm:pb-3 border-b border-base-300 flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="font-bold text-lg sm:text-xl tracking-tight truncate">
               Editar item retroativamente
@@ -381,7 +381,7 @@ export const RetroactiveEditDrawer = ({
         </header>
 
         <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col flex-1 min-h-0">
-          <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-4">
+          <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-2 sm:space-y-4">
             <Alert type="warning" testId="retroactive-edit-warning">
               <span className="text-xs sm:text-sm font-medium">
                 Esta edição recalculará o total desta compra e sincronizará o saldo no estoque,
@@ -395,9 +395,9 @@ export const RetroactiveEditDrawer = ({
               </Alert>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
               <div>
-                <Label htmlFor={qtyInputId} size="sm" required className="block mb-1.5">
+                <Label htmlFor={qtyInputId} size="sm" required className="block mb-0.5 sm:mb-1.5">
                   Quantidade
                 </Label>
                 <div className="relative flex items-center">
@@ -418,21 +418,23 @@ export const RetroactiveEditDrawer = ({
                     disabled={submitting}
                     data-testid="retroactive-edit-quantity-input"
                   />
-                  <span className="absolute right-3 text-xs font-medium text-base-content/60 pointer-events-none">
+                  <span className="absolute right-3 z-10 text-xs font-medium text-base-content/60 pointer-events-none">
                     {initialParsed.unit}
                   </span>
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center justify-between gap-2 mb-0.5 sm:mb-1.5">
                   <Label htmlFor={priceInputId} size="sm" className="block">
                     Valor Bruto (R$)
                   </Label>
                   {priceDraft.trim().length > 0 && (
-                    <button
+                    <Button
                       type="button"
-                      className="text-xs text-primary hover:underline cursor-pointer"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-11 h-11 sm:min-h-0 sm:h-auto px-2 sm:px-1 text-xs text-primary hover:underline font-normal"
                       onClick={() => {
                         setPriceDraft("");
                         setDiscountDraft("");
@@ -442,11 +444,11 @@ export const RetroactiveEditDrawer = ({
                       data-testid="retroactive-edit-clear-price"
                     >
                       Limpar preço
-                    </button>
+                    </Button>
                   )}
                 </div>
                 <div className="relative flex items-center">
-                  <span className="absolute left-3 text-xs font-medium text-base-content/60 pointer-events-none">
+                  <span className="absolute left-3 z-10 text-xs font-medium text-base-content/60 pointer-events-none">
                     R$
                   </span>
                   <input
@@ -472,7 +474,7 @@ export const RetroactiveEditDrawer = ({
             </div>
 
             <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="flex items-center justify-between gap-2 mb-0.5 sm:mb-1.5">
                 <Label htmlFor={discountInputId} size="sm" className="block">
                   Desconto no item
                 </Label>
@@ -483,7 +485,7 @@ export const RetroactiveEditDrawer = ({
                       variant={discountMode === "brl" ? "primary" : "ghost"}
                       aria-pressed={discountMode === "brl"}
                       aria-label="Desconto em reais"
-                      className={`join-item h-7 min-h-7 px-2 text-xs ${
+                      className={`join-item min-h-11 min-w-11 h-11 sm:min-h-7 sm:min-w-0 sm:h-7 px-3 sm:px-2 text-xs ${
                         discountMode === "brl" ? "" : "border border-base-300"
                       }`}
                       onClick={() => {
@@ -501,7 +503,7 @@ export const RetroactiveEditDrawer = ({
                       variant={discountMode === "pct" ? "primary" : "ghost"}
                       aria-pressed={discountMode === "pct"}
                       aria-label="Desconto em percentual"
-                      className={`join-item h-7 min-h-7 px-2 text-xs ${
+                      className={`join-item min-h-11 min-w-11 h-11 sm:min-h-7 sm:min-w-0 sm:h-7 px-3 sm:px-2 text-xs ${
                         discountMode === "pct" ? "" : "border border-base-300"
                       }`}
                       onClick={() => {
@@ -516,7 +518,7 @@ export const RetroactiveEditDrawer = ({
                 </div>
               </div>
               <div className="relative flex items-center">
-                <span className="absolute left-3 text-xs font-medium text-base-content/60 pointer-events-none">
+                <span className="absolute left-3 z-10 text-xs font-medium text-base-content/60 pointer-events-none">
                   {discountMode === "brl" ? "R$" : "%"}
                 </span>
                 <input
@@ -551,7 +553,7 @@ export const RetroactiveEditDrawer = ({
             </div>
 
             <div
-              className="rounded-lg bg-base-200/70 border border-base-300 px-3 py-2.5 text-xs text-base-content/75 space-y-1 tabular-nums"
+              className="rounded-lg bg-base-200/70 border border-base-300 px-3 py-1.5 sm:py-2.5 text-xs text-base-content/75 space-y-0.5 sm:space-y-1 tabular-nums"
               data-testid="retroactive-edit-preview"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -603,7 +605,7 @@ export const RetroactiveEditDrawer = ({
             )}
           </div>
 
-          <footer className="shrink-0 border-t border-base-300 px-5 py-3 bg-base-100 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+          <footer className="shrink-0 border-t border-base-300 px-4 py-2.5 sm:px-5 sm:py-3 bg-base-100 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
             <Button
               type="button"
               variant="ghost"

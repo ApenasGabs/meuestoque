@@ -231,9 +231,11 @@ export const RetroactiveAddItemDrawer = ({
       title="Incluir item na compra"
       subtitle={purchaseTitle}
       width="w-full sm:w-[520px]"
+      bodyClassName="flex-1 min-h-0 flex flex-col overflow-hidden p-0"
       testId="retroactive-add-drawer"
     >
-      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4 pb-6">
+      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col flex-1 min-h-0">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
         {error && (
           <Alert type="error" testId="retroactive-add-error">
             <span className="text-xs sm:text-sm">{error}</span>
@@ -379,7 +381,7 @@ export const RetroactiveAddItemDrawer = ({
                   variant={discountMode === "brl" ? "primary" : "ghost"}
                   aria-pressed={discountMode === "brl"}
                   aria-label="Desconto em reais"
-                  className={`join-item h-7 min-h-7 px-2 text-xs ${
+                  className={`join-item min-h-11 min-w-11 h-11 sm:min-h-7 sm:min-w-0 sm:h-7 px-3 sm:px-2 text-xs ${
                     discountMode === "brl" ? "" : "border border-base-300"
                   }`}
                   onClick={() => setDiscountMode("brl")}
@@ -394,7 +396,7 @@ export const RetroactiveAddItemDrawer = ({
                   variant={discountMode === "pct" ? "primary" : "ghost"}
                   aria-pressed={discountMode === "pct"}
                   aria-label="Desconto em percentual"
-                  className={`join-item h-7 min-h-7 px-2 text-xs ${
+                  className={`join-item min-h-11 min-w-11 h-11 sm:min-h-7 sm:min-w-0 sm:h-7 px-3 sm:px-2 text-xs ${
                     discountMode === "pct" ? "" : "border border-base-300"
                   }`}
                   onClick={() => setDiscountMode("pct")}
@@ -469,7 +471,9 @@ export const RetroactiveAddItemDrawer = ({
           </span>
         </div>
 
-        <footer className="pt-3 border-t border-base-300 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+        </div>
+
+        <footer className="shrink-0 border-t border-base-300 px-4 py-3 sm:px-5 bg-base-100 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
           <Button
             type="button"
             variant="ghost"

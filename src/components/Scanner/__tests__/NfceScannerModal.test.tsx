@@ -33,6 +33,7 @@ describe("NfceScannerModal", () => {
   it("deve renderizar o modal com título, botões com aria-label e campo manual acessível", () => {
     render(<NfceScannerModal open={true} onClose={vi.fn()} onScanUrl={vi.fn()} />);
 
+    expect(screen.getByTestId("nfce-scanner-modal")).toBeInTheDocument();
     expect(screen.getByText("Escanear QR Code da Nota Fiscal")).toBeInTheDocument();
 
     const manualInput = screen.getByTestId("nfce-scanner-manual-input");
@@ -117,6 +118,7 @@ describe("NfceScannerModal", () => {
 
     render(<NfceScannerModal open={true} onClose={vi.fn()} onScanUrl={vi.fn()} />);
 
+    expect(screen.getByTestId("nfce-scanner-modal")).toBeInTheDocument();
     expect(screen.getByText(/conexões seguras \(HTTPS\)/)).toBeInTheDocument();
     expect(screen.getByTestId("nfce-scanner-manual-input")).toBeInTheDocument();
   });
