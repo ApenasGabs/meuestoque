@@ -1,9 +1,9 @@
 # Matriz de Cobertura — Protótipo Edição Retroativa de Itens em /history
 
 > **APE-2984** · GitHub Issue [#153](https://github.com/ApenasGabs/meuestoque/issues/153)
-> **FigCraft Hub:** https://design.apenasgabs.dev/files/d23135bd-1cdf-4366-b87f-6b698a3617ab
-> **Status:** Concluído · 16 prints exportados
-> **Design Audit:** Score 72/100 após `design.fix` (29 auto-correções; 14 `type.too-small` medium são intencionais no layout compacto mobile)
+> **FigCraft Hub:** https://design.apenasgabs.dev/files/34334bfd-cd2f-4b46-8c4e-ba00570fd689
+> **Status:** Sanado (APE-3052 · v7-final) · 16 prints (5 capturas reais `antes/` + 11 `telas/`)
+> **Correções APE-3052:** `[edit]` → ✏ ícone, ícone vetorial × no modal desktop, rastro `· por Gabriel`, botões centralizados, `drawer-rastro` com margem limpa, `antes/` reais em `/history` (v1.51.0), contraste WCAG Dark Mode (`0 high` em `design.audit`)
 
 ---
 
@@ -53,13 +53,7 @@ docs/prototipo/historico-retroativo/
 │   ├── hist-antes-360-dark.png
 │   ├── hist-antes-375-light.png
 │   ├── hist-antes-768-light.png
-│   ├── hist-antes-1440-light.png
-│   ├── history-mobile-light.png               ← original da APE-2307
-│   ├── history-mobile-dark.png
-│   ├── history-tablet-light.png
-│   ├── history-tablet-dark.png
-│   ├── history-desktop-light.png
-│   └── history-desktop-dark.png
+│   └── hist-antes-1440-light.png
 └── telas/
     ├── hist-depois-360-light.png
     ├── hist-depois-360-dark.png

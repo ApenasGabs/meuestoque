@@ -1,6 +1,6 @@
 # Inventário de Telas — Edição Retroativa de Itens em /history
 
-> APE-2984 · FigCraft Hub: https://design.apenasgabs.dev/files/d23135bd-1cdf-4366-b87f-6b698a3617ab
+> APE-2984 · FigCraft Hub: https://design.apenasgabs.dev/files/34334bfd-cd2f-4b46-8c4e-ba00570fd689
 
 ---
 
