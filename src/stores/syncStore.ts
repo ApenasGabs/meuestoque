@@ -48,11 +48,13 @@ export interface SyncStoreState {
   status: SyncStatus;
   pendingCount: number;
   isOnline: boolean;
+  bannerDismissed: boolean;
   lastSyncedAt: string | null;
   lastError: string | null;
   refreshQueueCount: () => Promise<void>;
   syncNow: () => Promise<ReplayOfflineQueueResult>;
   initSyncListeners: () => () => void;
+  dismissOfflineBanner: () => void;
   markOffline: () => void;
   markSynced: () => void;
   markError: (message: string) => void;
@@ -78,6 +80,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
   status: isNavigatorOnline() ? "synced" : "offline",
   pendingCount: 0,
   isOnline: isNavigatorOnline(),
+  bannerDismissed: false,
   lastSyncedAt: null,
   lastError: null,
 
@@ -87,6 +90,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
     set((state) => ({
       pendingCount: count,
       isOnline: online,
+      bannerDismissed: online || count === 0 ? false : state.bannerDismissed,
       status:
         state.status === "syncing"
           ? "syncing"
@@ -126,6 +130,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
     if (initialQueue.length === 0) {
       set({
         isOnline: true,
+        bannerDismissed: false,
         status: "synced",
         pendingCount: 0,
         lastError: null,
@@ -142,6 +147,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
 
     set({
       isOnline: true,
+      bannerDismissed: false,
       status: "syncing",
       pendingCount: initialQueue.length,
       lastError: null,
@@ -193,6 +199,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
       set((state) => ({
         pendingCount: count,
         isOnline: online,
+        bannerDismissed: online || count === 0 ? false : state.bannerDismissed,
         status:
           state.status === "syncing"
             ? "syncing"
@@ -205,7 +212,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
     });
 
     const handleOnline = (): void => {
-      set({ isOnline: true, lastError: null });
+      set({ isOnline: true, bannerDismissed: false, lastError: null });
       void get().syncNow();
     };
 
@@ -213,9 +220,36 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
       set({ isOnline: false, status: "offline" });
     };
 
+    const handleVisibilityOrFocus = (): void => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      const current = get();
+      if (current.status === "offline" && current.pendingCount > 0 && isNavigatorOnline()) {
+        void current.syncNow();
+      }
+    };
+
+    const reconnectProbeTimer =
+      typeof window !== "undefined"
+        ? window.setInterval(() => {
+            const current = get();
+            if (current.status === "offline" && current.pendingCount > 0 && isNavigatorOnline()) {
+              void current.syncNow();
+            }
+          }, 2000)
+        : null;
+
     if (typeof window !== "undefined") {
       window.addEventListener("online", handleOnline);
       window.addEventListener("offline", handleOffline);
+      window.addEventListener("focus", handleVisibilityOrFocus);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+      }
     }
 
     void (async () => {
@@ -233,11 +267,22 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
 
     return () => {
       unsubscribeQueue();
+      if (reconnectProbeTimer !== null && typeof window !== "undefined") {
+        window.clearInterval(reconnectProbeTimer);
+      }
       if (typeof window !== "undefined") {
         window.removeEventListener("online", handleOnline);
         window.removeEventListener("offline", handleOffline);
+        window.removeEventListener("focus", handleVisibilityOrFocus);
+        if (typeof document !== "undefined") {
+          document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+        }
       }
     };
+  },
+
+  dismissOfflineBanner: () => {
+    set({ bannerDismissed: true });
   },
 
   markOffline: () => {
@@ -248,6 +293,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
     const online = isNavigatorOnline();
     set((state) => ({
       isOnline: online,
+      bannerDismissed: online || state.pendingCount === 0 ? false : state.bannerDismissed,
       status: online
         ? computeIdleStatus(online, state.pendingCount, null)
         : "offline",
@@ -285,6 +331,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
       status: isNavigatorOnline() ? "synced" : "offline",
       pendingCount: 0,
       isOnline: isNavigatorOnline(),
+      bannerDismissed: false,
       lastSyncedAt: null,
       lastError: null,
     });
