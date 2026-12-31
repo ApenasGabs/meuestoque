@@ -5,6 +5,26 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.57.0](https://github.com/ApenasGabs/meuestoque/compare/v1.56.0...v1.57.0) (2026-12-31)
+
+### ✨ Features
+
+* **compras:** unifica destino estoque/congelados/adega, descontos e inclusao retroativa e melhorias na NFC-e (Refs [#167](https://github.com/ApenasGabs/meuestoque/issues/167)) ([97ef29f](https://github.com/ApenasGabs/meuestoque/commit/97ef29fd06b4a068dab258e4eb364ba1e4b50748))
+
+### 🐛 Bug Fixes
+
+* **review:** corrige desconto em mark_item_as_bought, reset do NfceReviewDrawer e primitivas UI (Refs [#167](https://github.com/ApenasGabs/meuestoque/issues/167)) ([8f5417f](https://github.com/ApenasGabs/meuestoque/commit/8f5417fa703768b144b81c9a92f33f383e5bcd8f))
+* **review:** endereca achados de seguranca SQL, scanner NFC-e fallback, desconto sem preco e delta freezer/adega (Refs [#167](https://github.com/ApenasGabs/meuestoque/issues/167)) ([2c916e4](https://github.com/ApenasGabs/meuestoque/commit/2c916e426a78109985b91f486416d45b030d8c58))
+* **ux:** ajusta responsividade mobile, alvos de toque e testId nos drawers (Refs [#167](https://github.com/ApenasGabs/meuestoque/issues/167)) ([42fd10e](https://github.com/ApenasGabs/meuestoque/commit/42fd10e8120a7910a9be29f85fdebec2489f0229))
+
+### 📚 Documentation
+
+* **design:** corrigir badge Novo, acentos tokens-guia e Hub links (APE-3052) ([c8c788b](https://github.com/ApenasGabs/meuestoque/commit/c8c788b00dccc45e56d18dae17df85c75e24e6c6)), closes [#15803D](https://github.com/ApenasGabs/meuestoque/issues/15803D)
+* **design:** corrigir protótipos APE-2982/83/84 após revisão Kraken Lens (APE-3052) ([920cba2](https://github.com/ApenasGabs/meuestoque/commit/920cba20faf73c00981a3224526120a4d9ae5945)), closes [#FEF2F2](https://github.com/ApenasGabs/meuestoque/issues/FEF2F2) [#7F1D1D](https://github.com/ApenasGabs/meuestoque/issues/7F1D1D) [#FCA5A5](https://github.com/ApenasGabs/meuestoque/issues/FCA5A5)
+* **design:** re-exportar screenshots e atualizar Hub v6 (APE-3052) ([ceec6fd](https://github.com/ApenasGabs/meuestoque/commit/ceec6fde3f36ae24c24484e05155d5e48682bdf9))
+* **design:** sanear protótipos estoque-arquivar, alertas-validade e historico-retroativo (APE-3052) ([3fe7586](https://github.com/ApenasGabs/meuestoque/commit/3fe7586494d2d70bc2b32a06623d63d205c738a9))
+* **design:** sanear todos os apontamentos Kraken Lens nos 3 protótipos e Hub (APE-3052) ([ba254aa](https://github.com/ApenasGabs/meuestoque/commit/ba254aa34a0bfc03736c2161f975ab40fb2a9de9))
+
 ## [1.56.0](https://github.com/ApenasGabs/meuestoque/compare/v1.55.0...v1.56.0) (2026-12-31)
 
 ### ✨ Features

@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.57.0",
+    "date": "2026-12-31",
+    "features": [
+      "**compras:** unifica destino estoque/congelados/adega, descontos e inclusao retroativa e melhorias na NFC-e (Refs [#167](https://github.com/ApenasGabs/meuestoque/issues/167))"
+    ],
+    "fixes": [
+      "**review:** corrige desconto em mark_item_as_bought, reset do NfceReviewDrawer e primitivas UI (Refs [#167](https://github.com/ApenasGabs/meuestoque/issues/167))",
+      "**review:** endereca achados de seguranca SQL, scanner NFC-e fallback, desconto sem preco e delta freezer/adega (Refs [#167](https://github.com/ApenasGabs/meuestoque/issues/167))",
+      "**ux:** ajusta responsividade mobile, alvos de toque e testId nos drawers (Refs [#167](https://github.com/ApenasGabs/meuestoque/issues/167))"
+    ]
+  },
+  {
     "version": "1.56.0",
     "date": "2026-12-31",
     "features": [
@@ -160,14 +172,6 @@
     "features": [],
     "fixes": [
       "**e2e:** increase timeout when dismissing app-updates-modal"
-    ]
-  },
-  {
-    "version": "1.46.1",
-    "date": "2026-12-23",
-    "features": [],
-    "fixes": [
-      "**e2e:** dismiss app-updates-modal if visible in auth-and-core-flow"
     ]
   }
 ]
