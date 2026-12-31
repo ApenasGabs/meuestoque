@@ -90,12 +90,24 @@
   --archive-surface-hover: #c7d2fe;
   --archive-text: #3730a3;
   --archive-border: #c7d2fe;
+  --sync-offline-bg: #fffbeb;
+  --sync-offline-text: #92400e;
+  --sync-syncing-bg: #eff6ff;
+  --sync-syncing-text: #1e40af;
+  --sync-synced-bg: #f0fdf4;
+  --sync-synced-text: #166534;
+  --sync-error-bg: #fef2f2;
+  --sync-error-text: #991b1b;
+  --offline-banner-bg: #fef3c7;
+  --offline-banner-text: #1f2937;
+  --offline-banner-accent: #d97706;
 }
 
 [data-theme="dark"],
 [data-theme="synthwave"],
 [data-theme="halloween"],
 [data-theme="forest"],
+[data-theme="aqua"],
 [data-theme="black"],
 [data-theme="luxury"],
 [data-theme="dracula"],
@@ -108,6 +120,17 @@
   --archive-surface-hover: #312e81;
   --archive-text: #a5b4fc;
   --archive-border: #312e81;
+  --sync-offline-bg: #451a03;
+  --sync-offline-text: #fde68a;
+  --sync-syncing-bg: #1e3a8a;
+  --sync-syncing-text: #bfdbfe;
+  --sync-synced-bg: #14532d;
+  --sync-synced-text: #bbf7d0;
+  --sync-error-bg: #7f1d1d;
+  --sync-error-text: #fecaca;
+  --offline-banner-bg: #451a03;
+  --offline-banner-text: #fef3c7;
+  --offline-banner-accent: #f59e0b;
 }
 
 @layer utilities {
@@ -126,6 +149,10 @@
   .archive-chip:hover:not(:disabled) {
     background-color: var(--archive-surface-hover);
   }
+}
+
+[data-offline-banner-visible="true"] .toast.toast-top {
+  top: 7rem;
 }
 
 /*

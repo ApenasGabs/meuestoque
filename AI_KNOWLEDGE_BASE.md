@@ -43,6 +43,54 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (31/12/2026) Indicador Visual de Sincronização (4 Estados), Banner Offline e E2E PWA (GH #150 / APE-2988)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A[ComprasWebShell.tsx] -->|initSyncListeners + estado reativo| B[useSyncStore]
+    B -->|IndexedDB meuestoque-offline-db| C[offlineQueue.ts]
+    A -->|Navbar direita| D[SyncIndicatorChip]
+    D -->|onRetry no estado error| B
+    A -->|Sticky sob Navbar| E[OfflineBanner]
+    E -->|onDismiss| B
+    F[SessionBootstrap.tsx / ListPageNew.tsx] -->|Fallback cache / erro de rede| B
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/index.css` | Tokens CSS semânticos Light/Dark (`--sync-*-bg`, `--sync-*-text`, `--offline-banner-*`) WCAG AA (≥ 7.0:1) e ajuste de offset de toasts quando o banner offline está visível |
+| `src/components/SyncIndicatorChip/SyncIndicatorChip.tsx` + `.test.tsx` | Chip compacto (32×28px mobile / 136×28px tablet+desktop, área de toque ≥ 44×44px) com ícones SVG vetoriais dos 4 estados (`offline`, `syncing`, `synced`, `error`) e botão de retentativa manual no estado `error` |
+| `src/components/OfflineBanner/OfflineBanner.tsx` + `.test.tsx` | Banner sticky não bloqueante (44px) abaixo da Navbar quando `!isOnline && pendingCount > 0 && !dismissed`, com contagem singular/plural e botão dismiss transparente (≥ 44×44px) |
+| `src/stores/syncStore.ts` + `src/stores/__tests__/syncStore.test.ts` | Estado `bannerDismissed` com reset automático na reconexão ou fila zerada, `dismissOfflineBanner()` e recuperação via `focus`/`visibilitychange`/probe periódico após reload offline |
+| `src/ComprasWebShell.tsx` + `src/ComprasWebShell.test.tsx` | Integra `SyncIndicatorChip` na `Navbar`, `OfflineBanner` abaixo da `Navbar`, listeners dos domínios (`stock`, `freezer`, `beverage`) e proteção do contador de lista offline |
+| `src/components/SessionBootstrap.tsx` | Desacopla `restoreGroupContext` do lock GoTrue e aplica fast-path offline quando há snapshot persistido em grupo |
+| `src/pages/ListPageNew.tsx` | Sinaliza `useSyncStore.getState().markOffline()` em falhas de rede ao carregar/garantir lista ativa |
+| `e2e/scenarios/offline-sync.spec.ts` | Cenários Playwright `OFF-01` (`setOffline(true)` -> mutação -> reload -> `setOffline(false)` -> sync automático) e `OFF-02` (falha HTTP 500 -> estado `error` -> retentativa manual) |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (Visibilidade no Shell): SyncIndicatorChip e OfflineBanner só aparecem quando ready && Boolean(userId) (sessão autenticada).
+REGRA 2 (Estados do Chip):
+  - offline: âmbar (sem conexão), role="status"
+  - syncing: azul com ícone giratório, role="status"
+  - synced: verde, role="status"
+  - error: vermelho, button interativo acionando useSyncStore.syncNow() para retentativa manual
+REGRA 3 (OfflineBanner): Exibido apenas quando !isOnline && pendingCount > 0 && !bannerDismissed; bannerDismissed é resetado ao reconectar ou esvaziar a fila.
+REGRA 4 (Bootstrap & Reload Offline): SessionBootstrap libera lock de auth e usa snapshot persistido quando !isNavigatorOnline(); ListPageNew e syncStore preservam mutações da fila IndexedDB entre reloads.
+```
+
+#### Comportamento
+- Na `Navbar`, o `SyncIndicatorChip` exibe apenas ícone em `< 768px` (área de toque `44×44px`) e ícone + rótulo em `≥ 768px`, sempre posicionado à esquerda do botão de `Alarmes`.
+- Ao ficar offline com mutações pendentes na fila IndexedDB, o `OfflineBanner` aparece fixo abaixo da `Navbar` exibindo a contagem de ações pendentes e permite dispensá-lo sem bloquear a navegação.
+- Ao voltar online (evento `online`, `focus`/`visibilitychange` ou probe de reconexão), o `useSyncStore` executa `syncNow()`, atualiza os domínios afetados e transita para `synced` (ou `error` com retry manual ao clicar no chip em caso de falha).
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (92 arquivos / 652 testes)
+- [x] `npm run build` e `npm run build:server` concluídos sem erros (PWA Service Worker gerado em `dist/sw.js`)
+
 ### 📝 (30/12/2026) UI de Arquivamento e Restauração no Estoque + Bulk Mode (GH #151 / APE-2989)
 
 #### Arquitetura

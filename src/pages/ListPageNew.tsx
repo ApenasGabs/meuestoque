@@ -165,6 +165,7 @@ export const ListPageNew = (): ReactElement => {
         if (!isOfflineOrNetworkError(loadError)) {
           throw loadError;
         }
+        useSyncStore.getState().markOffline();
         baseItems = getCachedListItems(targetListId);
       }
     }
@@ -212,6 +213,7 @@ export const ListPageNew = (): ReactElement => {
             if (!activeListId || !isOfflineOrNetworkError(ensureError)) {
               throw ensureError;
             }
+            useSyncStore.getState().markOffline();
           }
         }
         if (!mounted) return;

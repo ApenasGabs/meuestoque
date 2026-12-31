@@ -172,4 +172,53 @@ describe("useSyncStore (4 estados reativos e replay online/manual)", () => {
 
     cleanup();
   });
+
+  it("reseta bannerDismissed ao reconectar ou zerar fila", async () => {
+    setOnlineStatus(false);
+    useSyncStore.getState().markOffline();
+    useSyncStore.getState().dismissOfflineBanner();
+    expect(useSyncStore.getState().bannerDismissed).toBe(true);
+
+    setOnlineStatus(true);
+    useSyncStore.getState().markSynced();
+    expect(useSyncStore.getState().bannerDismissed).toBe(false);
+  });
+
+  it("recupera fila offline via focus/probe quando navigator.onLine reinicia como true após reload offline", async () => {
+    setOnlineStatus(false);
+    await enqueueOfflineMutation({
+      domain: "list",
+      type: "list.addItem",
+      entityKey: "list:i-focus",
+      payload: {
+        id: "i-focus",
+        listId: "list-1",
+        nome: "Leite",
+        quantidade: "1 L",
+        categoria: "Laticínios",
+      },
+    });
+
+    setOfflineSyncExecutorForTests(async () => {
+      throw new Error("Failed to fetch");
+    });
+
+    const cleanup = useSyncStore.getState().initSyncListeners();
+    await vi.waitFor(() => {
+      expect(useSyncStore.getState().pendingCount).toBe(1);
+      expect(useSyncStore.getState().status).toBe("offline");
+    });
+
+    // Simula navegador voltando com conectividade real sem disparar evento "online"
+    setOnlineStatus(true);
+    setOfflineSyncExecutorForTests(async () => {});
+    window.dispatchEvent(new Event("focus"));
+
+    await vi.waitFor(() => {
+      expect(useSyncStore.getState().status).toBe("synced");
+      expect(useSyncStore.getState().pendingCount).toBe(0);
+    });
+
+    cleanup();
+  });
 });

@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComprasWebShell } from "./ComprasWebShell";
 import * as useIsDesktopModule from "./hooks/useIsDesktop";
 import { useAuthStore } from "./stores/authStore";
@@ -8,6 +8,7 @@ import { useBeverageStore } from "./stores/beverageStore";
 import { useFreezerStore } from "./stores/freezerStore";
 import { useGroupStore } from "./stores/groupStore";
 import { useSessionStore } from "./stores/sessionStore";
+import { useSyncStore } from "./stores/syncStore";
 
 vi.mock("./pages/ListPageNew", () => ({
   ListPageNew: () => <div data-testid="mock-list-page">Lista</div>,
@@ -63,7 +64,21 @@ describe("ComprasWebShell 5-tab navigation", () => {
     useGroupStore.getState().setGroup("group-1", "Casa", "ABC123");
     useFreezerStore.getState().clearFreezer();
     useBeverageStore.getState().clearBeverages();
+    useSyncStore.getState().resetSyncState();
     vi.spyOn(useIsDesktopModule, "useIsDesktop").mockReturnValue(false);
+  });
+
+  const originalSyncActions = {
+    initSyncListeners: useSyncStore.getState().initSyncListeners,
+    syncNow: useSyncStore.getState().syncNow,
+  };
+
+  afterEach(() => {
+    useSyncStore.setState({
+      initSyncListeners: originalSyncActions.initSyncListeners,
+      syncNow: originalSyncActions.syncNow,
+    });
+    useSyncStore.getState().resetSyncState();
   });
 
   it("exibe 5 abas na barra inferior mobile com data-testid único e badge de alerta na Adega", async () => {
@@ -116,5 +131,78 @@ describe("ComprasWebShell 5-tab navigation", () => {
 
     expect(screen.getAllByTestId("nav-adega")).toHaveLength(1);
     expect(screen.getByTestId("nav-adega")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("integra SyncIndicatorChip (4 estados + retry) e OfflineBanner dismissível no shell autenticado", () => {
+    const syncNowSpy = vi.fn().mockResolvedValue({
+      status: "synced",
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+      remaining: 0,
+      lastError: null,
+    });
+    const initSyncListenersSpy = vi.fn().mockReturnValue(() => undefined);
+
+    useSyncStore.setState({
+      status: "offline",
+      pendingCount: 2,
+      isOnline: false,
+      bannerDismissed: false,
+      lastError: null,
+      initSyncListeners: initSyncListenersSpy,
+      syncNow: syncNowSpy,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/list"]}>
+        <ComprasWebShell />
+      </MemoryRouter>,
+    );
+
+    expect(initSyncListenersSpy).toHaveBeenCalledTimes(1);
+    const chip = screen.getByTestId("sync-indicator-chip");
+    expect(chip).toHaveAttribute("data-sync-status", "offline");
+    expect(screen.getByTestId("offline-banner")).toHaveTextContent(
+      "Offline \u00b7 2 ações pendentes",
+    );
+
+    fireEvent.click(screen.getByTestId("offline-banner-dismiss"));
+    expect(screen.queryByTestId("offline-banner")).not.toBeInTheDocument();
+
+    act(() => {
+      useSyncStore.setState({
+        status: "error",
+        isOnline: true,
+        pendingCount: 1,
+        lastError: "Erro 500",
+      });
+    });
+
+    const retryChip = screen.getByRole("button", { name: /Erro de Sync/i });
+    expect(retryChip).toHaveAttribute("data-sync-status", "error");
+    fireEvent.click(retryChip);
+    expect(syncNowSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("oculta SyncIndicatorChip e OfflineBanner quando usuário não está autenticado", () => {
+    useAuthStore.getState().clearUser();
+    useGroupStore.getState().clearAllGroupState();
+    useSyncStore.setState({
+      status: "offline",
+      pendingCount: 3,
+      isOnline: false,
+      bannerDismissed: false,
+      initSyncListeners: vi.fn().mockReturnValue(() => undefined),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/login"]}>
+        <ComprasWebShell />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId("sync-indicator-chip")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("offline-banner")).not.toBeInTheDocument();
   });
 });

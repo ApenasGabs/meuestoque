@@ -5,8 +5,10 @@ import { SuggestionNotificationModal } from "./components/SuggestionNotification
 import { Button } from "./components/Button/Button";
 import { Footer } from "./components/Footer/Footer";
 import { Navbar } from "./components/Navbar/Navbar";
+import { OfflineBanner } from "./components/OfflineBanner/OfflineBanner";
 import { PriceAlarmsDrawer } from "./components/PriceAlarmsDrawer/PriceAlarmsDrawer";
 import { PublicOnly, RequireAuth, RequireGroup } from "./components/RouteGuards";
+import { SyncIndicatorChip } from "./components/SyncIndicatorChip/SyncIndicatorChip";
 import { Toast } from "./components/Toast/Toast";
 import { useAppTitleSync } from "./hooks/useAppTitleSync";
 import { usePriceAlarmMonitor } from "./hooks/usePriceAlarmMonitor";
@@ -123,6 +125,13 @@ export const ComprasWebShell = () => {
   const expiryAlertHours = useExpiryAlertStore((state) => state.expiryAlertHours);
   const fetchExpiryAlertPreferences = useExpiryAlertStore((state) => state.fetchPreferences);
   const clearExpiryAlertPreferences = useExpiryAlertStore((state) => state.clearPreferences);
+  const syncStatus = useSyncStore((state) => state.status);
+  const syncPendingCount = useSyncStore((state) => state.pendingCount);
+  const isOnline = useSyncStore((state) => state.isOnline);
+  const syncLastError = useSyncStore((state) => state.lastError);
+  const offlineBannerDismissed = useSyncStore((state) => state.bannerDismissed);
+  const dismissOfflineBanner = useSyncStore((state) => state.dismissOfflineBanner);
+  const syncNow = useSyncStore((state) => state.syncNow);
   const unreadAlarmCount = groupId
     ? priceAlarmNotifications.filter((n) => n.groupId === groupId && !n.read).length
     : 0;
@@ -177,12 +186,14 @@ export const ComprasWebShell = () => {
     }
 
     const fetchCount = async () => {
-      const { count } = await supabase
+      const { count, error: countError } = await supabase
         .from("items")
         .select("*", { count: "exact", head: true })
         .eq("list_id", listId)
         .eq("comprado", false);
-      setInListCount(count ?? 0);
+      if (!countError && count !== null) {
+        setInListCount(count);
+      }
     };
 
     void fetchCount();
@@ -347,13 +358,25 @@ export const ComprasWebShell = () => {
     stockItems,
   });
 
+  const showOfflineBanner =
+    showPrivateActions && !isOnline && syncPendingCount > 0 && !offlineBannerDismissed;
+
   return (
     <div
+      data-offline-banner-visible={showOfflineBanner ? "true" : undefined}
       className={`min-h-screen bg-base-200 flex flex-col ${
         showPrivateActions && !isDesktop ? "pb-[calc(4.5rem_+_env(safe-area-inset-bottom))]" : ""
       }`.trim()}
     >
       <Navbar title={appTitle} center={desktopNavigation}>
+        {showPrivateActions && (
+          <SyncIndicatorChip
+            status={syncStatus}
+            pendingCount={syncPendingCount}
+            lastError={syncLastError}
+            onRetry={() => void syncNow()}
+          />
+        )}
         {showPrivateActions && groupId && (
           <Button
             type="button"
@@ -377,6 +400,15 @@ export const ComprasWebShell = () => {
           </Button>
         )}
       </Navbar>
+
+      {showPrivateActions && (
+        <OfflineBanner
+          isOnline={isOnline}
+          pendingCount={syncPendingCount}
+          dismissed={offlineBannerDismissed}
+          onDismiss={dismissOfflineBanner}
+        />
+      )}
 
       <Toast
         visible={Boolean(activeAlarmToastMessage)}
