@@ -50,6 +50,15 @@ const isMissingRpcFunctionError = (error: unknown, rpcName: string): boolean => 
   );
 };
 import { toUnit } from "../../types/inventory.types";
+import {
+  extractStockProductIdentity,
+  isSameStockBaseProduct,
+} from "../../domain/stockProductIdentity";
+import {
+  computeDominantPackEquivalence,
+  summarizeActiveBrandsFromLots,
+  type PackLotInput,
+} from "../../domain/packEquivalence";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -192,10 +201,57 @@ export const extractPackageSpec = (
   return null;
 };
 
+const VARIANT_CONFLICT_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
+  ["integral", "branco", "parboilizado", "arboreo", "desnatado", "semidesnatado"],
+  ["preto", "carioca", "fradinho", "jalo", "rajado"],
+  ["tipo 1", "tipo 2", "tipo 3"],
+  ["tradicional", "extraforte", "descafeinado"],
+  ["refinado", "cristal", "demerara", "mascavo", "confeiteiro"],
+];
+
+const hasStockVariantConflict = (nameA: string, nameB: string): boolean => {
+  const normA = normalizeStockNameForComparison(nameA);
+  const normB = normalizeStockNameForComparison(nameB);
+  if (!normA || !normB) return false;
+
+  const extractMarkers = (norm: string): Set<string> => {
+    const markers = new Set<string>();
+    const expanded = norm
+      .replace(/\bint\b/g, "integral")
+      .replace(/\bdesn(?:at)?\b/g, "desnatado")
+      .replace(/\bsemidesn\b/g, "semidesnatado")
+      .replace(/\btrad\b/g, "tradicional");
+
+    for (const group of VARIANT_CONFLICT_GROUPS) {
+      for (const variant of group) {
+        const regex = new RegExp(`\\b${variant.replace(/\s+/g, "\\s+")}\\b`);
+        if (regex.test(expanded)) {
+          markers.add(variant);
+        }
+      }
+    }
+    return markers;
+  };
+
+  const markersA = extractMarkers(normA);
+  const markersB = extractMarkers(normB);
+
+  for (const group of VARIANT_CONFLICT_GROUPS) {
+    const inA = group.filter((v) => markersA.has(v));
+    const inB = group.filter((v) => markersB.has(v));
+    if (inA.length > 0 && inB.length > 0 && !inA.some((v) => inB.includes(v))) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /**
  * Calcula a similaridade entre dois nomes de itens de estoque (0 a 1).
- * Compara tokens normalizados e penaliza grandezas físicas ou embalagens incompatíveis
- * (ex: 20 unidades vs 5 dúzias, 397g vs 1kg).
+ * Compara tokens normalizados, agrupa itens do mesmo produto base com marcas distintas
+ * (ex: "Arroz Tipo 1 Camil 5kg" vs "Arroz Tipo 1 Tio João 1kg"), bloqueia conflitos
+ * de variante (ex: "Arroz Tipo 1" vs "Arroz Integral") e penaliza embalagens divergentes
+ * quando não há marca envolvida (ex: "20 unidades" vs "5 dúzias").
  *
  * @param nameA - Primeiro nome de item para comparação
  * @param nameB - Segundo nome de item para comparação
@@ -206,6 +262,20 @@ export const computeStockNameSimilarity = (nameA: string, nameB: string): number
   const normB = normalizeStockNameForComparison(nameB);
   if (!normA || !normB) return 0;
   if (normA === normB) return 1;
+
+  if (hasStockVariantConflict(nameA, nameB)) {
+    return 0.2;
+  }
+
+  const identityA = extractStockProductIdentity(nameA);
+  const identityB = extractStockProductIdentity(nameB);
+  if (
+    (identityA.brand !== null || identityB.brand !== null) &&
+    identityA.normalizedBaseKey &&
+    identityA.normalizedBaseKey === identityB.normalizedBaseKey
+  ) {
+    return 0.96;
+  }
 
   // Penalizar a similaridade quando ambos os nomes especificarem grandezas numéricas ou unidades incompatíveis (ex: 20 unidades vs 5 duzias, 397g vs 1kg)
   const specA = extractPackageSpec(nameA);
@@ -463,11 +533,77 @@ export const registerStockTools = (server: unknown) => {
             )
           : filteredByArchive;
 
-      const filteredRows = filteredByStatus.filter((item) =>
-        matchesSearchQuery(typedArgs.search, item.nome, item.categoria),
-      );
+      type StockLotEntry = PackLotInput & {
+        id: string;
+        stock_item_id: string;
+        custo_unitario?: number | null;
+        data_validade?: string | null;
+      };
+
+      const loadLotsForStockIds = async (
+        ids: string[],
+      ): Promise<
+        | { lotsMap: Map<string, StockLotEntry[]> }
+        | { errorResult: ReturnType<typeof mcpDatabaseErrorResult> }
+      > => {
+        const map = new Map<string, StockLotEntry[]>();
+        if (ids.length === 0 || typeof supabase.from !== "function") return { lotsMap: map };
+        const lotsTable = supabase.from("stock_lots") as unknown as {
+          select?: (cols: string) => {
+            in?: (col: string, vals: string[]) => Promise<{ data?: unknown; error?: unknown }>;
+          };
+        };
+        if (!lotsTable || typeof lotsTable.select !== "function") return { lotsMap: map };
+
+        const fullCols =
+          "id, stock_item_id, marca, nome_original, ean, pack_size, pack_unit, pack_label, quantidade_inicial, quantidade_restante, unidade, custo_unitario, data_compra, data_validade, created_at";
+        const selectQuery = lotsTable.select(fullCols);
+        if (!selectQuery || typeof selectQuery.in !== "function") return { lotsMap: map };
+
+        const res = await selectQuery.in("stock_item_id", ids);
+        if (res?.error) {
+          return {
+            errorResult: mcpDatabaseErrorResult(
+              "get_stock_items.lots",
+              "Falha ao carregar lotes dos itens de estoque.",
+              res.error,
+            ),
+          };
+        }
+
+        if (Array.isArray(res?.data)) {
+          for (const lot of res.data as StockLotEntry[]) {
+            if (!lot?.stock_item_id) continue;
+            const list = map.get(lot.stock_item_id) ?? [];
+            list.push(lot);
+            map.set(lot.stock_item_id, list);
+          }
+        }
+        return { lotsMap: map };
+      };
+
+      let searchLotsMap = new Map<string, StockLotEntry[]>();
+      if (typedArgs.search && filteredByStatus.length > 0) {
+        const lotsResult = await loadLotsForStockIds(filteredByStatus.map((i) => i.id));
+        if ("errorResult" in lotsResult) return lotsResult.errorResult;
+        searchLotsMap = lotsResult.lotsMap;
+      }
+
+      const filteredRows = filteredByStatus.filter((item) => {
+        const brandTerms = (searchLotsMap.get(item.id) ?? [])
+          .flatMap((lot) => [lot.marca, (lot as { nome_original?: string | null }).nome_original])
+          .filter((v): v is string => typeof v === "string" && v.length > 0);
+        return matchesSearchQuery(typedArgs.search, item.nome, item.categoria, ...brandTerms);
+      });
+
       const paged = paginateItems(filteredRows, typedArgs.limit, typedArgs.offset);
       const isCompact = typedArgs.compact !== false;
+      let pagedLotsMap = searchLotsMap;
+      if (searchLotsMap.size === 0) {
+        const lotsResult = await loadLotsForStockIds(paged.items.map((item) => item.id));
+        if ("errorResult" in lotsResult) return lotsResult.errorResult;
+        pagedLotsMap = lotsResult.lotsMap;
+      }
       const profileNames = !isCompact
         ? await loadMcpProfileNamesByIds(
             supabase,
@@ -487,16 +623,58 @@ export const registerStockTools = (server: unknown) => {
             if (item.archived_at) {
               compactItem.archived_at = item.archived_at;
             }
+            const itemLots = pagedLotsMap.get(item.id) ?? [];
+            if (itemLots.length > 0) {
+              const eq = computeDominantPackEquivalence(
+                item.quantidade ?? 0,
+                item.unidade ?? "Un",
+                itemLots,
+              );
+              const marcas = summarizeActiveBrandsFromLots(itemLots, item.unidade ?? "Un");
+              compactItem.equivalencia_texto = eq.displayText;
+              if (eq.dominantPackSize !== null) {
+                compactItem.pacote_predominante = {
+                  pack_size: eq.dominantPackSize,
+                  pack_unit: eq.dominantPackUnit,
+                  pack_label: eq.dominantPackLabel,
+                  aproximado: eq.isApproximate,
+                };
+              }
+              if (marcas.length > 0) {
+                compactItem.marcas = marcas;
+              }
+            }
             return compactItem;
           })
-        : paged.items.map((item) =>
-            item.updated_by
+        : paged.items.map((item) => {
+            const itemLots = pagedLotsMap.get(item.id) ?? [];
+            const baseItem: Record<string, unknown> = item.updated_by
               ? {
                   ...item,
                   updated_by_name: profileNames.get(item.updated_by) ?? null,
                 }
-              : item,
-          );
+              : { ...item };
+            if (itemLots.length > 0) {
+              const eq = computeDominantPackEquivalence(
+                item.quantidade ?? 0,
+                item.unidade ?? "Un",
+                itemLots,
+              );
+              baseItem.equivalencia_texto = eq.displayText;
+              baseItem.pacote_predominante =
+                eq.dominantPackSize !== null
+                  ? {
+                      pack_size: eq.dominantPackSize,
+                      pack_unit: eq.dominantPackUnit,
+                      pack_label: eq.dominantPackLabel,
+                      aproximado: eq.isApproximate,
+                    }
+                  : null;
+              baseItem.marcas = summarizeActiveBrandsFromLots(itemLots, item.unidade ?? "Un");
+              baseItem.lotes = itemLots;
+            }
+            return baseItem;
+          });
 
       return mcpJsonResult({
         total: paged.total,
@@ -522,6 +700,13 @@ export const registerStockTools = (server: unknown) => {
       inputSchema: z.object({
         group_id: z.string().optional().describe(GROUP_ID_DESCRIPTION),
         item_id: z.string().uuid().optional().describe("ID de um único item de estoque a dar baixa"),
+        lot_id: z
+          .string()
+          .uuid()
+          .optional()
+          .describe(
+            "UUID opcional de um lote específico (stock_lots.id) para dar baixa diretamente nessa marca/lote em vez do FIFO automático",
+          ),
         item_ids: z
           .array(z.string().uuid())
           .min(1)
@@ -541,6 +726,11 @@ export const registerStockTools = (server: unknown) => {
           .array(
             z.object({
               item_id: z.string().uuid().describe("ID do item"),
+              lot_id: z
+                .string()
+                .uuid()
+                .optional()
+                .describe("UUID opcional do lote específico a consumir neste item"),
               quantidade: z.number().positive().max(100000).optional().describe("Quantidade a baixar"),
               consumir_tudo: z
                 .boolean()
@@ -582,22 +772,41 @@ export const registerStockTools = (server: unknown) => {
         }
       }
 
-      type TargetConsumeItem = { item_id: string; quantidade?: number; consumir_tudo: boolean };
+      type TargetConsumeItem = {
+        item_id: string;
+        lot_id?: string;
+        quantidade?: number;
+        consumir_tudo: boolean;
+      };
       let targets: TargetConsumeItem[] = [];
 
       const rawItens = (
         args as {
-          itens?: Array<{ item_id: string; quantidade?: number; consumir_tudo?: boolean }>;
+          itens?: Array<{
+            item_id: string;
+            lot_id?: string;
+            quantidade?: number;
+            consumir_tudo?: boolean;
+          }>;
         }
       ).itens;
       const rawItemIds = (args as { item_ids?: string[] }).item_ids;
       const rawItemId = (args as { item_id?: string }).item_id;
+      const globalLotId = (args as { lot_id?: string }).lot_id;
       const globalConsumirTudo = Boolean((args as { consumir_tudo?: boolean }).consumir_tudo);
       const globalQuantidade = (args as { quantidade?: number }).quantidade;
+
+      if (globalLotId && Array.isArray(rawItemIds) && rawItemIds.length > 0) {
+        return mcpErrorResult(
+          "INVALID_INPUT",
+          "Não informe 'lot_id' global junto com 'item_ids'. Para múltiplos lotes/itens, utilize o array 'itens'.",
+        );
+      }
 
       if (Array.isArray(rawItens) && rawItens.length > 0) {
         targets = rawItens.map((it) => ({
           item_id: it.item_id,
+          lot_id: it.lot_id,
           quantidade: it.quantidade,
           consumir_tudo: Boolean(it.consumir_tudo ?? globalConsumirTudo),
         }));
@@ -611,6 +820,7 @@ export const registerStockTools = (server: unknown) => {
         targets = [
           {
             item_id: rawItemId,
+            lot_id: globalLotId,
             quantidade: globalQuantidade,
             consumir_tudo: globalConsumirTudo,
           },
@@ -624,12 +834,13 @@ export const registerStockTools = (server: unknown) => {
         );
       }
 
-      // Consolidar e deduplicar targets por item_id
+      // Consolidar e deduplicar targets por item_id + lot_id
       const consolidatedMap = new Map<string, TargetConsumeItem>();
       for (const t of targets) {
-        const existing = consolidatedMap.get(t.item_id);
+        const key = `${t.item_id}::${t.lot_id ?? ""}`;
+        const existing = consolidatedMap.get(key);
         if (!existing) {
-          consolidatedMap.set(t.item_id, { ...t });
+          consolidatedMap.set(key, { ...t });
         } else {
           existing.consumir_tudo = existing.consumir_tudo || t.consumir_tudo;
           if (!existing.consumir_tudo) {
@@ -647,6 +858,9 @@ export const registerStockTools = (server: unknown) => {
         if (!UUID_REGEX.test(t.item_id)) {
           return mcpErrorResult("INVALID_INPUT", "Todos os IDs de itens informados devem ser UUIDs válidos.");
         }
+        if (t.lot_id !== undefined && !UUID_REGEX.test(t.lot_id)) {
+          return mcpErrorResult("INVALID_INPUT", "Todos os 'lot_id' informados devem ser UUIDs válidos.");
+        }
         if (!t.consumir_tudo && (!t.quantidade || t.quantidade <= 0)) {
           return mcpErrorResult(
             "INVALID_INPUT",
@@ -659,10 +873,14 @@ export const registerStockTools = (server: unknown) => {
         id: string;
         group_id: string;
         nome: string;
+        categoria?: string | null;
         quantidade: number;
+        quantidade_minima?: number | null;
         unidade?: string;
         data_validade?: string | null;
         data_validade_alerta?: string | null;
+        auto_adicionar_lista?: boolean | null;
+        na_lista?: boolean | null;
       };
 
       const targetIds = Array.from(new Set(targets.map((t) => t.item_id)));
@@ -670,7 +888,9 @@ export const registerStockTools = (server: unknown) => {
       if (typeof supabase.from === "function") {
         const { data: dbItems, error: fetchError } = await supabase
           .from("stock_items")
-          .select("id, group_id, nome, quantidade, unidade, data_validade, data_validade_alerta")
+          .select(
+            "id, group_id, nome, categoria, quantidade, quantidade_minima, unidade, data_validade, data_validade_alerta, auto_adicionar_lista, na_lista",
+          )
           .in("id", targetIds);
 
         if (fetchError) {
@@ -834,17 +1054,44 @@ export const registerStockTools = (server: unknown) => {
         const itemNome = item?.nome ?? "Item de estoque";
         const itemUnidade = item?.unidade ?? "Un";
         const currentQty = item ? Number(item.quantidade) || 0 : (target.quantidade ?? 0);
-        const qtyToConsume = target.consumir_tudo ? currentQty : Number(target.quantidade);
+        let qtyToConsume = target.consumir_tudo ? currentQty : Number(target.quantidade);
+
+        if (target.lot_id && target.consumir_tudo && typeof supabase.from === "function") {
+          const lotsTable = supabase.from("stock_lots") as unknown as {
+            select?: (cols: string) => {
+              eq?: (col: string, val: string) => {
+                maybeSingle?: () => Promise<{
+                  data?: { id?: string; stock_item_id?: string; quantidade_restante?: number } | null;
+                  error?: unknown;
+                }>;
+              };
+            };
+          };
+          if (lotsTable && typeof lotsTable.select === "function") {
+            const lotRes = await lotsTable
+              .select("id, stock_item_id, quantidade_restante")
+              .eq?.("id", target.lot_id)
+              ?.maybeSingle?.();
+            if (lotRes?.data && lotRes.data.stock_item_id === target.item_id) {
+              qtyToConsume = Number(lotRes.data.quantidade_restante) || 0;
+            }
+          }
+        }
 
         if (qtyToConsume > 0) {
-          const { error: rpcErr } = await supabase.rpc("consume_stock_fifo", {
+          const rpcPayload: Record<string, unknown> = {
             p_stock_item_id: target.item_id,
             p_quantidade: qtyToConsume,
             p_tipo: effectiveTipo,
             p_observacao: observacao,
             p_origem: "quick_consume",
             p_criado_por: userId,
-          });
+          };
+          if (target.lot_id) {
+            rpcPayload.p_lot_id = target.lot_id;
+          }
+
+          const { error: rpcErr } = await supabase.rpc("consume_stock_fifo", rpcPayload);
 
           if (rpcErr) {
             return mcpDatabaseErrorResult(
@@ -855,9 +1102,12 @@ export const registerStockTools = (server: unknown) => {
           }
         }
 
-        const remaining = target.consumir_tudo ? 0 : Math.max(0, currentQty - qtyToConsume);
-        if ((remaining <= 0 || target.consumir_tudo) && typeof supabase.from === "function") {
-          // Limpa alerta de validade do item que zerou
+        const remaining =
+          target.consumir_tudo && !target.lot_id
+            ? 0
+            : Math.max(0, currentQty - qtyToConsume);
+        if ((remaining <= 0 || (target.consumir_tudo && !target.lot_id)) && typeof supabase.from === "function") {
+          // Limpa alerta de validade apenas quando o saldo consolidado do item zerou
           const { error: updateError } = await supabase
             .from("stock_items")
             .update({
@@ -872,6 +1122,64 @@ export const registerStockTools = (server: unknown) => {
               "Falha ao limpar alertas de validade do item zerado.",
               updateError,
             );
+          }
+        }
+
+        // Auto-lista: adiciona 1 único item sem marca apenas quando a soma consolidada atingir o mínimo
+        if (
+          item?.auto_adicionar_lista === true &&
+          remaining <= (Number(item.quantidade_minima) || 0) &&
+          !item.na_lista &&
+          typeof supabase.from === "function"
+        ) {
+          const listsTable = supabase.from("shopping_lists") as unknown as {
+            select?: (cols: string) => {
+              eq?: (col: string, val: string) => {
+                eq?: (col2: string, val2: boolean) => {
+                  limit?: (n: number) => {
+                    maybeSingle?: () => Promise<{ data?: { id?: string } | null }>;
+                  };
+                };
+              };
+            };
+          };
+          const activeListRes = await listsTable
+            ?.select?.("id")
+            ?.eq?.("group_id", item.group_id)
+            ?.eq?.("ativa", true)
+            ?.limit?.(1)
+            ?.maybeSingle?.();
+
+          const activeListId = activeListRes?.data?.id;
+          if (activeListId) {
+            const baseName = extractStockProductIdentity(item.nome).baseProduct || item.nome;
+            const { data: listItems } = await supabase
+              .from("items")
+              .select("id, nome, produto_base")
+              .eq("list_id", activeListId);
+
+            const alreadyExists = (Array.isArray(listItems) ? listItems : []).some((li) => {
+              const typedLi = li as { nome?: string; produto_base?: string | null };
+              return isSameStockBaseProduct(typedLi.produto_base || typedLi.nome || "", baseName);
+            });
+
+            if (!alreadyExists) {
+              await supabase.from("items").insert({
+                list_id: activeListId,
+                nome: baseName,
+                marca: null,
+                produto_base: baseName,
+                quantidade: "1 un",
+                categoria: item.categoria ?? "Outros",
+                comprado: false,
+                criado_por: userId,
+              });
+            }
+
+            await supabase
+              .from("stock_items")
+              .update({ na_lista: true })
+              .eq("id", target.item_id);
           }
         }
 
@@ -1367,6 +1675,32 @@ export const registerStockTools = (server: unknown) => {
           .boolean()
           .default(false)
           .describe("Se true, adiciona automaticamente na lista de compras ao atingir o mínimo"),
+        marca: z
+          .string()
+          .max(120)
+          .optional()
+          .describe("Marca opcional do lote adquirido (ex: Camil, Namorado, Tio João)"),
+        ean: z
+          .string()
+          .regex(/^\d{8,14}$/, "EAN deve conter entre 8 e 14 dígitos numéricos")
+          .optional()
+          .describe("Código de barras EAN/UPC opcional associado ao lote"),
+        pack_size: z
+          .number()
+          .positive()
+          .max(100000)
+          .optional()
+          .describe("Tamanho do pacote na unidade de estoque (ex: 5 para pacote de 5 kg)"),
+        pack_unit: z
+          .string()
+          .max(20)
+          .optional()
+          .describe("Unidade do pack_size (ex: Kg, g, L, mL, Un)"),
+        pack_label: z
+          .string()
+          .max(40)
+          .optional()
+          .describe("Rótulo da embalagem (ex: pacote, pct, caixa, fardo)"),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -1422,47 +1756,202 @@ export const registerStockTools = (server: unknown) => {
       const autoAdicionarLista = Boolean(
         (args as { auto_adicionar_lista?: boolean }).auto_adicionar_lista,
       );
+      const explicitMarca = (args as { marca?: string }).marca?.trim() || null;
+      const explicitEan = (args as { ean?: string }).ean?.trim() || null;
+      const explicitPackSize = (args as { pack_size?: number }).pack_size ?? null;
+      const explicitPackUnit = (args as { pack_unit?: string }).pack_unit?.trim() || null;
+      const explicitPackLabel = (args as { pack_label?: string }).pack_label?.trim() || null;
+
+      const identity = extractStockProductIdentity(nome, explicitMarca);
+      const baseName = identity.baseProduct || nome;
+      const resolvedMarca = explicitMarca ?? identity.brand ?? null;
+      const resolvedPackSize =
+        explicitPackSize ??
+        (identity.size && toUnit(identity.size.unit) === unidade ? identity.size.value : null);
+      const resolvedPackUnit = explicitPackUnit
+        ? toUnit(explicitPackUnit)
+        : resolvedPackSize
+          ? unidade
+          : null;
+      const resolvedPackLabel = explicitPackLabel ?? (resolvedPackSize ? "pct" : null);
       const today = new Date().toISOString().slice(0, 10);
 
-      const insertPayload = {
-        group_id: groupId,
-        nome,
-        categoria,
-        unidade,
-        quantidade,
-        quantidade_atual: quantidade,
-        quantidade_minima: quantidadeMinima,
-        tamanho_porcao: 1,
-        na_lista: false,
-        auto_adicionar_lista: autoAdicionarLista,
-        consumo_frequencia: "weekly",
-        consumo_valor: 0,
-        data_compra: quantidade > 0 ? today : null,
-        data_validade: effectiveValidade,
-        data_validade_alerta: effectiveValidade,
-        validade_nao_aplica: naoAplica,
+      const stockTable = supabase.from("stock_items") as unknown as {
+        select?: (cols: string) => {
+          eq?: (col: string, val: string) => Promise<{ data?: unknown; error?: unknown }>;
+        };
+        update?: (payload: Record<string, unknown>) => {
+          eq?: (col: string, val: string) => {
+            select?: (cols: string) => {
+              maybeSingle?: () => Promise<{ data?: unknown; error?: unknown }>;
+            };
+          };
+        };
+        insert: (payload: Record<string, unknown>) => {
+          select: (cols: string) => {
+            maybeSingle: () => Promise<{ data?: unknown; error?: unknown }>;
+          };
+        };
       };
 
-      const { data: createdItem, error: insertError } = await supabase
-        .from("stock_items")
-        .insert(insertPayload)
-        .select(
-          "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, data_validade_alerta, validade_nao_aplica, auto_adicionar_lista",
-        )
-        .maybeSingle();
+      let matchedExisting: {
+        id: string;
+        nome: string;
+        unidade: string;
+        quantidade: number;
+        data_validade_alerta?: string | null;
+      } | null = null;
 
-      if (insertError) {
-        return mcpDatabaseErrorResult(
-          "add_stock_item.insert",
-          "Falha ao adicionar item no estoque.",
-          insertError,
-        );
+      if (typeof stockTable.select === "function") {
+        const existingRes = await stockTable
+          .select("id, nome, unidade, quantidade, data_validade_alerta")
+          .eq?.("group_id", groupId);
+        if (!existingRes?.error && Array.isArray(existingRes?.data)) {
+          const found = (
+            existingRes.data as Array<{
+              id: string;
+              nome: string;
+              unidade: string;
+              quantidade: number;
+              data_validade_alerta?: string | null;
+            }>
+          ).find(
+            (row) =>
+              toUnit(row.unidade) === unidade && isSameStockBaseProduct(row.nome, baseName),
+          );
+          matchedExisting = found ?? null;
+        }
       }
 
-      if (quantidade > 0 && createdItem && (createdItem as { id?: string }).id) {
+      let targetItemRecord: Record<string, unknown> | null = null;
+      let targetItemId: string | undefined;
+
+      if (matchedExisting && typeof stockTable.update === "function") {
+        const nextQty = (Number(matchedExisting.quantidade) || 0) + quantidade;
+        const baseUpdate = {
+          quantidade: nextQty,
+          quantidade_atual: nextQty,
+          ...(quantidade > 0 ? { data_compra: today } : {}),
+        };
+        let updateRes = await stockTable
+          .update({
+            ...baseUpdate,
+            archived_at: null,
+          })
+          .eq?.("id", matchedExisting.id)
+          ?.select?.(
+            "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, data_validade_alerta, validade_nao_aplica, auto_adicionar_lista",
+          )
+          ?.maybeSingle?.();
+
+        if (updateRes?.error && isMissingArchivedAtColumnError(updateRes.error)) {
+          updateRes = await stockTable
+            .update(baseUpdate)
+            .eq?.("id", matchedExisting.id)
+            ?.select?.(
+              "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, data_validade_alerta, validade_nao_aplica, auto_adicionar_lista",
+            )
+            ?.maybeSingle?.();
+        }
+
+        if (updateRes?.error) {
+          return mcpDatabaseErrorResult(
+            "add_stock_item.update",
+            "Falha ao consolidar item existente no estoque.",
+            updateRes.error,
+          );
+        }
+        targetItemRecord = (updateRes?.data as Record<string, unknown> | null) ?? {
+          ...matchedExisting,
+          quantidade: nextQty,
+        };
+        targetItemId = matchedExisting.id;
+      } else {
+        const insertPayload = {
+          group_id: groupId,
+          nome: baseName,
+          categoria,
+          unidade,
+          quantidade,
+          quantidade_atual: quantidade,
+          quantidade_minima: quantidadeMinima,
+          tamanho_porcao: 1,
+          na_lista: false,
+          auto_adicionar_lista: autoAdicionarLista,
+          consumo_frequencia: "weekly",
+          consumo_valor: 0,
+          data_compra: quantidade > 0 ? today : null,
+          data_validade: effectiveValidade,
+          data_validade_alerta: effectiveValidade,
+          validade_nao_aplica: naoAplica,
+        };
+
+        const { data: createdItem, error: insertError } = await supabase
+          .from("stock_items")
+          .insert(insertPayload)
+          .select(
+            "id, group_id, nome, categoria, unidade, quantidade, quantidade_minima, data_validade_alerta, validade_nao_aplica, auto_adicionar_lista",
+          )
+          .maybeSingle();
+
+        if (insertError) {
+          return mcpDatabaseErrorResult(
+            "add_stock_item.insert",
+            "Falha ao adicionar item no estoque.",
+            insertError,
+          );
+        }
+
+        targetItemRecord = (createdItem as Record<string, unknown> | null) ?? { ...insertPayload };
+        targetItemId = (createdItem as { id?: string } | null)?.id;
+      }
+
+      let createdLotId: string | null = null;
+      if (quantidade > 0 && targetItemId && typeof supabase.from === "function") {
+        const lotsTable = supabase.from("stock_lots") as unknown as {
+          insert?: (payload: Record<string, unknown>) => {
+            select?: (cols: string) => {
+              maybeSingle?: () => Promise<{ data?: { id?: string } | null; error?: unknown }>;
+            };
+          };
+        };
+
+        if (lotsTable && typeof lotsTable.insert === "function") {
+          const lotInsertPayload = {
+            stock_item_id: targetItemId,
+            quantidade_inicial: quantidade,
+            quantidade_restante: quantidade,
+            unidade,
+            data_compra: today,
+            data_validade: effectiveValidade,
+            created_by: userId,
+            marca: resolvedMarca,
+            nome_original: nome,
+            ean: explicitEan,
+            pack_size: resolvedPackSize,
+            pack_unit: resolvedPackUnit,
+            pack_label: resolvedPackLabel,
+          };
+
+          const lotRes = await lotsTable.insert(lotInsertPayload)?.select?.("id")?.maybeSingle?.();
+          if (lotRes?.error) {
+            return mcpDatabaseErrorResult(
+              "add_stock_item.lot",
+              "Falha ao registrar lote do item no estoque.",
+              lotRes.error,
+            );
+          }
+          if (lotRes?.data?.id) {
+            createdLotId = lotRes.data.id;
+          }
+        }
+      }
+
+      if (quantidade > 0 && targetItemId) {
         const { error: movementError } = await supabase.from("stock_movements").insert({
-          item_id: (createdItem as { id: string }).id,
-          stock_item_id: (createdItem as { id: string }).id,
+          item_id: targetItemId,
+          stock_item_id: targetItemId,
+          ...(createdLotId ? { lot_id: createdLotId } : {}),
           tipo: origemCadastro === "estoque_inicial" ? "estoque_inicial" : "entrada",
           quantidade,
           unidade,
@@ -1483,10 +1972,16 @@ export const registerStockTools = (server: unknown) => {
         }
       }
 
-      const itemSummary = createdItem ?? { ...insertPayload };
+      const itemSummary = targetItemRecord;
       return mcpTextResult(
-        `Item '${nome}' adicionado ao estoque com sucesso.\n${JSON.stringify(itemSummary, null, 2)}`,
-        { ok: true, item: itemSummary },
+        `Item '${baseName}' adicionado ao estoque com sucesso.\n${JSON.stringify(itemSummary, null, 2)}`,
+        {
+          ok: true,
+          item: itemSummary,
+          lot_id: createdLotId,
+          marca: resolvedMarca,
+          matched_existing: Boolean(matchedExisting),
+        },
       );
     },
   );
@@ -2183,10 +2678,12 @@ export const registerStockTools = (server: unknown) => {
           const hasZero = cluster.some((item) => (Number(item.quantidade) || 0) <= 0);
           const possui_item_zerado = hasActive && hasZero;
 
+          const primaryIdentity = extractStockProductIdentity(primary.nome);
           return {
             chave_normalizada:
               tokenizeStockName(primary.nome).join(" ") ||
               normalizeStockNameForComparison(primary.nome),
+            sugestao_nome_base: primaryIdentity.baseProduct || primary.nome,
             sugestao_item_principal_id: primary.id,
             sugestao_item_principal_nome: primary.nome,
             quantidade_total: totalQty,
@@ -2265,6 +2762,12 @@ export const registerStockTools = (server: unknown) => {
           .boolean()
           .default(true)
           .describe("Se true (padrão), soma as quantidades dos itens duplicados ao item alvo"),
+        target_nome: z
+          .string()
+          .min(1)
+          .max(160)
+          .optional()
+          .describe("Novo nome base opcional (sem marca) para o item principal consolidado"),
         dry_run: z
           .boolean()
           .default(false)
@@ -2371,6 +2874,10 @@ export const registerStockTools = (server: unknown) => {
       }
 
       const somarQuantidades = (args as { somar_quantidades?: boolean }).somar_quantidades !== false;
+      const rawTargetNome = (args as { target_nome?: string }).target_nome?.trim();
+      const resolvedTargetNome = rawTargetNome
+        ? extractStockProductIdentity(rawTargetNome).baseProduct || rawTargetNome
+        : undefined;
       const addedQuantity = somarQuantidades
         ? sourceItems.reduce((acc, item) => acc + (Number(item.quantidade) || 0), 0)
         : 0;
@@ -2387,12 +2894,19 @@ export const registerStockTools = (server: unknown) => {
       const earliestValidity = candidateDates[0] ?? null;
 
       if ((args as { dry_run?: boolean }).dry_run) {
+        const preservedBrands = Array.from(
+          new Set(
+            [targetItem, ...sourceItems]
+              .map((it) => extractStockProductIdentity(it.nome).brand)
+              .filter((b): b is string => Boolean(b)),
+          ),
+        );
         return mcpJsonResult({
           dry_run: true,
           action: "merge_stock_items",
           target_item: {
             id: targetItem.id,
-            nome: targetItem.nome,
+            nome: resolvedTargetNome ?? targetItem.nome,
             current_quantity: Number(targetItem.quantidade) || 0,
             final_quantity: finalQuantity,
             final_min_quantity: finalMinQuantity,
@@ -2404,8 +2918,114 @@ export const registerStockTools = (server: unknown) => {
             nome: s.nome,
             quantidade: Number(s.quantidade) || 0,
           })),
+          preserved_brands: preservedBrands,
           somar_quantidades: somarQuantidades,
         });
+      }
+
+      // 0. Preservar marcas e nomes originais nos lotes do item alvo e das origens antes da transferência/renomeação
+      const lotsTable = supabase.from("stock_lots") as unknown as {
+        select?: (cols: string) => {
+          in?: (col: string, vals: string[]) => Promise<{ data?: unknown; error?: unknown }>;
+        };
+        update: (payload: Record<string, unknown>) => {
+          eq?: (col: string, val: string) => Promise<{ error?: unknown }>;
+          in: (col: string, vals: string[]) => Promise<{ error?: unknown }>;
+        };
+        insert?: (payload: Record<string, unknown>) => Promise<{ error?: unknown }>;
+      };
+
+      if (lotsTable && typeof lotsTable.select === "function") {
+        const existingLotsRes = await lotsTable
+          .select("id, stock_item_id, marca, nome_original, pack_size, pack_unit, pack_label")
+          .in?.("stock_item_id", allIds);
+
+        if (existingLotsRes?.error) {
+          return mcpDatabaseErrorResult(
+            "merge_stock_items.fetchLots",
+            "Falha ao consultar lotes para preservação de marcas na mesclagem.",
+            existingLotsRes.error,
+          );
+        }
+
+        const existingLots = Array.isArray(existingLotsRes?.data)
+          ? (existingLotsRes.data as Array<{
+              id: string;
+              stock_item_id: string;
+              marca?: string | null;
+              nome_original?: string | null;
+              pack_size?: number | null;
+              pack_unit?: string | null;
+              pack_label?: string | null;
+            }>)
+          : [];
+
+        const lotsByItem = new Map<string, typeof existingLots>();
+        for (const lot of existingLots) {
+          const list = lotsByItem.get(lot.stock_item_id) ?? [];
+          list.push(lot);
+          lotsByItem.set(lot.stock_item_id, list);
+        }
+
+        for (const item of [targetItem, ...sourceItems]) {
+          const isTarget = item.id === targetItemId;
+          const itemIdentity = extractStockProductIdentity(item.nome);
+          const itemLots = lotsByItem.get(item.id) ?? [];
+
+          for (const lot of itemLots) {
+            const lotMarca = lot.marca ?? itemIdentity.brand ?? null;
+            const lotOriginalName = lot.nome_original ?? item.nome;
+            if ((lotMarca !== lot.marca || lotOriginalName !== lot.nome_original) && lotsTable.update) {
+              const eqRes = await lotsTable
+                .update({
+                  ...(lotMarca !== lot.marca ? { marca: lotMarca } : {}),
+                  ...(lotOriginalName !== lot.nome_original ? { nome_original: lotOriginalName } : {}),
+                })
+                .eq?.("id", lot.id);
+              if (eqRes?.error) {
+                return mcpDatabaseErrorResult(
+                  "merge_stock_items.backfillLot",
+                  "Falha ao preservar marca e nome original do lote na mesclagem.",
+                  eqRes.error,
+                );
+              }
+            }
+          }
+
+          if (
+            itemLots.length === 0 &&
+            (isTarget || somarQuantidades) &&
+            (Number(item.quantidade) || 0) > 0 &&
+            typeof lotsTable.insert === "function"
+          ) {
+            const itemUnit = toUnit(item.unidade ?? "Un");
+            const inferredPackSize =
+              itemIdentity.size && toUnit(itemIdentity.size.unit) === itemUnit
+                ? itemIdentity.size.value
+                : null;
+            const insertLotRes = await lotsTable.insert({
+              stock_item_id: targetItemId,
+              quantidade_inicial: Number(item.quantidade),
+              quantidade_restante: Number(item.quantidade),
+              unidade: item.unidade ?? "Un",
+              data_compra: new Date().toISOString().slice(0, 10),
+              data_validade: item.data_validade_alerta ?? item.data_validade ?? null,
+              created_by: userId,
+              marca: itemIdentity.brand,
+              nome_original: item.nome,
+              pack_size: inferredPackSize,
+              pack_unit: inferredPackSize ? itemUnit : null,
+              pack_label: inferredPackSize ? "pct" : null,
+            });
+            if (insertLotRes?.error) {
+              return mcpDatabaseErrorResult(
+                "merge_stock_items.legacyLot",
+                "Falha ao criar lote legado preservando marca na mesclagem.",
+                insertLotRes.error,
+              );
+            }
+          }
+        }
       }
 
       // 1. Reatribuir lotes (stock_lots) dos itens duplicados para o item principal
@@ -2452,6 +3072,7 @@ export const registerStockTools = (server: unknown) => {
 
       // 4. Atualizar saldo e metadados consolidados no item principal
       const targetUpdatePayload: Record<string, unknown> = {
+        ...(resolvedTargetNome ? { nome: resolvedTargetNome } : {}),
         quantidade: finalQuantity,
         quantidade_atual: finalQuantity,
         quantidade_minima: finalMinQuantity,

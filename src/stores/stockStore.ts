@@ -253,9 +253,14 @@ export const useStockStore = create<StockState>()(
       },
 
       upsertItem: async (payload) => {
+        const isNewItem = !payload.id;
         const itemId = payload.id ?? createOfflineEntityId();
         const existing = get().items.find((item) => item.id === itemId);
-        const fullPayload: UpsertStockItemInput & { id: string } = { ...payload, id: itemId };
+        const fullPayload: UpsertStockItemInput & { id: string } = {
+          ...payload,
+          id: itemId,
+          ...(isNewItem ? { matchByBaseProduct: true } : {}),
+        };
         const optimistic = buildOptimisticStockItem(fullPayload, existing);
 
         const queueFallback = async (): Promise<StockItemRecord> => {

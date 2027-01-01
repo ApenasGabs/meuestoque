@@ -116,4 +116,22 @@ describe("verify-supabase-schema", () => {
       ]),
     );
   });
+
+  it("includes stock_lots marca/pack and items marca checks in REQUIRED_SCHEMA_CHECKS", () => {
+    const migration = "20270101_02_stock_lots_marca_pack_and_rpcs.sql";
+    expect(REQUIRED_SCHEMA_CHECKS).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          table: "stock_lots",
+          select: "id,marca,nome_original,ean,pack_size,pack_unit,pack_label",
+          migration,
+        }),
+        expect.objectContaining({
+          table: "items",
+          select: "id,marca,produto_base",
+          migration,
+        }),
+      ]),
+    );
+  });
 });

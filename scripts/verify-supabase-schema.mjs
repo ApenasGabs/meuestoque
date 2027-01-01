@@ -87,6 +87,16 @@ export const REQUIRED_SCHEMA_CHECKS = [
     select: "id,group_id,provider,external_recipe_id,title,domain,recipe_url,image_url,metadata,created_by,created_at",
     migration: "20270101_01_create_favorite_recipes.sql",
   },
+  {
+    table: "stock_lots",
+    select: "id,marca,nome_original,ean,pack_size,pack_unit,pack_label",
+    migration: "20270101_02_stock_lots_marca_pack_and_rpcs.sql",
+  },
+  {
+    table: "items",
+    select: "id,marca,produto_base",
+    migration: "20270101_02_stock_lots_marca_pack_and_rpcs.sql",
+  },
 ];
 
 const SCHEMA_ERROR_CODES = new Set(["42703", "42P01", "PGRST204", "PGRST205"]);
