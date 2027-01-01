@@ -151,7 +151,7 @@ export const RecipeCard = ({
         {/* Disponibilidade + ação rápida + */}
         <div className="flex items-center justify-between gap-2">
           {recipe.missingCount === 0 ? (
-            <p className="text-xs sm:text-sm font-medium text-success flex items-center gap-1.5 min-w-0">
+            <p className="text-xs sm:text-sm font-medium recipe-success-text flex items-center gap-1.5 min-w-0">
               <CheckOutlined className="shrink-0" aria-hidden="true" />
               <span className="truncate">
                 {recipe.usedIngredients.length > 0
@@ -175,7 +175,7 @@ export const RecipeCard = ({
                 className={`btn btn-circle btn-sm min-h-11 min-w-11 md:min-h-9 md:min-w-9 shrink-0 ${
                   allMissingAdded
                     ? "btn-success text-success-content"
-                    : "btn-outline btn-primary"
+                    : "btn-outline btn-primary recipe-outline-primary"
                 }`}
               >
                 {allMissingAdded ? <CheckOutlined /> : <PlusOutlined />}

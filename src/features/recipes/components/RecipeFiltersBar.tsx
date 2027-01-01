@@ -192,7 +192,7 @@ const MobileFiltersSheet = ({
         <div className="grid grid-cols-2 gap-3 pt-1">
           <button
             type="button"
-            className="btn btn-outline btn-primary min-h-11 rounded-xl font-semibold"
+            className="btn btn-outline btn-primary recipe-outline-primary min-h-11 rounded-xl font-semibold"
             onClick={() => {
               onReset();
               onClose();

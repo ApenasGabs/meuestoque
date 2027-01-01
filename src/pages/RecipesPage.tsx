@@ -366,7 +366,7 @@ export const RecipesPage = (): ReactElement => {
                   type="button"
                   onClick={() => navigate("/stock")}
                   data-testid="recipes-error-go-stock"
-                  className="btn btn-outline btn-primary w-full min-h-11 rounded-xl font-semibold"
+                  className="btn btn-outline btn-primary recipe-outline-primary w-full min-h-11 rounded-xl font-semibold"
                 >
                   Ir para o estoque
                 </button>
@@ -484,7 +484,9 @@ export const RecipesPage = (): ReactElement => {
                       onClick={() => navigate("/stock")}
                       data-testid="recipes-empty-go-stock"
                       className={`btn w-full min-h-11 rounded-xl font-semibold ${
-                        activeFiltersExist ? "btn-outline btn-primary" : "btn-primary"
+                        activeFiltersExist
+                          ? "btn-outline btn-primary recipe-outline-primary"
+                          : "btn-primary"
                       }`}
                     >
                       Adicionar itens ao estoque

@@ -319,7 +319,7 @@ export const RecipeDetailDrawer = ({
               {totalCount > 0 && (
                 <span
                   className={`text-xs sm:text-sm font-semibold tabular-nums ${
-                    missingCount > 0 ? "text-error" : "text-success"
+                    missingCount > 0 ? "text-error" : "recipe-success-text"
                   }`}
                   data-testid="recipe-detail-availability-count"
                 >
@@ -340,7 +340,7 @@ export const RecipeDetailDrawer = ({
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       {row.isAvailable ? (
                         <span
-                          className="text-success text-lg shrink-0 inline-flex"
+                          className="recipe-success-text text-lg shrink-0 inline-flex"
                           aria-label="Disponível"
                         >
                           <CheckCircleFilled />
@@ -365,7 +365,7 @@ export const RecipeDetailDrawer = ({
                         className={`btn btn-circle btn-sm min-h-11 min-w-11 shrink-0 ${
                           isAdded
                             ? "btn-success text-success-content"
-                            : "btn-outline btn-primary"
+                            : "btn-outline btn-primary recipe-outline-primary"
                         }`}
                       >
                         {isAdded ? <CheckOutlined /> : <PlusOutlined />}
@@ -403,7 +403,7 @@ export const RecipeDetailDrawer = ({
               target="_blank"
               rel="noopener noreferrer"
               data-testid="recipe-detail-external-link"
-              className="btn btn-outline btn-primary w-full min-h-11 rounded-xl gap-2 font-semibold"
+              className="btn btn-outline btn-primary recipe-outline-primary w-full min-h-11 rounded-xl gap-2 font-semibold"
             >
               <ExportOutlined aria-hidden="true" />
               <span>Ver receita completa</span>

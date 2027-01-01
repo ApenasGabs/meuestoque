@@ -155,6 +155,35 @@
   .archive-chip:hover:not(:disabled) {
     background-color: var(--archive-surface-hover);
   }
+
+  .recipe-success-text {
+    color: var(--sync-synced-text);
+  }
+
+  .recipe-outline-primary:not(
+    .btn-active,
+    :hover,
+    :active:focus,
+    :focus-visible,
+    :disabled,
+    [disabled],
+    .btn-disabled
+  ) {
+    --btn-fg: var(--archive-text);
+  }
+
+  @media (hover: none) {
+    .recipe-outline-primary:not(
+      .btn-active,
+      :active,
+      :focus-visible,
+      :disabled,
+      [disabled],
+      .btn-disabled
+    ):hover {
+      --btn-fg: var(--archive-text);
+    }
+  }
 }
 
 [data-offline-banner-visible="true"] .toast.toast-top {
