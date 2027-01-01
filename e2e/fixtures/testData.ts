@@ -87,3 +87,86 @@ export const LIST_ITEMS = {
     { nome: "Feijão", quantidade: "1 kg", categoria: "Grãos", preco: 8.5 },
   ],
 } as const;
+
+const isoDateDaysFromNow = (days: number): string => {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
+/**
+ * Real PT-BR & NFC-e grocery products fixture for `/recipes` E2E tests.
+ * Includes 3 expiring items (2d, 3d, 4d), NFC-e noise/brands, culinary staples,
+ * and non-culinary items (Limpeza/Descartáveis) that must be filtered out.
+ */
+export const buildRealPtBrRecipesStockProducts = () => [
+  {
+    nome: "*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg",
+    categoria: "Mercearia",
+    unidade: "kg",
+    quantidade: 1,
+  },
+  {
+    nome: "Arroz Tipo 1 Namorado 5kg",
+    categoria: "Mercearia",
+    unidade: "kg",
+    quantidade: 1,
+  },
+  {
+    nome: "Sal Refinado Lebre 1kg",
+    categoria: "Mercearia",
+    unidade: "kg",
+    quantidade: 1,
+  },
+  {
+    nome: "Peito de Frango Sadia 1kg",
+    categoria: "Carnes",
+    unidade: "kg",
+    quantidade: 1,
+    data_validade: isoDateDaysFromNow(2),
+  },
+  {
+    nome: "Leite Integral Italac 1L",
+    categoria: "Laticínios",
+    unidade: "L",
+    quantidade: 1,
+    data_validade: isoDateDaysFromNow(3),
+  },
+  {
+    nome: "Mussarela 200g",
+    categoria: "Laticínios",
+    unidade: "g",
+    quantidade: 1,
+    data_validade: isoDateDaysFromNow(4),
+  },
+  {
+    nome: "Ovos",
+    categoria: "Ovos e Laticínios",
+    unidade: "un",
+    quantidade: 12,
+  },
+  {
+    nome: "Cebola",
+    categoria: "Hortifrúti",
+    unidade: "un",
+    quantidade: 3,
+  },
+  {
+    nome: "Alho",
+    categoria: "Hortifrúti",
+    unidade: "un",
+    quantidade: 2,
+  },
+  {
+    nome: "Detergente Neutro Ypê 500ml",
+    categoria: "Limpeza",
+    unidade: "ml",
+    quantidade: 1,
+  },
+  {
+    nome: "Papel Toalha",
+    categoria: "Descartáveis",
+    unidade: "un",
+    quantidade: 2,
+  },
+];

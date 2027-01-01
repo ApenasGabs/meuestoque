@@ -23,6 +23,7 @@ graph TD
         S4["stock.screen.ts"]
         S5["navigation.screen.ts"]
         S6["profile.screen.ts"]
+        S7["recipes.screen.ts"]
     end
 
     subgraph "Camada de Cenarios (scenarios/)"
@@ -31,6 +32,7 @@ graph TD
         T3["list.spec.ts (7)"]
         T4["stock.spec.ts (7)"]
         T5["flows.spec.ts (3)"]
+        T6["recipes.spec.ts (1)"]
     end
 
     T1 --> A1 & S1
@@ -38,6 +40,7 @@ graph TD
     T3 --> A3 & S3
     T4 --> A4 & S4
     T5 --> A1 & A4 & S1 & S3 & S4
+    T6 --> A1 & A4 & S1 & S7
 
     C1["config/supabaseAdmin.ts"] --> DB
     F1["fixtures/testData.ts"] --> T1 & T2 & T3 & T4 & T5
@@ -63,12 +66,14 @@ e2e/
 │   ├── list.screen.ts         # addItemViaSmartInput, toggleItemChecked, etc.
 │   ├── stock.screen.ts        # fillProductForm, searchProduct, consumeProduct, etc.
 │   ├── navigation.screen.ts   # clickNavList, clickNavStock, verifyNavBadge
+│   ├── recipes.screen.ts      # navigateToRecipes, verifyRecipeCardsVisible, openFirstRecipeDetailAndVerify
 │   └── profile.screen.ts      # clickLogout, verifyRedirectedToLogin
 └── scenarios/                 # Specs de teste (composicao declarativa)
     ├── auth.spec.ts           # AUTH-01..07 (7 testes)
     ├── groups.spec.ts         # GRP-01..08 (8 testes)
     ├── list.spec.ts           # LST-01..14 selecao (7 testes)
     ├── stock.spec.ts          # STK-01..10 selecao (7 testes)
+    ├── recipes.spec.ts        # REC-01 (1 teste com produtos reais PT-BR/NFC-e)
     └── flows.spec.ts          # FLW-01..03 (3 testes)
 ```
 
@@ -103,8 +108,9 @@ npm run e2e:install
 | `e2e:groups` | `npm run e2e:groups` | Roda cenarios de grupos (8 testes) |
 | `e2e:list` | `npm run e2e:list` | Roda cenarios de lista de compras (7 testes) |
 | `e2e:stock` | `npm run e2e:stock` | Roda cenarios de estoque (7 testes) |
+| `e2e:recipes` | `npm run e2e:recipes` | Roda cenario de receitas com produtos reais PT-BR (1 teste) |
 | `e2e:flows` | `npm run e2e:flows` | Roda fluxos cross-domain (3 testes) |
-| `e2e:all` | `npm run e2e:all` | Roda **todos os 32 testes** |
+| `e2e:all` | `npm run e2e:all` | Roda **todos os 33 testes** |
 
 Scripts legados (testes remotos/tablet) permanecem disponiveis com prefixo `e2e:remote:*`.
 
@@ -158,6 +164,12 @@ Scripts legados (testes remotos/tablet) permanecem disponiveis com prefixo `e2e:
 | STK-07 | P0 | Adicionar produto via formulario |
 | STK-09 | P0 | Remover produto do estoque |
 | STK-10 | P1 | Adicionar produto a lista via estoque |
+
+### REC - O que Cozinhar / Receitas (P0)
+
+| ID | Prioridade | Cenario |
+|---|---|---|
+| REC-01 | P0 | Exibe cards reais com 2+ itens vencendo (`prioritizeExpiring: true`), filtra limpeza/marcas NFC-e e abre detalhe |
 
 ### FLW - Fluxos Cross-Domain (P0/P1)
 
@@ -225,6 +237,13 @@ export const testEmail = (scenario: string): string =>
 export const testGroupName = (): string =>
   `E2E Group ${Date.now()}`;
 ```
+
+### 5. Massa de Teste com Produtos Reais (Regra Obrigatoria para Receitas e NFC-e)
+
+Para fluxos dependentes de normalizacao semantica, dicionario de marcas ou recomendacao externa (como `/recipes` e parsing de NFC-e), **e estritamente proibido** aprovar testes com nomes artificiais (`e2e-item-*`) ou validar apenas o estado vazio (`recipes-empty-state`):
+
+- **Massa real em PT-BR (`buildRealPtBrRecipesStockProducts` em `e2e/fixtures/testData.ts`):** sempre semear produtos reais de supermercado e formatos NFC-e (ex.: `*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg`, `Arroz Tipo 1 Namorado 5kg`, `Sal Refinado Lebre 1kg`, `Peito de Frango Sadia 1kg` vencendo em 2d, `Leite Integral Italac 1L` vencendo em 3d, `Mussarela 200g` vencendo em 4d, `Ovos`, `Cebola`, `Alho`) junto de itens nao culinarios (`Detergente Neutro Ypê 500ml`, `Papel Toalha`).
+- **Comprovacao obrigatoria em tela:** validar que `/recipes` renderiza **cards de receitas reais (`>= 1`)** com o toggle `"Priorizar itens vencendo"` **ligado**, que nenhuma query envia multiplos itens em `focus=` separados por virgula ou marcas/itens de limpeza ao provedor, e que abrir o card exibe ingredientes reais no detalhe.
 
 ## Troubleshooting
 

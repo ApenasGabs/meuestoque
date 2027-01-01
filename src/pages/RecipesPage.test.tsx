@@ -208,6 +208,11 @@ describe("RecipesPage", () => {
     );
 
     expect(await screen.findByTestId("recipes-summary-count")).toHaveTextContent("2 receitas");
+    const summaryBanner = screen.getByTestId("recipes-summary-banner");
+    const prioritizeCard = screen.getByTestId("recipes-prioritize-expiring-card");
+    expect(summaryBanner.parentElement).toBe(prioritizeCard.parentElement);
+    expect(summaryBanner.parentElement).toHaveClass("md:flex-row");
+    expect(prioritizeCard).toHaveClass("md:min-w-[300px]", "lg:min-w-[360px]");
     expect(screen.getByTestId("recipe-card-r1")).toBeInTheDocument();
     expect(screen.getByTestId("recipe-card-r2")).toBeInTheDocument();
 
@@ -376,5 +381,44 @@ describe("RecipesPage", () => {
     expect(ingredientsSent).toContain("Tilápia");
     expect(ingredientsSent).not.toContain("Picanha");
     expect(ingredientsSent).not.toContain("Sorvete");
+  });
+
+  it("mantém o toggle visível no estado vazio e orienta desligar Priorizar itens vencendo", async () => {
+    const soonIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    useStockStore.setState({
+      items: [createStockRecord("s1", "Peito de Frango Sadia 1kg", soonIso, "group-1")],
+      archivedItems: [],
+      loading: false,
+    });
+    useFreezerStore.setState({ items: [], loading: false });
+
+    const searchRecipes = vi.fn().mockResolvedValue({
+      provider: "supercook",
+      recipes: [],
+      totalAvailableNow: 0,
+      totalPossibilities: 0,
+      normalizedIngredients: ["frango"],
+      expiringIngredients: ["frango"],
+    });
+
+    useRecipeStore.getState().setProvider({
+      providerName: "supercook",
+      normalizeIngredients: vi.fn(),
+      searchRecipes,
+      getRecipeDetails: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter>
+        <RecipesPage />
+      </MemoryRouter>,
+    );
+
+    const emptyState = await screen.findByTestId("recipes-empty-state");
+    expect(emptyState).toHaveTextContent('Priorizar itens vencendo');
+    expect(screen.getByTestId("recipes-prioritize-expiring-toggle")).toBeVisible();
+    const prioritizeCard = screen.getByTestId("recipes-prioritize-expiring-card");
+    expect(prioritizeCard).toHaveClass("w-full");
+    expect(prioritizeCard).not.toHaveClass("md:min-w-[300px]");
   });
 });

@@ -376,60 +376,67 @@ export const RecipesPage = (): ReactElement => {
         ) : (
           <>
             {/* Hero Summary + Toggle Priorizar itens vencendo */}
-            {!showEmptyState && (
+            {(!showEmptyState || eligibleIngredientsCount > 0) && (
               <div className="flex flex-col md:flex-row md:items-stretch gap-3">
-                <div
-                  className="flex-1 rounded-2xl bg-primary text-primary-content p-4 flex items-center gap-3.5 shadow-xs"
-                  data-testid="recipes-summary-banner"
-                >
+                {!showEmptyState && (
                   <div
-                    className="w-12 h-12 rounded-full bg-white text-primary flex items-center justify-center shrink-0 shadow-xs"
-                    aria-hidden="true"
+                    className="flex-1 rounded-2xl bg-primary text-primary-content p-4 flex items-center gap-3.5 shadow-xs"
+                    data-testid="recipes-summary-banner"
                   >
-                    <ChefHatIcon className="w-6 h-6" />
-                  </div>
-                  <div className="min-w-0">
-                    <p
-                      className="text-xl sm:text-2xl font-bold leading-tight tabular-nums"
-                      data-testid="recipes-summary-count"
+                    <div
+                      className="w-12 h-12 rounded-full bg-white text-primary flex items-center justify-center shrink-0 shadow-xs"
+                      aria-hidden="true"
                     >
-                      {displayedRecipes.length}{" "}
-                      {displayedRecipes.length === 1 ? "receita" : "receitas"}
-                    </p>
-                    <p className="text-xs sm:text-sm mt-0.5">
-                      Você pode fazer com {eligibleIngredientsCount}{" "}
-                      {eligibleIngredientsCount === 1 ? "item" : "itens"} do estoque
-                    </p>
+                      <ChefHatIcon className="w-6 h-6" />
+                    </div>
+                    <div className="min-w-0">
+                      <p
+                        className="text-xl sm:text-2xl font-bold leading-tight tabular-nums"
+                        data-testid="recipes-summary-count"
+                      >
+                        {displayedRecipes.length}{" "}
+                        {displayedRecipes.length === 1 ? "receita" : "receitas"}
+                      </p>
+                      <p className="text-xs sm:text-sm mt-0.5">
+                        Você pode fazer com {eligibleIngredientsCount}{" "}
+                        {eligibleIngredientsCount === 1 ? "item" : "itens"} do estoque
+                      </p>
+                    </div>
                   </div>
-                </div>
+                )}
 
-                <label
-                  className="rounded-2xl border border-base-300 bg-base-100 p-4 flex items-center justify-between gap-3 md:min-w-[300px] lg:min-w-[360px] cursor-pointer"
-                  data-testid="recipes-prioritize-expiring-card"
-                >
-                  <div className="min-w-0">
-                    <span className="text-sm font-semibold text-base-content block">
-                      Priorizar itens vencendo
-                    </span>
-                    <span className="text-xs text-base-content/70 block mt-0.5">
-                      {expiringItemsCount > 0
-                        ? `${expiringItemsCount} ${
-                            expiringItemsCount === 1 ? "item vence" : "itens vencem"
-                          } em até ${expiryAlertDays} dias`
-                        : "Nenhum item próximo do vencimento"}
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    className="toggle toggle-primary shrink-0"
-                    checked={filters.prioritizeExpiring}
-                    onChange={(event) =>
-                      setFilters({ prioritizeExpiring: event.target.checked })
-                    }
-                    aria-label="Priorizar itens vencendo"
-                    data-testid="recipes-prioritize-expiring-toggle"
-                  />
-                </label>
+                {/* Toggle Priorizar itens vencendo — visible whenever there are eligible ingredients */}
+                {eligibleIngredientsCount > 0 && (
+                  <label
+                    className={`rounded-2xl border border-base-300 bg-base-100 p-4 flex items-center justify-between gap-3 cursor-pointer ${
+                      showEmptyState ? "w-full" : "md:min-w-[300px] lg:min-w-[360px]"
+                    }`}
+                    data-testid="recipes-prioritize-expiring-card"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-sm font-semibold text-base-content block">
+                        Priorizar itens vencendo
+                      </span>
+                      <span className="text-xs text-base-content/70 block mt-0.5">
+                        {expiringItemsCount > 0
+                          ? `${expiringItemsCount} ${
+                              expiringItemsCount === 1 ? "item vence" : "itens vencem"
+                            } em até ${expiryAlertDays} dias`
+                          : "Nenhum item próximo do vencimento"}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      className="toggle toggle-primary shrink-0"
+                      checked={filters.prioritizeExpiring}
+                      onChange={(event) =>
+                        setFilters({ prioritizeExpiring: event.target.checked })
+                      }
+                      aria-label="Priorizar itens vencendo"
+                      data-testid="recipes-prioritize-expiring-toggle"
+                    />
+                  </label>
+                )}
               </div>
             )}
 
@@ -465,7 +472,9 @@ export const RecipesPage = (): ReactElement => {
                     <p className="text-xs sm:text-sm text-base-content/75">
                       {eligibleIngredientsCount === 0
                         ? "Seu estoque e freezer ainda não têm itens ativos com quantidade maior que zero para sugerir receitas."
-                        : "Nenhuma receita combina com os filtros e os itens do seu estoque. Tente remover filtros ou adicionar mais ingredientes."}
+                        : filters.prioritizeExpiring && expiringItemsCount > 0
+                          ? 'Nenhuma receita combina com os filtros atuais. Experimente desligar o toggle "Priorizar itens vencendo" logo acima, limpar os filtros ou adicionar mais ingredientes.'
+                          : "Nenhuma receita combina com os filtros e os itens do seu estoque. Tente remover filtros ou adicionar mais ingredientes."}
                     </p>
                   </div>
                   <div className="space-y-2.5 pt-1">
