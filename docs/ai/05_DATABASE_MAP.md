@@ -70,3 +70,21 @@ RLS: `profiles_select_authenticated`, `profiles_insert_own`, `profiles_update_ow
 | `items` | `updated_by` | `uuid` FK nullable -> `auth.users(id) ON DELETE SET NULL`. Preenchida por trigger `trg_items_updated_by` (`BEFORE UPDATE`) via `auth.uid()`. |
 | `shopping_lists` | `updated_by`, `atualizado_em` | `updated_by` (`uuid` FK nullable -> `auth.users(id) ON DELETE SET NULL`) preenchida por `trg_shopping_lists_updated_by` (`BEFORE UPDATE`); `atualizado_em` (`timestamptz NOT NULL DEFAULT now()`) mantida por `trg_shopping_lists_updated_at`. |
 | `stock_movements` | `tipo`, `origem` | `tipo` inclui `'ajuste_compra_entrada'`, `'ajuste_compra_saida'` e `'ajuste_compra_preco'`; `origem` inclui `'retroactive_adjustment'`. Preservam imutabilidade append-only e são tratados em `rpc_get_stock_as_of` sem contaminar métricas de consumo. |
+
+## `favorite_recipes` — Receitas Favoritas por Grupo (issue #171)
+
+| Coluna | Tipo / Default | Notas |
+|---|---|---|
+| `id` | `uuid PK DEFAULT gen_random_uuid()` | Identificador interno do favorito. |
+| `group_id` | `uuid NOT NULL FK groups(id) ON DELETE CASCADE` | Escopo multi-tenant do grupo familiar. |
+| `provider` | `text NOT NULL` | Provedor da receita (ex: `'supercook'`). |
+| `external_recipe_id` | `text NOT NULL` | Identificador externo da receita no provedor. |
+| `title` | `text NOT NULL` | Título da receita. |
+| `domain` | `text NULL` | Domínio de origem da receita (ex: `tudogostoso.com.br`). |
+| `recipe_url` | `text NOT NULL` | Link externo para a receita completa. |
+| `image_url` | `text NULL` | Thumbnail/imagem da receita. |
+| `metadata` | `jsonb NOT NULL DEFAULT '{}'::jsonb` | Dados extras opcionais (ingredientes, tags, tempo, nota). |
+| `created_by` | `uuid NULL FK auth.users(id) ON DELETE SET NULL` | Usuário que favoritou (default `auth.uid()`). |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()` | Data de criação do favorito. |
+
+Constraint `UNIQUE (group_id, provider, external_recipe_id)` e índice `ix_favorite_recipes_group_created_at (group_id, created_at DESC)`. RLS multi-tenant habilitada com `is_group_member(group_id)` para `authenticated`.

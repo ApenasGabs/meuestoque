@@ -103,4 +103,17 @@ describe("verify-supabase-schema", () => {
       ]),
     );
   });
+
+  it("includes favorite_recipes check in REQUIRED_SCHEMA_CHECKS", () => {
+    expect(REQUIRED_SCHEMA_CHECKS).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          table: "favorite_recipes",
+          select:
+            "id,group_id,provider,external_recipe_id,title,domain,recipe_url,image_url,metadata,created_by,created_at",
+          migration: "20270101_01_create_favorite_recipes.sql",
+        }),
+      ]),
+    );
+  });
 });

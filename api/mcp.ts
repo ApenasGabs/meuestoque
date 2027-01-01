@@ -17,6 +17,7 @@ import { registerInsightTools } from "../src/mcp/tools/insights";
 import { registerFreezerTools } from "../src/mcp/tools/freezer";
 import { registerBeverageTools } from "../src/mcp/tools/beverages";
 import { registerContextTools } from "../src/mcp/tools/contextTools";
+import { registerRecipeTools } from "../src/mcp/tools/recipes";
 import { registerSuggestionTools } from "../src/mcp/tools/suggestions";
 import { getRequestOrigin } from "../src/mcp/origin";
 import {
@@ -56,6 +57,7 @@ const getCompiledTools = (): readonly CompiledToolDefinition[] => {
       registerFreezerTools,
       registerBeverageTools,
       registerSuggestionTools,
+      registerRecipeTools,
     ]);
   }
   return compiledToolsCache;

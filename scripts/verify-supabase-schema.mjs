@@ -82,6 +82,11 @@ export const REQUIRED_SCHEMA_CHECKS = [
     select: "id,updated_by,atualizado_em",
     migration: "20261230_03_updated_by_and_retroactive_purchase_rpc.sql",
   },
+  {
+    table: "favorite_recipes",
+    select: "id,group_id,provider,external_recipe_id,title,domain,recipe_url,image_url,metadata,created_by,created_at",
+    migration: "20270101_01_create_favorite_recipes.sql",
+  },
 ];
 
 const SCHEMA_ERROR_CODES = new Set(["42703", "42P01", "PGRST204", "PGRST205"]);

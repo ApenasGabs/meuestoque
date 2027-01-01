@@ -14,6 +14,7 @@ import { registerFreezerTools } from "../tools/freezer";
 import { registerInsightTools } from "../tools/insights";
 import { registerListTools } from "../tools/list";
 import { registerStockTools } from "../tools/stock";
+import { registerRecipeTools } from "../tools/recipes";
 import { registerSuggestionTools } from "../tools/suggestions";
 import mcpHandler, {
   MCP_SERVER_INSTRUCTIONS,
@@ -187,7 +188,7 @@ describe("MCP per-request memory stability regression (GH #148)", () => {
     }
   });
 
-  it("compiles all 45 tool definitions once and filters them by profile without re-registering", () => {
+  it("compiles all 46 tool definitions once and filters them by profile without re-registering", () => {
     const compiled = compileToolDefinitions([
       registerContextTools,
       registerListTools,
@@ -196,8 +197,9 @@ describe("MCP per-request memory stability regression (GH #148)", () => {
       registerFreezerTools,
       registerBeverageTools,
       registerSuggestionTools,
+      registerRecipeTools,
     ]);
-    expect(compiled).toHaveLength(45);
+    expect(compiled).toHaveLength(46);
     expect(filterCompiledTools(compiled, null)).toBe(compiled);
 
     const coreOnly = filterCompiledTools(compiled, getAllowedToolsForProfiles(["core"]));
