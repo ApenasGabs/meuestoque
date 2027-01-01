@@ -38,6 +38,7 @@ export const CORE_PROFILE_TOOLS: readonly string[] = [
   "open_beverage_item",
   "consume_beverage_item",
   "get_beverage_alerts",
+  "suggest_recipes_from_stock",
 ];
 
 export const ANALYTICS_PROFILE_TOOLS: readonly string[] = [

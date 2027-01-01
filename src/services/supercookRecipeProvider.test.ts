@@ -1,0 +1,254 @@
+import { describe, expect, it, vi } from "vitest";
+import { buildStockIngredientInputs } from "./recipeProvider";
+import { SuperCookRecipeProvider } from "./supercookRecipeProvider";
+
+describe("recipeProvider & SuperCookRecipeProvider", () => {
+  it("normalizes active stock_items and freezer_items filtering quantity > 0 and marking expiring items", () => {
+    const inputs = buildStockIngredientInputs(
+      [
+        {
+          id: "s1",
+          nome: "Leite Integral Italac 1L",
+          produto_base: "Leite",
+          quantidade: 2,
+          data_validade_alerta: "2027-01-03",
+          validade_nao_aplica: false,
+          source: "stock",
+        },
+        {
+          id: "s2",
+          nome: "Arroz Camil 5kg",
+          produto_base: null,
+          quantidade: 1,
+          data_validade_alerta: "2027-06-01",
+          validade_nao_aplica: false,
+          source: "stock",
+        },
+        {
+          id: "s3",
+          nome: "Feijão Zero",
+          produto_base: "Feijão",
+          quantidade: 0,
+          source: "stock",
+        },
+        {
+          id: "s4",
+          nome: "Panetone Sazonal",
+          produto_base: "Panetone",
+          quantidade: 1,
+          archived_at: "2026-12-30T10:00:00Z",
+          source: "stock",
+        },
+        {
+          id: "f1",
+          nome: "Filé de Frango",
+          produto_base: "Frango",
+          quantidade: 3,
+          status: "descongelando",
+          limite_consumo_descongelado: "2027-01-02T12:00:00.000Z",
+          validade_congelado: "2027-03-01",
+          source: "freezer",
+        },
+        {
+          id: "f2",
+          nome: "Carne Moída",
+          produto_base: "Carne Moída",
+          quantidade: 1,
+          status: "consumido",
+          validade_congelado: "2027-02-01",
+          source: "freezer",
+        },
+      ],
+      {
+        alertWindow: { days: 7, hours: 24 },
+        referenceDate: new Date("2027-01-01T00:00:00.000Z"),
+      },
+    );
+
+    expect(inputs).toEqual([
+      {
+        term: "Leite",
+        rawName: "Leite Integral Italac 1L",
+        source: "stock",
+        expiresAt: "2027-01-03",
+        isExpiringSoon: true,
+      },
+      {
+        term: "Arroz Camil",
+        rawName: "Arroz Camil 5kg",
+        source: "stock",
+        expiresAt: "2027-06-01",
+        isExpiringSoon: false,
+      },
+      {
+        term: "Frango",
+        rawName: "Filé de Frango",
+        source: "freezer",
+        expiresAt: "2027-01-02T12:00:00.000Z",
+        isExpiringSoon: true,
+      },
+    ]);
+  });
+
+  it("caches voice_input normalization by ingredient term set and searches recipes prioritizing expiring items", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/dyn/voice_input")) {
+        const parsed = new URL(url, "http://localhost");
+        const q = parsed.searchParams.get("q") ?? "";
+        const ingredients = q
+          .split(",")
+          .map((part) => part.trim().toLowerCase())
+          .filter(Boolean);
+        return new Response(JSON.stringify({ ingredients, suggestions: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/dyn/results")) {
+        return new Response(
+          JSON.stringify({
+            possibilities: 120,
+            total_can_make_right_now: 1,
+            results: [
+              {
+                id: "r1",
+                title: "Panqueca Simples",
+                domain: "tudogostoso.com.br",
+                img: "https://i2.supercook.com/r1.jpg",
+                uses: "ovos,leite",
+                needs: ["farinha de trigo"],
+                v: 0,
+                cluster: ["rápido"],
+              },
+              {
+                id: "r2",
+                title: "Frango Cremoso",
+                domain: "panelinha.com.br",
+                img: "https://i2.supercook.com/r2.jpg",
+                uses: "frango,leite",
+                needs: [],
+                v: 1,
+                cluster: ["almoço"],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/dyn/details")) {
+        return new Response(
+          JSON.stringify({
+            attribs: { rating: 4.5, time_in_minutes: 25 },
+            ingredients: [
+              { line: "2 peitos de frango", m: ["frango"], raw: ["frango"] },
+              { line: "1 xícara de creme de leite", m: [], raw: [] },
+            ],
+            recipe: {
+              id: "r2",
+              title: "Frango Cremoso",
+              displayurl: "panelinha.com.br",
+              hash: "https://panelinha.com.br/receita/frango-cremoso",
+              img: "https://i2.supercook.com/r2-full.jpg",
+              needs: ["frango", "leite"],
+            },
+            tags: ["almoço"],
+            video: "https://youtu.be/abc",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/dyn/iautoc")) {
+        return new Response(
+          JSON.stringify([{ name: "arroz", parent: "arroz" }]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const provider = new SuperCookRecipeProvider({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    // Normalização com cache por conjunto de termos (ordem diferente acerta o mesmo cache)
+    const norm1 = await provider.normalizeIngredients(["Leite", "Ovos"]);
+    const norm2 = await provider.normalizeIngredients(["ovos", "leite"]);
+    expect(norm1).toEqual(["leite", "ovos"]);
+    expect(norm2).toEqual(["leite", "ovos"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const searchResult = await provider.searchRecipes(
+      [
+        { term: "Leite", rawName: "Leite", source: "stock", expiresAt: null, isExpiringSoon: false },
+        { term: "Ovos", rawName: "Ovos", source: "stock", expiresAt: null, isExpiringSoon: false },
+        {
+          term: "Frango",
+          rawName: "Frango",
+          source: "freezer",
+          expiresAt: "2027-01-02",
+          isExpiringSoon: true,
+        },
+      ],
+      { prioritizeExpiring: true },
+    );
+
+    expect(searchResult.totalAvailableNow).toBe(1);
+    expect(searchResult.totalPossibilities).toBe(120);
+    const resultsCall = (
+      fetchMock.mock.calls as unknown as Array<[RequestInfo | URL, RequestInit | undefined]>
+    ).find(([callUrl]) => String(callUrl).includes("/dyn/results"));
+    expect(String(resultsCall?.[1]?.body ?? "")).toContain("focus=frango");
+    // Frango Cremoso sobe para primeiro por usar ingrediente vencendo
+    expect(searchResult.recipes[0].id).toBe("r2");
+    expect(searchResult.recipes[0].usesExpiringIngredient).toBe(true);
+    expect(searchResult.recipes[0].missingCount).toBe(0);
+    expect(searchResult.recipes[1].missingIngredients).toEqual(["farinha de trigo"]);
+
+    const readyOnly = await provider.searchRecipes(
+      [
+        { term: "Leite", rawName: "Leite", source: "stock", expiresAt: null, isExpiringSoon: false },
+        { term: "Ovos", rawName: "Ovos", source: "stock", expiresAt: null, isExpiringSoon: false },
+        {
+          term: "Frango",
+          rawName: "Frango",
+          source: "freezer",
+          expiresAt: "2027-01-02",
+          isExpiringSoon: true,
+        },
+      ],
+      { mode: "ready" },
+    );
+    expect(readyOnly.recipes.map((r) => r.id)).toEqual(["r2"]);
+
+    const details = await provider.getRecipeDetails("r2");
+    expect(details.recipeUrl).toBe("https://panelinha.com.br/receita/frango-cremoso");
+    expect(details.timeInMinutes).toBe(25);
+    expect(details.ingredients).toEqual([
+      { text: "2 peitos de frango", matchedIngredients: ["frango"], isAvailable: true },
+      { text: "1 xícara de creme de leite", matchedIngredients: [], isAvailable: false },
+    ]);
+
+    const suggestions = await provider.autocompleteIngredient("arr");
+    expect(suggestions).toEqual([{ name: "arroz", parent: "arroz" }]);
+  });
+
+  it("propagates friendly error messages when proxy returns 502/504", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: "Serviço de receitas temporariamente indisponível. Tente novamente em instantes.",
+        }),
+        { status: 502, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const provider = new SuperCookRecipeProvider({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(provider.normalizeIngredients(["Arroz"])).rejects.toThrow(
+      "Serviço de receitas temporariamente indisponível",
+    );
+  });
+});

@@ -43,6 +43,50 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (01/01/2027) Módulo "O que Cozinhar" — Proxy `/api/supercook`, `RecipeProvider` desacoplado, `favorite_recipes` e Tool MCP (Refs #171)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["MCP Tool suggest_recipes_from_stock (src/mcp/tools/recipes.ts)"] --> B["RecipeProvider (src/services/recipeProvider.ts)"]
+    C["UI /recipes (Step 3)"] --> B
+    B --> D["SuperCookRecipeProvider (src/services/supercookRecipeProvider.ts)"]
+    D -->|"POST /dyn/results, GET /dyn/details, /dyn/iautoc, /dyn/voice_input"| E["Proxy /api/supercook (api/supercook.ts + server/index.ts)"]
+    E -->|"Allowlist + Timeout 7s + Cache 20m"| F["SuperCook Upstream"]
+    C --> G["favoriteRecipesService (src/services/favoriteRecipesService.ts)"]
+    G --> H["Supabase public.favorite_recipes (RLS is_group_member)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `api/supercook.ts` + `server/index.ts` + `vercel.json` + `vite.config.ts` | Proxy server-side `/api/supercook` com allowlist estrita (`/dyn/results`, `/dyn/details`, `/dyn/iautoc`, `/dyn/voice_input`), timeout 7s, cache HTTP/memória 20 min e erros 502/504 sanitizados. |
+| `src/api/__tests__/supercook.test.ts` | Testes do proxy cobrindo CORS, allowlist, path traversal, cache HIT/MISS e timeout 504/502. |
+| `src/services/recipeProvider.ts` | Contrato desacoplado `RecipeProvider` e helper puro `buildStockIngredientInputs` para normalizar `stock_items` + `freezer_items` (`quantidade > 0`, `produto_base` e janela de vencimento). |
+| `src/services/supercookRecipeProvider.ts` + `.test.ts` | Implementação v1 sobre `/api/supercook` com normalização via `/dyn/voice_input`, cache em memória por conjunto de termos e priorização de ingredientes vencendo via `focus`. |
+| `supabase/migrations/20270101_01_create_favorite_recipes.sql` | Migration aditiva idempotente criando `public.favorite_recipes` com unique `(group_id, provider, external_recipe_id)` e RLS `is_group_member(group_id)`. |
+| `src/services/favoriteRecipesService.ts` + `.test.ts` | Serviço Supabase (`listFavoriteRecipes`, `saveFavoriteRecipe`, `removeFavoriteRecipe`) para persistência de favoritos por grupo. |
+| `scripts/verify-supabase-schema.mjs` + `scripts/__tests__/verify-supabase-schema.test.ts` + `docs/ai/05_DATABASE_MAP.md` | Verificação de paridade de schema e documentação da tabela `favorite_recipes`. |
+| `src/mcp/tools/recipes.ts` + `.test.ts` + `src/mcp/profiles.ts` + `api/mcp.ts` | Tool MCP `suggest_recipes_from_stock` no profile `core` (total: 46 tools, `core`: 31) e atualização dos testes de profiles e regressão de memória. |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (Desacoplamento): RecipeProvider não expõe detalhes de SuperCook para UI/MCP; provider v1 consome /api/supercook com cache por conjunto de termos.
+REGRA 2 (Segurança Proxy): apenas os 4 paths /dyn/* read-only são aceitos; qualquer path fora da allowlist ou traversal retorna 403 e falhas upstream retornam 502/504 sem detalhes internos.
+REGRA 3 (Estoque Elegível): somente stock_items (não arquivados) e freezer_items (ativos) com quantidade > 0 entram na busca; itens próximos da validade alimentam focus= quando prioritizeExpiring=true.
+REGRA 4 (Favoritos): persistência exclusiva no Supabase em public.favorite_recipes com RLS por grupo (sem conta externa).
+```
+
+#### Comportamento
+- O proxy `/api/supercook` funciona tanto em Vercel Edge Functions quanto no servidor Node (`server/index.ts`) e Vite dev server.
+- `suggest_recipes_from_stock` combina itens ativos de despensa e freezer, respeita preferências de alerta de validade do usuário e retorna receitas ordenadas por aproveitamento de itens vencendo e menor número de faltantes.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando
+- [x] `npm run build` e `npm run build:server` concluídos sem erros
+- [x] Migration `public.favorite_recipes` aplicada e verificada no Supabase
+
 ### 📝 (31/12/2026) Scanner Unificado (Código de Barras + NFC-e), Leitura Térmica e Feedback Inline (GH #169)
 
 #### Arquitetura

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import mcpHandler from "../api/mcp";
 import nfceHandler from "../api/nfce";
 import oauthTokenHandler from "../api/oauth/token";
+import supercookHandler from "../api/supercook";
 import tendaHandler from "../api/tenda";
 import oauthAuthServerHandler from "../api/well-known/oauth-authorization-server";
 import oauthProtectedResourceHandler from "../api/well-known/oauth-protected-resource";
@@ -114,6 +115,9 @@ const matchHandler = (pathname: string): FetchHandler | null => {
   }
   if (pathname === "/api/nfce") {
     return nfceHandler;
+  }
+  if (pathname === "/api/supercook" || pathname.startsWith("/api/supercook/")) {
+    return supercookHandler;
   }
   if (pathname === "/api/tenda" || pathname.startsWith("/api/tenda/")) {
     return tendaHandler;

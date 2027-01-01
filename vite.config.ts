@@ -124,6 +124,15 @@ export default defineConfig({
           Referer: "https://www.tendaatacado.com.br/",
         },
       },
+      "/api/supercook": {
+        target: "https://d1.supercook.com",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/supercook/, ""),
+        headers: {
+          Origin: "https://www.supercook.com",
+          Referer: "https://www.supercook.com/",
+        },
+      },
     },
     hmr: {
       host: "192.168.31.2",
