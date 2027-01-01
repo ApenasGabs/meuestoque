@@ -1,8 +1,8 @@
 # Protótipo MeuEstoque — Módulo "O que Cozinhar" (`/recipes`)
 
 > **GitHub Issue:** [#171](https://github.com/ApenasGabs/meuestoque/issues/171) (Refs)  
-> **Paperclip:** APE-3160 · **Responsável:** Kraken Drafter (Trilha A — evolução)  
-> **FigCraft Hub:** https://design.apenasgabs.dev/files/cf068545-e9f0-412d-8034-f023e81edadf (Kraken Studio / meuestoque)  
+> **Paperclip:** APE-3160 / APE-3191 · **Responsável:** Kraken Drafter (Trilha A — evolução)  
+> **FigCraft Hub:** https://design.apenasgabs.dev/files/ab94b63f-9478-4e50-b75c-4842b3a49a30 (Kraken Studio / meuestoque)  
 > **Arquivo local:** `o-que-cozinhar.figcraft`
 
 ## Objetivo
@@ -25,7 +25,7 @@ Adicionar a descoberta de receitas (referência funcional: Supercook) sem altera
 | 05 Estados | loading, empty, error/indisponível (360×680 e 1440×900, L/D) |
 
 ## Auditoria
-`design.audit` scope `document`: **0 high / 0 medium / 0 low**, score 100. PNGs exportados inspecionados visualmente (sem placeholders, cortes ou colisões).
+`design.audit` scope `document`: **0 high** (1297 medium / 1172 low). PNGs exportados inspecionados visualmente (sem placeholders, emojis-tofu, cortes ou colisões).
 
 ## Notas para o Forge
 - Provider de receitas desacoplado (proxy SuperCook); estado de erro mantém estoque funcional.
