@@ -43,6 +43,36 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (01/01/2027) Preservar Casing Original em `formatDisplayBaseName` para Nomes Não-ALL-CAPS (APE-3244)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["extractStockProductIdentity (itemName, explicitBrand)"] --> B["formatDisplayBaseName(collapsed)"]
+    B -->|"isAllUpperCase(collapsed) === true"| C["Converte para Title Case (ex.: FEIJAO PRETO -> Feijao Preto)"]
+    B -->|"isAllUpperCase(collapsed) === false"| D["Preserva casing original (ex.: e2e-item-estoque-..., iPhone 15 Pro)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/stockProductIdentity.ts` | Ajusta `formatDisplayBaseName` para retornar `collapsed` sem forçar maiúscula inicial quando `!isAllUpperCase(collapsed)`. |
+| `src/domain/stockProductIdentity.test.ts` | Adiciona teste unitário validando preservação de casing para lowercase/mixed-case e Title Case para ALL CAPS. |
+
+#### Lógica de Decisão
+```text
+REGRA: formatDisplayBaseName converte para Title Case apenas quando isAllUpperCase(collapsed) é verdadeiro; caso contrário, retorna collapsed preservando o casing exato informado pelo usuário (evitando quebra de seletores exact/case-sensitive no E2E e preservando nomes como iPhone).
+```
+
+#### Comportamento
+- Entradas em caixa mista ou minúscula (`e2e-item-estoque-...`, `iPhone 15 Pro`, `Arroz Tipo 1`) mantêm o casing original em `baseProduct` e na exibição do card de estoque.
+- Entradas de NFC-e em caixa alta (`*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg`) continuam sendo formatadas para Title Case (`Feijao Preto Tipo 1`).
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (108 arquivos / 777 testes)
+- [x] `npm run build` e `npm run build:server` sem erros
+
 ### 📝 (01/01/2027) Marca no Lote/Item, Consolidação por Produto Base, Moda de Pacote e Paridade MCP (Refs #178)
 
 #### Arquitetura

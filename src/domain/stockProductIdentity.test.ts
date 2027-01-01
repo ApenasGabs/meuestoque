@@ -47,4 +47,19 @@ describe("stockProductIdentity", () => {
     expect(custom.baseProduct).toBe("Arroz Tipo 1");
     expect(custom.brand).toBe("MarcaLocal");
   });
+
+  it("preserva o casing original em baseProduct quando o nome não está em ALL CAPS", () => {
+    const e2eItem = extractStockProductIdentity("e2e-item-estoque-123");
+    expect(e2eItem.baseProduct).toBe("e2e-item-estoque-123");
+    expect(e2eItem.normalizedBaseKey).toBe("e2e-item-estoque-123");
+
+    const mixedCase = extractStockProductIdentity("iPhone 15 Pro");
+    expect(mixedCase.baseProduct).toBe("iPhone 15 Pro");
+
+    const titleCase = extractStockProductIdentity("Arroz Tipo 1");
+    expect(titleCase.baseProduct).toBe("Arroz Tipo 1");
+
+    const allCaps = extractStockProductIdentity("*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg");
+    expect(allCaps.baseProduct).toBe("Feijao Preto Tipo 1");
+  });
 });
