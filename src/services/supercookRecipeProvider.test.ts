@@ -195,10 +195,13 @@ describe("recipeProvider & SuperCookRecipeProvider", () => {
 
     expect(searchResult.totalAvailableNow).toBe(1);
     expect(searchResult.totalPossibilities).toBe(120);
-    const resultsCall = (
+    const resultsCalls = (
       fetchMock.mock.calls as unknown as Array<[RequestInfo | URL, RequestInit | undefined]>
-    ).find(([callUrl]) => String(callUrl).includes("/dyn/results"));
-    expect(String(resultsCall?.[1]?.body ?? "")).toContain("focus=frango");
+    ).filter(([callUrl]) => String(callUrl).includes("/dyn/results"));
+    const broadCall = resultsCalls.find(([, init]) => String(init?.body ?? "").includes("focus=&"));
+    expect(broadCall).toBeDefined();
+    const focusCall = resultsCalls.find(([, init]) => String(init?.body ?? "").includes("focus=frango"));
+    expect(focusCall).toBeDefined();
     // Frango Cremoso sobe para primeiro por usar ingrediente vencendo
     expect(searchResult.recipes[0].id).toBe("r2");
     expect(searchResult.recipes[0].usesExpiringIngredient).toBe(true);
@@ -250,5 +253,129 @@ describe("recipeProvider & SuperCookRecipeProvider", () => {
     await expect(provider.normalizeIngredients(["Arroz"])).rejects.toThrow(
       "Serviço de receitas temporariamente indisponível",
     );
+  });
+
+  it("sends individual focus queries for 2+ expiring items instead of comma-joined AND", async () => {
+    const requestBodies: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/dyn/voice_input")) {
+        const parsed = new URL(url, "http://localhost");
+        const q = parsed.searchParams.get("q") ?? "";
+        return new Response(
+          JSON.stringify({ ingredients: q.split(",").map((s: string) => s.trim().toLowerCase()).filter(Boolean) }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/dyn/results")) {
+        requestBodies.push(String(init?.body ?? ""));
+        return new Response(
+          JSON.stringify({ possibilities: 50, total_can_make_right_now: 2, results: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const provider = new SuperCookRecipeProvider({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await provider.searchRecipes(
+      [
+        { term: "Arroz", rawName: "Arroz", source: "stock", expiresAt: null, isExpiringSoon: false },
+        { term: "Frango", rawName: "Frango", source: "freezer", expiresAt: "2027-01-02", isExpiringSoon: true },
+        { term: "Leite", rawName: "Leite", source: "stock", expiresAt: "2027-01-03", isExpiringSoon: true },
+      ],
+      { prioritizeExpiring: true },
+    );
+
+    expect(requestBodies.length).toBe(3);
+    const broadBody = requestBodies.find((b) => b.includes("focus=&"));
+    expect(broadBody).toBeDefined();
+    const focusFrango = requestBodies.find((b) => b.includes("focus=frango"));
+    expect(focusFrango).toBeDefined();
+    const focusLeite = requestBodies.find((b) => b.includes("focus=leite"));
+    expect(focusLeite).toBeDefined();
+    const commaJoined = requestBodies.find((b) => /focus=[^&]*,[^&]/.test(b));
+    expect(commaJoined).toBeUndefined();
+  });
+
+  it("excludes non-culinary categories (Limpeza, Higiene) from stock ingredient inputs", () => {
+    const inputs = buildStockIngredientInputs([
+      {
+        id: "s1",
+        nome: "Arroz Tipo 1 Namorado 5kg",
+        produto_base: "Arroz",
+        categoria: "Mercearia",
+        quantidade: 1,
+        source: "stock",
+      },
+      {
+        id: "s2",
+        nome: "Detergente Neutro Ypê 500ml",
+        produto_base: "Detergente",
+        categoria: "Limpeza",
+        quantidade: 2,
+        source: "stock",
+      },
+      {
+        id: "s3",
+        nome: "Shampoo Dove 400ml",
+        produto_base: "Shampoo",
+        categoria: "Higiene",
+        quantidade: 1,
+        source: "stock",
+      },
+      {
+        id: "s4",
+        nome: "Papel Toalha",
+        produto_base: "Papel Toalha",
+        categoria: "Descartáveis",
+        quantidade: 3,
+        source: "stock",
+      },
+      {
+        id: "s5",
+        nome: "Peito de Frango Sadia 1kg",
+        produto_base: "Peito de Frango",
+        quantidade: 1,
+        data_validade: "2027-01-03",
+        source: "stock",
+      },
+    ]);
+
+    const terms = inputs.map((i) => i.term);
+    expect(terms).toContain("Arroz");
+    expect(terms).toContain("Peito de Frango");
+    expect(terms).not.toContain("Detergente");
+    expect(terms).not.toContain("Shampoo");
+    expect(terms).not.toContain("Papel Toalha");
+  });
+
+  it("filters non-edible items by term even without categoria", () => {
+    const inputs = buildStockIngredientInputs([
+      {
+        id: "s1",
+        nome: "Saco de Lixo 30L",
+        quantidade: 1,
+        source: "stock",
+      },
+      {
+        id: "s2",
+        nome: "Esponja Multiuso",
+        quantidade: 2,
+        source: "stock",
+      },
+      {
+        id: "s3",
+        nome: "Cebola",
+        quantidade: 3,
+        source: "stock",
+      },
+    ]);
+
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0].term).toBe("Cebola");
   });
 });

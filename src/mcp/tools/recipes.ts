@@ -35,6 +35,7 @@ interface StockQueryRow {
   id?: string;
   nome?: string | null;
   quantidade?: number | string | null;
+  categoria?: string | null;
   archived_at?: string | null;
   data_validade?: string | null;
   data_validade_alerta?: string | null;
@@ -112,6 +113,7 @@ const fetchActiveStockIngredients = async (
       "id",
       "nome",
       "quantidade",
+      "categoria",
       "data_validade",
       "data_validade_alerta",
       "validade_nao_aplica",
@@ -156,6 +158,7 @@ const fetchActiveStockIngredients = async (
       id: row.id,
       nome: String(row.nome).trim(),
       produto_base: extractProdutoBaseFromStockRow(row),
+      categoria: typeof row.categoria === "string" ? row.categoria.trim() : null,
       quantidade: Number(row.quantidade ?? 0),
       archived_at: row.archived_at ?? null,
       data_validade: row.data_validade ?? null,

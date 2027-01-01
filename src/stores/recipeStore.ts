@@ -72,6 +72,7 @@ const mapStockAndFreezerToSourceItems = (
     id: item.id,
     nome: item.nome,
     produto_base: extractProductParts(item.nome).baseProduct || null,
+    categoria: item.categoria ?? null,
     quantidade: item.quantidade,
     archived_at: item.archived_at ?? null,
     data_validade: item.data_validade ?? null,

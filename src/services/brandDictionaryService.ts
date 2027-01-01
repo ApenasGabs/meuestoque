@@ -9,6 +9,9 @@ import { supabase } from "../lib/supabase";
 const KNOWN_BRANDS = new Set([
   "camil",
   "namorado",
+  "rosalito",
+  "lebre",
+  "cisne",
   "kicaldo",
   "tio joao",
   "tio joão",
@@ -300,16 +303,24 @@ export const syncBrandDictionaryFromSupabase = async (): Promise<void> => {
  * @param itemName Nome original cadastrado pelo usuário
  * @returns Objeto com as partes extraídas
  */
+const NFCE_NOISE_REGEX = /(?:^|\s)\*[A-Z]+\*(?:\s|$)/g;
+const NFCE_QUALIFIER_REGEX = /\b(?:TIPO\s*\d+|TRAD|SCH|UN|PCT)\b/gi;
+
 export const extractProductParts = (itemName: string): ProductParts => {
-  const size = extractProductSize(itemName);
+  const cleanedName = itemName
+    .replace(NFCE_NOISE_REGEX, " ")
+    .replace(NFCE_QUALIFIER_REGEX, " ")
+    .replace(/\s+/g, " ")
+    .trim() || itemName;
+
+  const size = extractProductSize(cleanedName);
 
   let foundBrand: string | null = null;
   let brandOriginalCase: string | null = null;
 
   // Extrai tamanho do texto para não confundir
-  let nameWithoutSize = itemName;
+  let nameWithoutSize = cleanedName;
   if (size) {
-    // Regex para remover o tamanho identificado (ignorando case)
     const sizeRegex = new RegExp(`\\b${size.value}(?:\\.\\d+)?\\s*${size.unit}\\b`, "gi");
     nameWithoutSize = nameWithoutSize.replace(sizeRegex, "").trim();
   }

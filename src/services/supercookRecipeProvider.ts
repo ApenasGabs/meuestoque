@@ -256,27 +256,61 @@ export class SuperCookRecipeProvider implements RecipeProvider {
     const expiringSet = new Set(expiringIngredients.map(normalizeComparable));
     const prioritizeExpiring = Boolean(filters.prioritizeExpiring);
 
-    const formBody = new URLSearchParams({
-      kitchen: normalizedIngredients.join(","),
-      lang: this.language,
-      app: "1",
-      cv: "2",
-      needsimage: "1",
-      start: String(Math.max(0, filters.start ?? 0)),
-      focus: prioritizeExpiring ? expiringIngredients.join(",") : "",
-      kw: filters.query?.trim() ?? "",
-      catname: filters.meal?.trim() ?? "",
-    });
+    const buildFormBody = (focusValue: string): URLSearchParams =>
+      new URLSearchParams({
+        kitchen: normalizedIngredients.join(","),
+        lang: this.language,
+        app: "1",
+        cv: "2",
+        needsimage: "1",
+        start: String(Math.max(0, filters.start ?? 0)),
+        focus: focusValue,
+        kw: filters.query?.trim() ?? "",
+        catname: filters.meal?.trim() ?? "",
+      });
 
-    const raw = await this.fetchJson<RawSuperCookResultsResponse>("/dyn/results", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: formBody.toString(),
-    });
+    const fetchResults = async (
+      focusValue: string,
+    ): Promise<RawSuperCookResultsResponse> =>
+      this.fetchJson<RawSuperCookResultsResponse>("/dyn/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: buildFormBody(focusValue).toString(),
+      });
 
-    const rawResults = Array.isArray(raw.results) ? raw.results : [];
+    const MAX_INDIVIDUAL_FOCUS = 3;
+    const broadPromise = fetchResults("");
+
+    const focusPromises: Promise<RawSuperCookResultsResponse | null>[] =
+      prioritizeExpiring && expiringIngredients.length > 0
+        ? expiringIngredients.slice(0, MAX_INDIVIDUAL_FOCUS).map((ing) =>
+            fetchResults(ing).catch(() => null),
+          )
+        : [];
+
+    const [broadRaw, ...focusResults] = await Promise.all([broadPromise, ...focusPromises]);
+
+    const seenIds = new Set<string | number>();
+    const allRawResults: RawSuperCookResultItem[] = [];
+
+    for (const item of Array.isArray(broadRaw.results) ? broadRaw.results : []) {
+      if (item.id != null && !seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        allRawResults.push(item);
+      }
+    }
+    for (const focusRaw of focusResults) {
+      if (!focusRaw) continue;
+      for (const item of Array.isArray(focusRaw.results) ? focusRaw.results : []) {
+        if (item.id != null && !seenIds.has(item.id)) {
+          seenIds.add(item.id);
+          allRawResults.push(item);
+        }
+      }
+    }
+
+    const raw = broadRaw;
+    const rawResults = allRawResults;
     const mapped: RecipeSummary[] = rawResults
       .filter((item) => item.id !== undefined && item.id !== null && Boolean(item.title))
       .map((item): RecipeSummary => {

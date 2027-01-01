@@ -8,6 +8,7 @@ export interface StockIngredientSourceItem {
   id?: string;
   nome: string;
   produto_base?: string | null;
+  categoria?: string | null;
   quantidade: number;
   archived_at?: string | null;
   status?: string | null;
@@ -109,6 +110,56 @@ export interface RecipeProvider {
 
 const INACTIVE_FREEZER_STATUSES = new Set(["consumido", "descartado"]);
 
+const NON_CULINARY_CATEGORIES = new Set([
+  "limpeza",
+  "higiene",
+  "pet",
+  "descartaveis",
+  "descartáveis",
+  "casa",
+  "bazar",
+  "utilidades",
+]);
+
+const NON_EDIBLE_TERMS = [
+  "papel toalha",
+  "papel aluminio",
+  "papel alumínio",
+  "filme pvc",
+  "alcool",
+  "álcool",
+  "detergente",
+  "sabao",
+  "sabão",
+  "amaciante",
+  "desinfetante",
+  "esponja",
+  "saco de lixo",
+  "shampoo",
+  "condicionador",
+  "creme dental",
+  "escova",
+  "papel higienico",
+  "papel higiênico",
+  "absorvente",
+  "fralda",
+];
+
+const isNonEdibleItem = (term: string): boolean => {
+  const normalized = term
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+  return NON_EDIBLE_TERMS.some((neTerm) => {
+    const ne = neTerm
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase();
+    return normalized.includes(ne);
+  });
+};
+
 const PACKAGE_SIZE_REGEX = /\b\d+(?:[.,]\d+)?\s*(?:kg|quilos?|g|gramas?|l|litros?|ml|un|unidades?|pct|pacotes?|cx|caixas?|dz|duzias?)\b/gi;
 
 /**
@@ -204,7 +255,20 @@ export const buildStockIngredientInputs = (
       continue;
     }
 
+    if (
+      item.categoria &&
+      NON_CULINARY_CATEGORIES.has(
+        item.categoria.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim(),
+      )
+    ) {
+      continue;
+    }
+
     const baseTerm = item.produto_base?.trim() || sanitizeIngredientTerm(item.nome);
+
+    if (isNonEdibleItem(baseTerm) || isNonEdibleItem(item.nome)) {
+      continue;
+    }
     if (!baseTerm) {
       continue;
     }

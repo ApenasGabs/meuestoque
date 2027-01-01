@@ -375,7 +375,7 @@ export const RecipesPage = (): ReactElement => {
           </div>
         ) : (
           <>
-            {/* Hero Summary + Toggle Priorizar itens vencendo */}
+            {/* Hero Summary (hidden in empty state) */}
             {!showEmptyState && (
               <div className="flex flex-col md:flex-row md:items-stretch gap-3">
                 <div
@@ -402,35 +402,38 @@ export const RecipesPage = (): ReactElement => {
                     </p>
                   </div>
                 </div>
-
-                <label
-                  className="rounded-2xl border border-base-300 bg-base-100 p-4 flex items-center justify-between gap-3 md:min-w-[300px] lg:min-w-[360px] cursor-pointer"
-                  data-testid="recipes-prioritize-expiring-card"
-                >
-                  <div className="min-w-0">
-                    <span className="text-sm font-semibold text-base-content block">
-                      Priorizar itens vencendo
-                    </span>
-                    <span className="text-xs text-base-content/70 block mt-0.5">
-                      {expiringItemsCount > 0
-                        ? `${expiringItemsCount} ${
-                            expiringItemsCount === 1 ? "item vence" : "itens vencem"
-                          } em até ${expiryAlertDays} dias`
-                        : "Nenhum item próximo do vencimento"}
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    className="toggle toggle-primary shrink-0"
-                    checked={filters.prioritizeExpiring}
-                    onChange={(event) =>
-                      setFilters({ prioritizeExpiring: event.target.checked })
-                    }
-                    aria-label="Priorizar itens vencendo"
-                    data-testid="recipes-prioritize-expiring-toggle"
-                  />
-                </label>
               </div>
+            )}
+
+            {/* Toggle Priorizar itens vencendo — visible whenever there are eligible ingredients */}
+            {eligibleIngredientsCount > 0 && (
+              <label
+                className="rounded-2xl border border-base-300 bg-base-100 p-4 flex items-center justify-between gap-3 cursor-pointer"
+                data-testid="recipes-prioritize-expiring-card"
+              >
+                <div className="min-w-0">
+                  <span className="text-sm font-semibold text-base-content block">
+                    Priorizar itens vencendo
+                  </span>
+                  <span className="text-xs text-base-content/70 block mt-0.5">
+                    {expiringItemsCount > 0
+                      ? `${expiringItemsCount} ${
+                          expiringItemsCount === 1 ? "item vence" : "itens vencem"
+                        } em até ${expiryAlertDays} dias`
+                      : "Nenhum item próximo do vencimento"}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle toggle-primary shrink-0"
+                  checked={filters.prioritizeExpiring}
+                  onChange={(event) =>
+                    setFilters({ prioritizeExpiring: event.target.checked })
+                  }
+                  aria-label="Priorizar itens vencendo"
+                  data-testid="recipes-prioritize-expiring-toggle"
+                />
+              </label>
             )}
 
             {/* Barra de Filtros */}

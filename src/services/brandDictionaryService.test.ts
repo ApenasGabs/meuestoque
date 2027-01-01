@@ -107,4 +107,32 @@ describe("brandDictionaryService", () => {
       expect(parts.brand).toBe("Tres Coracoes");
     });
   });
+
+  describe("NFC-e prefix sanitization and new brands", () => {
+    it("strips *K* prefix and extracts Rosalito brand from NFC-e item name", () => {
+      const parts = extractProductParts("*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg");
+      expect(parts.brand?.toLowerCase()).toBe("rosalito");
+      expect(parts.baseProduct.toLowerCase()).toContain("feijao");
+      expect(parts.baseProduct).not.toContain("*K*");
+      expect(parts.baseProduct.toLowerCase()).not.toContain("rosalito");
+    });
+
+    it("extracts Namorado brand from Arroz Tipo 1 Namorado 5kg", () => {
+      const parts = extractProductParts("Arroz Tipo 1 Namorado 5kg");
+      expect(parts.brand?.toLowerCase()).toBe("namorado");
+      expect(parts.baseProduct).toBe("Arroz");
+    });
+
+    it("extracts Lebre brand from Sal Refinado Lebre 1kg", () => {
+      const parts = extractProductParts("Sal Refinado Lebre 1kg");
+      expect(parts.brand?.toLowerCase()).toBe("lebre");
+      expect(parts.baseProduct).toBe("Sal Refinado");
+    });
+
+    it("strips SCH, TRAD, UN, PCT qualifiers from NFC-e names", () => {
+      const parts = extractProductParts("CAFE TRAD SCH 500g");
+      expect(parts.baseProduct).not.toContain("TRAD");
+      expect(parts.baseProduct).not.toContain("SCH");
+    });
+  });
 });
