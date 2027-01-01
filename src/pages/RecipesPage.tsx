@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ExclamationCircleOutlined,
@@ -55,11 +55,9 @@ export const RecipesPage = (): ReactElement => {
   const userId = useAuthStore((state) => state.userId);
 
   const stockItems = useStockStore((state) => state.items);
-  const stockLoading = useStockStore((state) => state.loading);
   const fetchStockItems = useStockStore((state) => state.fetchItems);
 
   const freezerItems = useFreezerStore((state) => state.items);
-  const freezerLoading = useFreezerStore((state) => state.loading);
   const fetchFreezerItems = useFreezerStore((state) => state.fetchItems);
 
   const expiryAlertDays = useExpiryAlertStore((state) => state.expiryAlertDays);
@@ -92,6 +90,7 @@ export const RecipesPage = (): ReactElement => {
     (state) => state.addMissingIngredientsToList,
   );
 
+  const loadedGroupIdRef = useRef<string | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [toast, setToast] = useState<{
     message: string;
@@ -100,39 +99,40 @@ export const RecipesPage = (): ReactElement => {
 
   useEffect(() => {
     if (!groupId) {
+      loadedGroupIdRef.current = null;
       navigate("/group");
       return;
     }
-    if (stockItems.length === 0 && !stockLoading) {
-      void fetchStockItems(groupId, { includeArchived: true });
+    if (loadedGroupIdRef.current === groupId) {
+      return;
     }
-    if (freezerItems.length === 0 && !freezerLoading) {
-      void fetchFreezerItems(groupId);
-    }
+    loadedGroupIdRef.current = groupId;
+    void fetchStockItems(groupId, { includeArchived: true });
+    void fetchFreezerItems(groupId);
     void loadFavorites(groupId);
-  }, [
-    groupId,
-    navigate,
-    stockItems.length,
-    stockLoading,
-    fetchStockItems,
-    freezerItems.length,
-    freezerLoading,
-    fetchFreezerItems,
-    loadFavorites,
-  ]);
+  }, [groupId, navigate, fetchStockItems, fetchFreezerItems, loadFavorites]);
+
+  const groupStockItems = useMemo(
+    () => (groupId ? stockItems.filter((item) => item.group_id === groupId) : []),
+    [stockItems, groupId],
+  );
+
+  const groupFreezerItems = useMemo(
+    () => (groupId ? freezerItems.filter((item) => item.group_id === groupId) : []),
+    [freezerItems, groupId],
+  );
 
   useEffect(() => {
     if (!groupId) return;
     void fetchRecipes({
-      stockItems,
-      freezerItems,
+      stockItems: groupStockItems,
+      freezerItems: groupFreezerItems,
       alertWindow: { days: expiryAlertDays, hours: expiryAlertHours },
     });
   }, [
     groupId,
-    stockItems,
-    freezerItems,
+    groupStockItems,
+    groupFreezerItems,
     expiryAlertDays,
     expiryAlertHours,
     filters.mode,
@@ -186,11 +186,11 @@ export const RecipesPage = (): ReactElement => {
 
   const handleRetry = useCallback(() => {
     void fetchRecipes({
-      stockItems,
-      freezerItems,
+      stockItems: groupStockItems,
+      freezerItems: groupFreezerItems,
       alertWindow: { days: expiryAlertDays, hours: expiryAlertHours },
     });
-  }, [fetchRecipes, stockItems, freezerItems, expiryAlertDays, expiryAlertHours]);
+  }, [fetchRecipes, groupStockItems, groupFreezerItems, expiryAlertDays, expiryAlertHours]);
 
   const handleToggleFavorite = useCallback(
     (recipe: RecipeSummary, details?: RecipeDetails | null) => {

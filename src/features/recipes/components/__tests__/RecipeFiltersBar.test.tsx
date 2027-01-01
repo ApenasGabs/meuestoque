@@ -74,15 +74,18 @@ describe("RecipeFiltersBar", () => {
     );
 
     fireEvent.click(screen.getByTestId("recipes-filter-meal"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Almoço" }));
+    expect(screen.getByTestId("recipes-filter-meal-all")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("recipes-filter-meal-Almoço"));
     expect(onChangeFilters).toHaveBeenCalledWith({ meal: "Almoço" });
 
     fireEvent.click(screen.getByTestId("recipes-filter-diet"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Sem glúten" }));
+    expect(screen.getByTestId("recipes-filter-diet-all")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("recipes-filter-diet-Sem glúten"));
     expect(onChangeFilters).toHaveBeenCalledWith({ diet: "Sem glúten" });
 
     fireEvent.click(screen.getByTestId("recipes-filter-time"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "até 15 min" }));
+    expect(screen.getByTestId("recipes-filter-time-all")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("recipes-filter-time-15"));
     expect(onChangeFilters).toHaveBeenCalledWith({ maxTimeMinutes: 15 });
 
     fireEvent.click(screen.getByTestId("recipes-filter-video"));

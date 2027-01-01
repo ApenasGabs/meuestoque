@@ -61,7 +61,7 @@ graph TD
 | Arquivo | Mudança / Propósito |
 |---|---|
 | `src/stores/recipeStore.ts` + `src/stores/__tests__/recipeStore.test.ts` | Store Zustand `useRecipeStore` gerenciando busca de receitas, filtros, toggle `prioritizeExpiring`, cache de detalhes, favoritos via `favoriteRecipesService` (com rollback) e envio deduplicado de faltantes via `autoAddToShoppingList`. |
-| `src/pages/RecipesPage.tsx` + `src/pages/RecipesPage.test.tsx` | Página `/recipes` com subheader mobile, banner de contagem, toggle "Priorizar itens vencendo", grid responsivo e estados `loading`, `empty` e `error`. |
+| `src/pages/RecipesPage.tsx` + `src/pages/RecipesPage.test.tsx` | Página `/recipes` com carregamento único por `groupId`, filtragem estrita de `stockItems`/`freezerItems` por grupo ativo, subheader mobile, banner de contagem, toggle "Priorizar itens vencendo", grid responsivo e estados `loading`, `empty` e `error`. |
 | `src/features/recipes/components/RecipeCard.tsx` + `.test.tsx` | Card responsivo (horizontal no mobile, vertical no tablet/desktop) com selo de vencimento, faltantes, favorito e botão rápido `+`. |
 | `src/features/recipes/components/RecipeDetailDrawer.tsx` + `.test.tsx` | Bottom-sheet (mobile) / drawer lateral (tablet/desktop) com ingredientes disponíveis vs faltantes, `+` individual, CTA `+ Adicionar faltantes à lista` (exibido apenas quando `faltantes > 0`) e link externo seguro `Ver receita completa`. |
 | `src/features/recipes/components/RecipeFiltersBar.tsx` + `.test.tsx` | Chips horizontais com wrap (`Posso fazer agora`, `Falta 1`, `Favoritas`), dropdowns desktop (`Refeição`, `Dieta`, `Tempo`, `Vídeo`) e bottom-sheet mobile (`Mais filtros`). |
@@ -85,7 +85,7 @@ REGRA 4 (Segurança de Links): URLs externas de receitas passam por validação 
 
 #### Checklist de Aceite
 - [x] `npm run lint` e `npm run typecheck` sem erros
-- [x] `npm test` passando (105 arquivos / 726 testes)
+- [x] `npm test` passando (105 arquivos / 728 testes)
 - [x] `npm run build` e `npm run build:server` sem erros
 - [x] Verificação visual em Browserless (`360×680`, `375×812`, `768×1024`, `1440×900`, Light e Dark) com 0 overflow horizontal
 

@@ -97,6 +97,8 @@ export const RecipeDetailDrawer = ({
 
   useEffect(() => {
     if (!open) return;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     acquireBodyScrollLock();
     panelRef.current?.focus();
 
@@ -109,6 +111,9 @@ export const RecipeDetailDrawer = ({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       releaseBodyScrollLock();
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
     };
   }, [open, onClose]);
 
@@ -197,7 +202,7 @@ export const RecipeDetailDrawer = ({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="relative w-full md:w-[28rem] md:max-w-[92vw] h-[90dvh] md:h-dvh bg-base-100 rounded-t-2xl md:rounded-none md:border-l border-base-300 shadow-2xl flex flex-col overflow-hidden outline-none"
+        className="relative w-full md:w-[28rem] md:max-w-[92vw] h-[90dvh] md:h-dvh bg-base-100 rounded-t-2xl md:rounded-none md:border-l border-base-300 shadow-lg flex flex-col overflow-hidden outline-none"
       >
         {/* Banner superior com imagem/ilustração + botão fechar */}
         <div className="relative h-40 sm:h-48 shrink-0 bg-warning/15 flex items-center justify-center overflow-hidden">

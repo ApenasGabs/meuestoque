@@ -103,6 +103,7 @@ export const RecipeCard = ({
           <button
             type="button"
             onClick={() => onOpenDetail(recipe)}
+            data-testid={`recipe-card-title-${recipe.id}`}
             className="text-left min-w-0 flex-1 min-h-11 lg:min-h-0 flex flex-col justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded"
           >
             <h3 className="font-semibold text-sm sm:text-base text-base-content leading-snug line-clamp-2 w-full">
@@ -135,7 +136,7 @@ export const RecipeCard = ({
         {recipe.usesExpiringIngredient && (
           <div>
             <span
-              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold"
               style={{
                 backgroundColor: "var(--sync-offline-bg)",
                 color: "var(--sync-offline-text)",

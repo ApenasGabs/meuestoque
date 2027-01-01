@@ -84,7 +84,7 @@ const MobileFiltersSheet = ({
         role="dialog"
         aria-modal="true"
         aria-label="Filtros de receitas"
-        className="relative w-full max-w-lg bg-base-100 rounded-t-2xl border-t border-base-300 shadow-2xl p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto space-y-5"
+        className="relative w-full max-w-lg bg-base-100 rounded-t-2xl border-t border-base-300 shadow-lg p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto space-y-5"
       >
         <div className="flex justify-center">
           <span className="w-10 h-1 rounded-full bg-base-300" aria-hidden="true" />
@@ -321,7 +321,7 @@ export const RecipeFiltersBar = ({
           <span>
             Mais filtros{activeAdvancedCount > 0 ? ` (${activeAdvancedCount})` : ""}
           </span>
-          <DownOutlined className="text-[11px]" />
+          <DownOutlined className="text-xs" />
         </button>
       </div>
 
@@ -371,7 +371,7 @@ export const RecipeFiltersBar = ({
             data-testid="recipes-filter-meal"
           >
             <span>{filters.meal ?? "Refeição"}</span>
-            <DownOutlined className="text-[11px]" />
+            <DownOutlined className="text-xs" />
           </button>
           {openDropdown === "meal" && (
             <div
@@ -381,6 +381,7 @@ export const RecipeFiltersBar = ({
               <button
                 type="button"
                 role="menuitem"
+                data-testid="recipes-filter-meal-all"
                 className={`btn btn-ghost btn-sm justify-start text-xs ${
                   !filters.meal ? "archive-surface font-semibold" : ""
                 }`}
@@ -396,6 +397,7 @@ export const RecipeFiltersBar = ({
                   key={option}
                   type="button"
                   role="menuitem"
+                  data-testid={`recipes-filter-meal-${option}`}
                   className={`btn btn-ghost btn-sm justify-start text-xs ${
                     filters.meal === option ? "archive-surface font-semibold" : ""
                   }`}
@@ -421,7 +423,7 @@ export const RecipeFiltersBar = ({
             data-testid="recipes-filter-diet"
           >
             <span>{filters.diet ?? "Dieta"}</span>
-            <DownOutlined className="text-[11px]" />
+            <DownOutlined className="text-xs" />
           </button>
           {openDropdown === "diet" && (
             <div
@@ -431,6 +433,7 @@ export const RecipeFiltersBar = ({
               <button
                 type="button"
                 role="menuitem"
+                data-testid="recipes-filter-diet-all"
                 className={`btn btn-ghost btn-sm justify-start text-xs ${
                   !filters.diet ? "archive-surface font-semibold" : ""
                 }`}
@@ -446,6 +449,7 @@ export const RecipeFiltersBar = ({
                   key={option}
                   type="button"
                   role="menuitem"
+                  data-testid={`recipes-filter-diet-${option}`}
                   className={`btn btn-ghost btn-sm justify-start text-xs ${
                     filters.diet === option ? "archive-surface font-semibold" : ""
                   }`}
@@ -471,7 +475,7 @@ export const RecipeFiltersBar = ({
             data-testid="recipes-filter-time"
           >
             <span>{selectedTimeLabel}</span>
-            <DownOutlined className="text-[11px]" />
+            <DownOutlined className="text-xs" />
           </button>
           {openDropdown === "time" && (
             <div
@@ -481,6 +485,7 @@ export const RecipeFiltersBar = ({
               <button
                 type="button"
                 role="menuitem"
+                data-testid="recipes-filter-time-all"
                 className={`btn btn-ghost btn-sm justify-start text-xs ${
                   !filters.maxTimeMinutes ? "archive-surface font-semibold" : ""
                 }`}
@@ -496,6 +501,7 @@ export const RecipeFiltersBar = ({
                   key={option.value}
                   type="button"
                   role="menuitem"
+                  data-testid={`recipes-filter-time-${option.value}`}
                   className={`btn btn-ghost btn-sm justify-start text-xs ${
                     filters.maxTimeMinutes === option.value
                       ? "archive-surface font-semibold"

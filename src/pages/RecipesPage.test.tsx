@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FreezerItem } from "../domain/freezerRules";
 import * as webData from "../lib/webData";
 import * as favoriteRecipesService from "../services/favoriteRecipesService";
-import type { RecipeProvider } from "../services/recipeProvider";
+import type { RecipeProvider, StockIngredientInput } from "../services/recipeProvider";
 import { useAuthStore } from "../stores/authStore";
 import { useExpiryAlertStore } from "../stores/expiryAlertStore";
 import { useFreezerStore } from "../stores/freezerStore";
@@ -18,9 +19,14 @@ vi.mock("../services/favoriteRecipesService", () => ({
   removeFavoriteRecipe: vi.fn(),
 }));
 
-const createStockRecord = (id: string, nome: string, expiryDate: string) => ({
+const createStockRecord = (
+  id: string,
+  nome: string,
+  expiryDate: string,
+  groupId = "group-1",
+) => ({
   id,
-  group_id: "group-1",
+  group_id: groupId,
   nome,
   categoria: "Alimentos",
   unidade: "Un" as const,
@@ -44,14 +50,57 @@ const createStockRecord = (id: string, nome: string, expiryDate: string) => ({
   archived_at: null,
 });
 
+const createFreezerRecord = (
+  id: string,
+  nome: string,
+  groupId = "group-1",
+): FreezerItem => ({
+  id,
+  group_id: groupId,
+  created_by: "user-1",
+  nome,
+  origem: "industrializado",
+  categoria_freezer: "carnes_aves_peixes",
+  tags: [],
+  data_congelamento: "2026-12-20",
+  validade_congelado: "2099-01-01",
+  dias_validade_descongelado: 2,
+  sugestao_automatica_validade: true,
+  quantidade: 1,
+  unidade: "pct",
+  porcoes_por_recipiente: 1,
+  peso_estimado: 500,
+  tipo_embalagem: "embalagem_vacuo",
+  compartimento: "gaveta_meio_1",
+  status: "congelado",
+  data_inicio_descongelamento: null,
+  limite_consumo_descongelado: null,
+  metodo_descongelamento: "geladeira_lento",
+  observacoes: null,
+  created_at: "2026-12-20T00:00:00Z",
+  updated_at: "2026-12-20T00:00:00Z",
+});
+
+const originalFetchStockItems = useStockStore.getState().fetchItems;
+const originalFetchFreezerItems = useFreezerStore.getState().fetchItems;
+
 describe("RecipesPage", () => {
+  let fetchStockItemsMock: ReturnType<typeof vi.fn>;
+  let fetchFreezerItemsMock: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    fetchStockItemsMock = vi.fn().mockResolvedValue(undefined);
+    fetchFreezerItemsMock = vi.fn().mockResolvedValue(undefined);
     useAuthStore.getState().setUser("user-1", "Gabriel");
     useGroupStore.getState().setGroup("group-1", "Casa", "ABC123");
     useExpiryAlertStore.getState().clearPreferences();
     useRecipeStore.getState().clearRecipes();
-    useFreezerStore.setState({ items: [], loading: false });
+    useFreezerStore.setState({
+      items: [],
+      loading: false,
+      fetchItems: fetchFreezerItemsMock as unknown as typeof originalFetchFreezerItems,
+    });
     useStockStore.setState({
       items: [
         createStockRecord("s1", "Frango", "2020-01-02"),
@@ -59,6 +108,7 @@ describe("RecipesPage", () => {
       ],
       archivedItems: [],
       loading: false,
+      fetchItems: fetchStockItemsMock as unknown as typeof originalFetchStockItems,
     });
     vi.mocked(favoriteRecipesService.listFavoriteRecipes).mockResolvedValue([]);
     vi.mocked(favoriteRecipesService.saveFavoriteRecipe).mockResolvedValue({
@@ -74,6 +124,11 @@ describe("RecipesPage", () => {
       created_by: "user-1",
       created_at: "2027-01-01T00:00:00Z",
     });
+  });
+
+  afterEach(() => {
+    useStockStore.setState({ fetchItems: originalFetchStockItems });
+    useFreezerStore.setState({ fetchItems: originalFetchFreezerItems });
   });
 
   it("carrega receitas, respeita toggle de vencendo, abre detalhe e adiciona faltantes à lista", async () => {
@@ -213,5 +268,113 @@ describe("RecipesPage", () => {
 
     fireEvent.click(screen.getByTestId("recipes-error-retry"));
     expect(await screen.findByTestId("recipes-empty-state")).toBeInTheDocument();
+  });
+
+  it("carrega estoque e freezer apenas 1x por groupId quando ambos estão vazios (sem loop infinito)", async () => {
+    fetchStockItemsMock.mockImplementation(async () => {
+      useStockStore.setState({ loading: true });
+      await Promise.resolve();
+      useStockStore.setState({ items: [], loading: false });
+    });
+    fetchFreezerItemsMock.mockImplementation(async () => {
+      useFreezerStore.setState({ loading: true });
+      await Promise.resolve();
+      useFreezerStore.setState({ items: [], loading: false });
+    });
+
+    useStockStore.setState({ items: [], archivedItems: [], loading: false });
+    useFreezerStore.setState({ items: [], loading: false });
+
+    const searchRecipes = vi.fn();
+    useRecipeStore.getState().setProvider({
+      providerName: "supercook",
+      normalizeIngredients: vi.fn(),
+      searchRecipes,
+      getRecipeDetails: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter>
+        <RecipesPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId("recipes-empty-state")).toBeInTheDocument();
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchStockItemsMock).toHaveBeenCalledTimes(1);
+    expect(fetchStockItemsMock).toHaveBeenCalledWith("group-1", { includeArchived: true });
+    expect(fetchFreezerItemsMock).toHaveBeenCalledTimes(1);
+    expect(fetchFreezerItemsMock).toHaveBeenCalledWith("group-1");
+    expect(favoriteRecipesService.listFavoriteRecipes).toHaveBeenCalledTimes(1);
+    expect(searchRecipes).not.toHaveBeenCalled();
+
+    // Troca de grupo dispara exatamente 1 novo carregamento para o novo groupId
+    act(() => {
+      useGroupStore.getState().setGroup("group-2", "Praia", "XYZ789");
+    });
+
+    await waitFor(() => {
+      expect(fetchStockItemsMock).toHaveBeenCalledTimes(2);
+      expect(fetchFreezerItemsMock).toHaveBeenCalledTimes(2);
+    });
+    expect(fetchStockItemsMock).toHaveBeenLastCalledWith("group-2", { includeArchived: true });
+    expect(fetchFreezerItemsMock).toHaveBeenLastCalledWith("group-2");
+  });
+
+  it("filtra itens de estoque e freezer pelo groupId ativo evitando vazamento entre grupos", async () => {
+    useStockStore.setState({
+      items: [
+        createStockRecord("s1", "Frango", "2099-01-01", "group-1"),
+        createStockRecord("s2", "Picanha", "2099-01-01", "group-2"),
+      ],
+      archivedItems: [],
+      loading: false,
+    });
+    useFreezerStore.setState({
+      items: [
+        createFreezerRecord("f1", "Tilápia", "group-1"),
+        createFreezerRecord("f2", "Sorvete", "group-2"),
+      ],
+      loading: false,
+    });
+
+    const searchRecipes = vi.fn().mockResolvedValue({
+      provider: "supercook",
+      recipes: [],
+      totalAvailableNow: 0,
+      totalPossibilities: 0,
+      normalizedIngredients: ["frango", "tilápia"],
+      expiringIngredients: [],
+    });
+
+    useRecipeStore.getState().setProvider({
+      providerName: "supercook",
+      normalizeIngredients: vi.fn(),
+      searchRecipes,
+      getRecipeDetails: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter>
+        <RecipesPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(searchRecipes).toHaveBeenCalledTimes(1);
+    });
+
+    const ingredientsSent = searchRecipes.mock.calls[0][0].map(
+      (item: StockIngredientInput) => item.rawName,
+    );
+    expect(ingredientsSent).toContain("Frango");
+    expect(ingredientsSent).toContain("Tilápia");
+    expect(ingredientsSent).not.toContain("Picanha");
+    expect(ingredientsSent).not.toContain("Sorvete");
   });
 });

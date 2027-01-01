@@ -56,6 +56,10 @@ describe("RecipeCard", () => {
 
     fireEvent.click(screen.getByTestId("recipe-card-open-r-1"));
     expect(onOpenDetail).toHaveBeenCalledWith(baseRecipe);
+
+    fireEvent.click(screen.getByTestId("recipe-card-title-r-1"));
+    expect(onOpenDetail).toHaveBeenCalledTimes(2);
+    expect(onOpenDetail).toHaveBeenLastCalledWith(baseRecipe);
   });
 
   it("omite o botão + quando missingCount é 0 e exibe quantidade de ingredientes disponíveis", () => {
