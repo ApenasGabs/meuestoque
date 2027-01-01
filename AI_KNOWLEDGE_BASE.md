@@ -43,6 +43,45 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (01/01/2027) Proxy `/api/supercook`: Retry Transitório em GET, Fallback Stale e Log Estruturado de Upstream (Closes #180)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Request /api/supercook"] --> B{"Cache em memória"}
+    B -->|"Fresh (< 20 min)"| C["200 X-Supercook-Cache: HIT"]
+    B -->|"Miss ou Stale (20-80 min)"| D["Upstream SuperCook (GET até 2 tentativas / POST 1 tentativa)"]
+    D -->|"200 OK"| E["Atualiza cache (fresh 20m + stale 60m) -> 200 MISS"]
+    D -->|"Falha 408/429/5xx/rede em GET (tentativa 1)"| F["Backoff curto (150ms) -> Tentativa 2"]
+    F --> D
+    D -->|"Falha definitiva ou Timeout (504)"| G{"Stale disponível?"}
+    G -->|"Sim"| H["logServerEvent(warn) -> 200 X-Supercook-Cache: STALE"]
+    G -->|"Não"| I["logServerEvent(error, targetPath, upstreamStatus) -> 502 / 504"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `api/supercook.ts` | Adiciona retry único (150ms) em `GET` para falhas transitórias (`408`/`429`/`5xx`/rede, sem retry em `AbortError` ou `4xx` não transitório), fallback `stale-while-revalidate` em memória (+60 min após TTL de 20 min) com header `X-Supercook-Cache: STALE` e log estruturado sanitizado via `logServerEvent` com `targetPath`, `upstreamStatus`, `attempts` e `staleFallback`. |
+| `src/api/__tests__/supercook.test.ts` | Expande testes unitários cobrindo retry transitório em `GET`, não-retry em `404`/`POST`/`AbortError`, fallback stale, expiração pós-stale e validação dos logs estruturados sanitizados. |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (Retry GET): Apenas requisições GET com falha transitória (408, 429, 5xx ou erro de rede != AbortError) executam 1 retry após 150ms; POST, 4xx não transitórios e AbortError falham sem retry.
+REGRA 2 (Stale Fallback): Entradas expiradas permanecem elegíveis por +60 min (staleExpiresAt); se o upstream falhar, o proxy serve a entrada stale com HTTP 200, X-Supercook-Cache: STALE e log warn.
+REGRA 3 (Observabilidade Sanitizada): Falhas definitivas (502/504) emitem logServerEvent("error", "supercook.upstream", ...) com targetPath validado (sem query strings) e upstreamStatus, preservando mensagens amigáveis sem vazar detalhes internos na resposta HTTP.
+```
+
+#### Comportamento
+- Picos transitórios ou rate-limits breves do upstream em `/dyn/voice_input`, `/dyn/details` e `/dyn/iautoc` são absorvidos pelo retry curto antes de retornar erro ao usuário.
+- Quando há cache expirado recente em memória, quedas temporárias do SuperCook retornam `200` com `X-Supercook-Cache: STALE` em vez de `502`.
+- Erros definitivos registram `targetPath` e `upstreamStatus` nos logs JSON estruturados sem expor segredos ou stacktraces ao cliente.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando
+- [x] `npm run build` e `npm run build:server` sem erros
+
 ### 📝 (01/01/2027) UI "O que Cozinhar" (`/recipes`), Detalhe de Receita, `+ Faltantes na Lista` e Favoritos (Closes #171)
 
 #### Arquitetura

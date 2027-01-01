@@ -1,17 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import handleSupercook, { clearSupercookCacheForTests } from "../../../api/supercook";
+import { registerServerLogSink, type ServerLogEntry } from "../../lib/serverLogger";
 
 describe("api/supercook Edge/Node proxy", () => {
   const originalFetch = globalThis.fetch;
+  let capturedLogs: ServerLogEntry[] = [];
 
   beforeEach(() => {
     clearSupercookCacheForTests();
     vi.restoreAllMocks();
+    capturedLogs = [];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    registerServerLogSink((entry) => {
+      capturedLogs.push(entry);
+    });
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
     clearSupercookCacheForTests();
+    registerServerLogSink(null);
+    vi.restoreAllMocks();
   });
 
   it("responds OPTIONS with 204 and CORS headers", async () => {
@@ -70,7 +80,6 @@ describe("api/supercook Edge/Node proxy", () => {
       "https://d1.supercook.com/dyn/voice_input?lang=pt&q=arroz+ovo",
     );
 
-    // Same query params in reverse order via ?path= hits the same cache entry
     const cached = await handleSupercook(
       new Request("http://localhost/api/supercook?path=/dyn/voice_input&lang=pt&q=arroz%20ovo", {
         method: "GET",
@@ -80,7 +89,6 @@ describe("api/supercook Edge/Node proxy", () => {
     expect(cached.headers.get("X-Supercook-Cache")).toBe("HIT");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // POST /dyn/results also works and forwards form body
     const postRes = await handleSupercook(
       new Request("http://localhost/api/supercook/dyn/results", {
         method: "POST",
@@ -92,7 +100,6 @@ describe("api/supercook Edge/Node proxy", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1][0])).toBe("https://d1.supercook.com/dyn/results");
 
-    // /dyn/details and /dyn/iautoc are allowlisted
     const detailsRes = await handleSupercook(
       new Request("http://localhost/api/supercook/dyn/details?rid=abc&lang=pt"),
     );
@@ -103,27 +110,90 @@ describe("api/supercook Edge/Node proxy", () => {
     expect(autocRes.status).toBe(200);
   });
 
-  it("returns 504 on upstream timeout without leaking internal details", async () => {
-    globalThis.fetch = vi.fn().mockImplementation(async () => {
+  it("returns 504 on upstream timeout without retrying or leaking internal details and logs structured error", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => {
       const err = new Error("Aborted connecting to 10.0.0.1");
       err.name = "AbortError";
       throw err;
-    }) as unknown as typeof fetch;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const res = await handleSupercook(
       new Request("http://localhost/api/supercook/dyn/details?rid=123&lang=pt"),
     );
     expect(res.status).toBe(504);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = (await res.json()) as { error: string };
     expect(body.error).toContain("Tempo limite excedido");
     expect(body.error).not.toContain("10.0.0.1");
+
+    expect(capturedLogs).toHaveLength(1);
+    expect(capturedLogs[0]).toMatchObject({
+      level: "error",
+      context: "supercook.upstream",
+      errorCode: "timeout",
+      metadata: {
+        method: "GET",
+        targetPath: "/dyn/details",
+        upstreamStatus: null,
+        status: 504,
+        attempts: 1,
+        staleFallback: false,
+      },
+    });
   });
 
-  it("returns 502 on upstream HTTP error or network error without leaking internal details", async () => {
-    globalThis.fetch = vi
+  it("retries transient GET failures once and succeeds when the retry returns 200", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Bad Gateway", { status: 502 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ingredients: ["ovo"] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const res = await handleSupercook(
+      new Request("http://localhost/api/supercook?path=/dyn/voice_input&q=ovo&lang=pt"),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Supercook-Cache")).toBe("MISS");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(capturedLogs).toHaveLength(0);
+    const payload = (await res.json()) as { ingredients: string[] };
+    expect(payload.ingredients).toEqual(["ovo"]);
+  });
+
+  it("retries transient GET network error once and succeeds when the retry returns 200", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("ECONNRESET"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ name: "arroz" }]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const res = await handleSupercook(
+      new Request("http://localhost/api/supercook/dyn/iautoc?term=arr&lang=pt"),
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(capturedLogs).toHaveLength(0);
+  });
+
+  it("returns 502 after exhausting GET retry on upstream HTTP error or network error and logs sanitized metadata", async () => {
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response("Internal upstream stacktrace", { status: 500 }))
-      .mockRejectedValueOnce(new Error("ECONNREFUSED d1.supercook.com")) as unknown as typeof fetch;
+      .mockResolvedValueOnce(new Response("Upstream still failing", { status: 503 }))
+      .mockRejectedValueOnce(new Error("ECONNREFUSED d1.supercook.com Bearer secret-tok"))
+      .mockRejectedValueOnce(new Error("ECONNREFUSED d1.supercook.com"));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const res1 = await handleSupercook(
       new Request("http://localhost/api/supercook/dyn/iautoc?term=ovo&lang=pt"),
@@ -140,5 +210,161 @@ describe("api/supercook Edge/Node proxy", () => {
     const body2 = (await res2.json()) as { error: string };
     expect(body2.error).not.toContain("ECONNREFUSED");
     expect(body2.error).not.toContain("d1.supercook.com");
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(capturedLogs).toHaveLength(2);
+    expect(capturedLogs[0]).toMatchObject({
+      level: "error",
+      context: "supercook.upstream",
+      errorCode: "upstream_503",
+      metadata: {
+        method: "GET",
+        targetPath: "/dyn/iautoc",
+        upstreamStatus: 503,
+        status: 502,
+        attempts: 2,
+        staleFallback: false,
+      },
+    });
+    expect(capturedLogs[1]).toMatchObject({
+      level: "error",
+      context: "supercook.upstream",
+      errorCode: "network_error",
+      metadata: {
+        method: "GET",
+        targetPath: "/dyn/iautoc",
+        upstreamStatus: null,
+        status: 502,
+        attempts: 2,
+        staleFallback: false,
+      },
+    });
+  });
+
+  it("does not retry non-transient 4xx on GET or errors on POST", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Not Found", { status: 404 }))
+      .mockResolvedValueOnce(new Response("Upstream 502", { status: 502 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const get404 = await handleSupercook(
+      new Request("http://localhost/api/supercook?path=/dyn/details&rid=missing&lang=pt"),
+    );
+    expect(get404.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(capturedLogs[0]).toMatchObject({
+      level: "error",
+      errorCode: "upstream_404",
+      metadata: {
+        method: "GET",
+        targetPath: "/dyn/details",
+        upstreamStatus: 404,
+        status: 502,
+        attempts: 1,
+      },
+    });
+
+    const post502 = await handleSupercook(
+      new Request("http://localhost/api/supercook/dyn/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "kitchen=arroz&lang=pt",
+      }),
+    );
+    expect(post502.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(capturedLogs[1]).toMatchObject({
+      level: "error",
+      errorCode: "upstream_502",
+      metadata: {
+        method: "POST",
+        targetPath: "/dyn/results",
+        upstreamStatus: 502,
+        status: 502,
+        attempts: 1,
+      },
+    });
+  });
+
+  it("serves stale cached response as fallback when upstream fails within stale window and evicts after stale TTL", async () => {
+    let fakeNow = 1_700_000_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ingredients: ["arroz", "feijao"] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(new Response("Rate Limited", { status: 429 }))
+      .mockResolvedValueOnce(new Response("Bad Gateway", { status: 502 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ingredients: ["arroz", "feijao", "alho"] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockRejectedValueOnce(new Error("ECONNREFUSED"))
+      .mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const reqUrl = "http://localhost/api/supercook?path=/dyn/voice_input&q=arroz,feijao&lang=pt";
+
+    // t=0: populates cache
+    const initial = await handleSupercook(new Request(reqUrl));
+    expect(initial.status).toBe(200);
+    expect(initial.headers.get("X-Supercook-Cache")).toBe("MISS");
+
+    // t=+25m: fresh TTL (20m) expired, inside stale window (60m) -> upstream fails after retry -> serves STALE
+    fakeNow += 25 * 60 * 1000;
+    const staleRes = await handleSupercook(new Request(reqUrl));
+    expect(staleRes.status).toBe(200);
+    expect(staleRes.headers.get("X-Supercook-Cache")).toBe("STALE");
+    expect((await staleRes.json()) as { ingredients: string[] }).toEqual({
+      ingredients: ["arroz", "feijao"],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(capturedLogs).toHaveLength(1);
+    expect(capturedLogs[0]).toMatchObject({
+      level: "warn",
+      context: "supercook.upstream",
+      errorCode: "upstream_502",
+      metadata: {
+        method: "GET",
+        targetPath: "/dyn/voice_input",
+        upstreamStatus: 502,
+        status: 200,
+        attempts: 2,
+        staleFallback: true,
+      },
+    });
+
+    // t=+26m: upstream recovers -> refreshes cache with MISS
+    fakeNow += 60 * 1000;
+    const revalidated = await handleSupercook(new Request(reqUrl));
+    expect(revalidated.status).toBe(200);
+    expect(revalidated.headers.get("X-Supercook-Cache")).toBe("MISS");
+    expect((await revalidated.json()) as { ingredients: string[] }).toEqual({
+      ingredients: ["arroz", "feijao", "alho"],
+    });
+
+    // t=+120m beyond revalidated timestamp: stale TTL (20m + 60m = 80m) expired -> returns 502
+    fakeNow += 90 * 60 * 1000;
+    const expiredRes = await handleSupercook(new Request(reqUrl));
+    expect(expiredRes.status).toBe(502);
+    expect(capturedLogs).toHaveLength(2);
+    expect(capturedLogs[1]).toMatchObject({
+      level: "error",
+      errorCode: "network_error",
+      metadata: {
+        targetPath: "/dyn/voice_input",
+        status: 502,
+        attempts: 2,
+        staleFallback: false,
+      },
+    });
   });
 });
