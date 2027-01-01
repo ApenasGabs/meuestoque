@@ -103,13 +103,13 @@ export const RecipeCard = ({
           <button
             type="button"
             onClick={() => onOpenDetail(recipe)}
-            className="text-left min-w-0 flex-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded"
+            className="text-left min-w-0 flex-1 min-h-11 lg:min-h-0 flex flex-col justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded"
           >
-            <h3 className="font-semibold text-sm sm:text-base text-base-content leading-snug line-clamp-2">
+            <h3 className="font-semibold text-sm sm:text-base text-base-content leading-snug line-clamp-2 w-full">
               {recipe.title}
             </h3>
             {recipe.domain && (
-              <p className="text-xs text-base-content/65 truncate mt-0.5">{recipe.domain}</p>
+              <p className="text-xs text-base-content/65 truncate mt-0.5 w-full">{recipe.domain}</p>
             )}
           </button>
 

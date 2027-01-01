@@ -357,6 +357,7 @@ export const FreezerPage = (): ReactElement => {
           <RecipesEntryBanner
             source="freezer"
             title="O que cozinhar com os congelados?"
+            mobileTitle="O que cozinhar?"
             subtitle={freezerRecipesSubtitle}
             onOpenRecipes={() => navigate("/recipes")}
             testId="freezer-recipes-cta"

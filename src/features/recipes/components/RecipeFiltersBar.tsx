@@ -382,7 +382,7 @@ export const RecipeFiltersBar = ({
                 type="button"
                 role="menuitem"
                 className={`btn btn-ghost btn-sm justify-start text-xs ${
-                  !filters.meal ? "bg-primary/15 text-primary font-semibold" : ""
+                  !filters.meal ? "archive-surface font-semibold" : ""
                 }`}
                 onClick={() => {
                   onChangeFilters({ meal: null });
@@ -397,7 +397,7 @@ export const RecipeFiltersBar = ({
                   type="button"
                   role="menuitem"
                   className={`btn btn-ghost btn-sm justify-start text-xs ${
-                    filters.meal === option ? "bg-primary/15 text-primary font-semibold" : ""
+                    filters.meal === option ? "archive-surface font-semibold" : ""
                   }`}
                   onClick={() => {
                     onChangeFilters({ meal: filters.meal === option ? null : option });
@@ -432,7 +432,7 @@ export const RecipeFiltersBar = ({
                 type="button"
                 role="menuitem"
                 className={`btn btn-ghost btn-sm justify-start text-xs ${
-                  !filters.diet ? "bg-primary/15 text-primary font-semibold" : ""
+                  !filters.diet ? "archive-surface font-semibold" : ""
                 }`}
                 onClick={() => {
                   onChangeFilters({ diet: null });
@@ -447,7 +447,7 @@ export const RecipeFiltersBar = ({
                   type="button"
                   role="menuitem"
                   className={`btn btn-ghost btn-sm justify-start text-xs ${
-                    filters.diet === option ? "bg-primary/15 text-primary font-semibold" : ""
+                    filters.diet === option ? "archive-surface font-semibold" : ""
                   }`}
                   onClick={() => {
                     onChangeFilters({ diet: filters.diet === option ? null : option });
@@ -482,7 +482,7 @@ export const RecipeFiltersBar = ({
                 type="button"
                 role="menuitem"
                 className={`btn btn-ghost btn-sm justify-start text-xs ${
-                  !filters.maxTimeMinutes ? "bg-primary/15 text-primary font-semibold" : ""
+                  !filters.maxTimeMinutes ? "archive-surface font-semibold" : ""
                 }`}
                 onClick={() => {
                   onChangeFilters({ maxTimeMinutes: null });
@@ -498,7 +498,7 @@ export const RecipeFiltersBar = ({
                   role="menuitem"
                   className={`btn btn-ghost btn-sm justify-start text-xs ${
                     filters.maxTimeMinutes === option.value
-                      ? "bg-primary/15 text-primary font-semibold"
+                      ? "archive-surface font-semibold"
                       : ""
                   }`}
                   onClick={() => {

@@ -4,6 +4,7 @@ import { ChefHatIcon, RecipeBowlIcon } from "../../../components/Icons/RecipeIco
 interface RecipesEntryBannerProps {
   source: "stock" | "freezer";
   title: string;
+  mobileTitle?: string;
   subtitle: string;
   onOpenRecipes: () => void;
   testId: string;
@@ -17,6 +18,7 @@ interface RecipesEntryBannerProps {
 export const RecipesEntryBanner = ({
   source,
   title,
+  mobileTitle,
   subtitle,
   onOpenRecipes,
   testId,
@@ -24,7 +26,7 @@ export const RecipesEntryBanner = ({
 }: RecipesEntryBannerProps): ReactElement => {
   return (
     <section
-      className="rounded-2xl border border-primary/35 bg-primary/10 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+      className="rounded-2xl border archive-surface px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
       data-testid={testId}
       aria-label={title}
     >
@@ -40,15 +42,29 @@ export const RecipesEntryBanner = ({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-sm sm:text-base font-bold text-primary leading-snug">
-              {title}
+          <div className="flex items-center gap-2 flex-nowrap sm:flex-wrap">
+            <h2 className="text-sm sm:text-base font-bold leading-snug">
+              {mobileTitle ? (
+                <>
+                  <span className="sm:hidden">{mobileTitle}</span>
+                  <span className="hidden sm:inline">{title}</span>
+                </>
+              ) : (
+                title
+              )}
             </h2>
-            <span className="badge badge-sm bg-primary/15 text-primary border-primary/25 font-semibold">
+            <span
+              className="badge badge-sm shrink-0 font-semibold border"
+              style={{
+                backgroundColor: "var(--archive-surface-hover)",
+                color: "var(--archive-text)",
+                borderColor: "var(--archive-border)",
+              }}
+            >
               Novo
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-base-content/80 mt-0.5 leading-snug">
+          <p className="text-xs sm:text-sm mt-0.5 leading-snug opacity-95">
             {subtitle}
           </p>
         </div>

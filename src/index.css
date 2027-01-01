@@ -85,6 +85,12 @@
   --color-error-content: oklch(98% 0.015 12.422);
 }
 
+/* Ajuste WCAG 2.1 AA (>= 4.5:1) para primary-content no tema padrao dark */
+:root:has(input.theme-controller[value="dark"]:checked),
+[data-theme="dark"] {
+  --color-primary-content: #ffffff;
+}
+
 :root {
   --archive-surface: #e0e7ff;
   --archive-surface-hover: #c7d2fe;

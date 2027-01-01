@@ -396,7 +396,7 @@ export const RecipesPage = (): ReactElement => {
                       {displayedRecipes.length}{" "}
                       {displayedRecipes.length === 1 ? "receita" : "receitas"}
                     </p>
-                    <p className="text-xs sm:text-sm opacity-90 mt-0.5">
+                    <p className="text-xs sm:text-sm mt-0.5">
                       Você pode fazer com {eligibleIngredientsCount}{" "}
                       {eligibleIngredientsCount === 1 ? "item" : "itens"} do estoque
                     </p>
@@ -455,7 +455,7 @@ export const RecipesPage = (): ReactElement => {
             {showEmptyState ? (
               <div className="py-4 sm:py-8" data-testid="recipes-empty-state">
                 <div className="rounded-2xl border border-base-300 bg-base-100 p-6 sm:p-8 max-w-md mx-auto text-center space-y-4 shadow-xs">
-                  <div className="w-14 h-14 rounded-full bg-primary/15 text-primary flex items-center justify-center mx-auto">
+                  <div className="w-14 h-14 rounded-full archive-surface border flex items-center justify-center mx-auto">
                     <ChefHatIcon className="w-7 h-7" />
                   </div>
                   <div className="space-y-1.5">

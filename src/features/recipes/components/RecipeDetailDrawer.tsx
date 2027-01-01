@@ -281,7 +281,7 @@ export const RecipeDetailDrawer = ({
               {tags.slice(0, 3).map((tag) => (
                 <span
                   key={tag}
-                  className="badge badge-sm bg-primary/15 text-primary border-primary/25 font-medium"
+                  className="badge badge-sm archive-surface border font-medium"
                 >
                   {tag}
                 </span>

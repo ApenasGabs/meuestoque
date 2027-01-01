@@ -380,10 +380,10 @@ export const ComprasWebShell = () => {
             data-testid="navbar-recipes-button"
             aria-label="O que cozinhar"
             aria-current={isRouteActive("/recipes") ? "page" : undefined}
-            className={`min-h-9 px-3 gap-1.5 rounded-full transition-colors ${
+            className={`min-h-9 px-3 gap-1.5 rounded-full transition-colors border archive-chip ${
               isRouteActive("/recipes")
-                ? "bg-primary/20 text-primary font-semibold border border-primary/40"
-                : "bg-primary/10 text-primary hover:bg-primary/20 border border-primary/25 font-medium"
+                ? "font-semibold shadow-xs"
+                : "font-medium"
             }`}
           >
             <ChefHatIcon className="w-4 h-4 shrink-0" />
