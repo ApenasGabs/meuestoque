@@ -208,6 +208,11 @@ describe("RecipesPage", () => {
     );
 
     expect(await screen.findByTestId("recipes-summary-count")).toHaveTextContent("2 receitas");
+    const summaryBanner = screen.getByTestId("recipes-summary-banner");
+    const prioritizeCard = screen.getByTestId("recipes-prioritize-expiring-card");
+    expect(summaryBanner.parentElement).toBe(prioritizeCard.parentElement);
+    expect(summaryBanner.parentElement).toHaveClass("md:flex-row");
+    expect(prioritizeCard).toHaveClass("md:min-w-[300px]", "lg:min-w-[360px]");
     expect(screen.getByTestId("recipe-card-r1")).toBeInTheDocument();
     expect(screen.getByTestId("recipe-card-r2")).toBeInTheDocument();
 
@@ -412,5 +417,8 @@ describe("RecipesPage", () => {
     const emptyState = await screen.findByTestId("recipes-empty-state");
     expect(emptyState).toHaveTextContent('Priorizar itens vencendo');
     expect(screen.getByTestId("recipes-prioritize-expiring-toggle")).toBeVisible();
+    const prioritizeCard = screen.getByTestId("recipes-prioritize-expiring-card");
+    expect(prioritizeCard).toHaveClass("w-full");
+    expect(prioritizeCard).not.toHaveClass("md:min-w-[300px]");
   });
 });
