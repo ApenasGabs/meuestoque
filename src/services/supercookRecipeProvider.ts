@@ -25,6 +25,8 @@ interface RawSuperCookResultItem {
   needs?: string[];
   v?: number;
   cluster?: string[];
+  rating?: number | null;
+  time_in_minutes?: number | null;
 }
 
 interface RawSuperCookResultsResponse {
@@ -307,15 +309,28 @@ export class SuperCookRecipeProvider implements RecipeProvider {
           usesExpiringIngredient,
           hasVideo: Boolean(item.v && item.v !== 0),
           tags,
+          rating: typeof item.rating === "number" ? item.rating : null,
+          timeInMinutes: typeof item.time_in_minutes === "number" ? item.time_in_minutes : null,
         };
       });
 
     const mode = filters.mode ?? "all";
     const dietFilter = filters.diet?.trim() ? normalizeComparable(filters.diet) : null;
+    const maxTimeMinutes =
+      typeof filters.maxTimeMinutes === "number" && filters.maxTimeMinutes > 0
+        ? filters.maxTimeMinutes
+        : null;
     const filtered = mapped.filter((recipe) => {
       if (mode === "ready" && recipe.missingCount !== 0) return false;
       if (mode === "missing_one" && recipe.missingCount !== 1) return false;
       if (filters.videoOnly && !recipe.hasVideo) return false;
+      if (
+        maxTimeMinutes !== null &&
+        typeof recipe.timeInMinutes === "number" &&
+        recipe.timeInMinutes > maxTimeMinutes
+      ) {
+        return false;
+      }
       if (dietFilter) {
         const matchesDiet =
           recipe.tags.some((tag) => normalizeComparable(tag).includes(dietFilter)) ||

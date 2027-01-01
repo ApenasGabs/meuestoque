@@ -24,6 +24,8 @@ import { useAuthStore } from "../../../../stores/authStore";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import { useExpiryAlertStore } from "../../../../stores/expiryAlertStore";
 import { useGroupStore } from "../../../../stores/groupStore";
+import { useRecipeStore } from "../../../../stores/recipeStore";
+import { RecipesEntryBanner } from "../../../recipes/components/RecipesEntryBanner";
 import { XOutlined, DeleteOutlined, WarningOutlined } from "@ant-design/icons";
 
 interface StockViewProps {
@@ -57,6 +59,7 @@ interface StockViewProps {
   priceAlarms?: PriceAlarm[];
   onConfigureAlarm?: (product: InventoryProduct) => void;
   onOpenPriceAlarms?: () => void;
+  onOpenRecipes?: () => void;
   triggeredAlarmsCount?: number;
   expiryAlertWindow?: Partial<ExpiryAlertWindow>;
 }
@@ -112,6 +115,7 @@ export const StockView = ({
   onClearScannedProduct,
   priceAlarms = [],
   onConfigureAlarm,
+  onOpenRecipes,
   expiryAlertWindow,
 }: StockViewProps): ReactElement => {
   const [openForm, setOpenForm] = useState<boolean>(false);
@@ -146,6 +150,7 @@ export const StockView = ({
     [expiryAlertWindow, storeAlertDays, storeAlertHours],
   );
   const activeGroupId = groupIdProp ?? storeGroupId;
+  const cachedRecipes = useRecipeStore((state) => state.recipes);
   const [overwriteConflictMode, setOverwriteConflictMode] = useState<
     "only_missing" | "overwrite_all"
   >("only_missing");
@@ -263,6 +268,32 @@ export const StockView = ({
     () => products.filter((product) => isStockItemExpiring(product, resolvedAlertWindow)).length,
     [products, resolvedAlertWindow],
   );
+  const activeIngredientCount = useMemo(
+    () => products.filter((product) => product.quantity > 0).length,
+    [products],
+  );
+  const recipesBannerSubtitle = useMemo(() => {
+    if (cachedRecipes.length > 0) {
+      const expiringMatches = cachedRecipes.filter((r) => r.usesExpiringIngredient).length;
+      const expiringSuffix =
+        expiringMatches > 0
+          ? ` ${expiringMatches} ${expiringMatches === 1 ? "usa item" : "usam itens"} vencendo.`
+          : "";
+      return `${cachedRecipes.length} ${
+        cachedRecipes.length === 1 ? "receita" : "receitas"
+      } com o que você tem.${expiringSuffix}`;
+    }
+    if (activeIngredientCount > 0) {
+      const expiringSuffix =
+        expiringCount > 0
+          ? ` ${expiringCount} ${expiringCount === 1 ? "vence" : "vencem"} em breve.`
+          : "";
+      return `Descubra receitas com os ${activeIngredientCount} ${
+        activeIngredientCount === 1 ? "item" : "itens"
+      } do estoque.${expiringSuffix}`;
+    }
+    return "Adicione itens ao estoque para receber sugestões de receitas.";
+  }, [cachedRecipes, activeIngredientCount, expiringCount]);
 
   const selectedProductsDetails = useMemo(() => {
     return products.filter((p) => selectedItems.includes(p.id));
@@ -375,7 +406,7 @@ export const StockView = ({
 
   return (
     <div className="flex flex-col h-full max-w-6xl mx-auto w-full">
-      <div className="px-4 py-3 border-b border-base-300 bg-base-100 space-y-3 sticky top-0 z-10">
+      <div className="px-4 py-3 border-b border-base-300 bg-base-100 space-y-3 md:sticky md:top-0 z-10">
         {inventoryBulk ? (
           <div className="flex items-center justify-between gap-3 h-10">
             <div className="flex items-center gap-2">
@@ -414,6 +445,17 @@ export const StockView = ({
                 </Button>
               </div>
             </div>
+
+            {!isArchivedFilter && onOpenRecipes && (
+              <RecipesEntryBanner
+                source="stock"
+                title="O que cozinhar hoje?"
+                subtitle={recipesBannerSubtitle}
+                onOpenRecipes={onOpenRecipes}
+                testId="stock-recipes-cta"
+                buttonTestId="stock-recipes-cta-button"
+              />
+            )}
 
             <div className="flex gap-2">
               <Input

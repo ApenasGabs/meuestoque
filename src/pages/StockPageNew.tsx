@@ -245,6 +245,7 @@ export const StockPageNew = (): ReactElement => {
           priceAlarms={groupAlarms}
           triggeredAlarmsCount={unreadAlarmCount}
           onOpenPriceAlarms={() => openPriceAlarmsDrawer()}
+          onOpenRecipes={() => navigate("/recipes")}
           onConfigureAlarm={(product) =>
             openPriceAlarmsDrawer({
               sourceType: "stock",

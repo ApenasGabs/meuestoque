@@ -43,6 +43,52 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (01/01/2027) UI "O que Cozinhar" (`/recipes`), Detalhe de Receita, `+ Faltantes na Lista` e Favoritos (Closes #171)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Entradas: /stock (RecipesEntryBanner), /freezer (RecipesEntryBanner), Navbar desktop"] --> B["RecipesPage (/recipes)"]
+    B --> C["useRecipeStore (src/stores/recipeStore.ts)"]
+    C -->|"stock_items + freezer_items + expiryAlertStore"| D["buildStockIngredientInputs + SuperCookRecipeProvider"]
+    D -->|"focus=expiring (quando toggle ativo)"| E["Proxy /api/supercook"]
+    C --> F["favoriteRecipesService -> public.favorite_recipes"]
+    C --> G["autoAddToShoppingList -> shopping_lists / items"]
+    B --> H["RecipeFiltersBar + RecipeCard + RecipeDetailDrawer"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/stores/recipeStore.ts` + `src/stores/__tests__/recipeStore.test.ts` | Store Zustand `useRecipeStore` gerenciando busca de receitas, filtros, toggle `prioritizeExpiring`, cache de detalhes, favoritos via `favoriteRecipesService` (com rollback) e envio deduplicado de faltantes via `autoAddToShoppingList`. |
+| `src/pages/RecipesPage.tsx` + `src/pages/RecipesPage.test.tsx` | Página `/recipes` com carregamento único por `groupId`, filtragem estrita de `stockItems`/`freezerItems` por grupo ativo, subheader mobile, banner de contagem, toggle "Priorizar itens vencendo", grid responsivo e estados `loading`, `empty` e `error`. |
+| `src/features/recipes/components/RecipeCard.tsx` + `.test.tsx` | Card responsivo (horizontal no mobile, vertical no tablet/desktop) com selo de vencimento, faltantes, favorito e botão rápido `+`. |
+| `src/features/recipes/components/RecipeDetailDrawer.tsx` + `.test.tsx` | Bottom-sheet (mobile) / drawer lateral (tablet/desktop) com ingredientes disponíveis vs faltantes, `+` individual, CTA `+ Adicionar faltantes à lista` (exibido apenas quando `faltantes > 0`) e link externo seguro `Ver receita completa`. |
+| `src/features/recipes/components/RecipeFiltersBar.tsx` + `.test.tsx` | Chips horizontais com wrap (`Posso fazer agora`, `Falta 1`, `Favoritas`), dropdowns desktop (`Refeição`, `Dieta`, `Tempo`, `Vídeo`) e bottom-sheet mobile (`Mais filtros`). |
+| `src/features/recipes/components/RecipesEntryBanner.tsx` | Banner CTA "O que cozinhar?" reutilizado em `/stock` e `/freezer`. |
+| `src/ComprasWebShell.tsx` + `.test.tsx` | Rota `/recipes` protegida (`RequireAuth` + `RequireGroup`), atalho "O que cozinhar" no header desktop e preservação das 5 abas principais. |
+| `src/features/inventory/components/stockView/StockView.tsx` + `src/pages/StockPageNew.tsx` + `src/pages/FreezerPage.tsx` | Integração das entradas para `/recipes` em Estoque e Congelados. |
+| `src/services/recipeProvider.ts` + `src/services/supercookRecipeProvider.ts` + `src/components/Icons/RecipeIcons.tsx` | Campos opcionais `rating`/`timeInMinutes` em `RecipeSummary`, filtro `maxTimeMinutes` no provider e ícones vetoriais sem emoji-tofu. |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (5 Abas Intactas): /recipes usa rota dedicada com entrada via CTA em /stock, CTA em /freezer e botão no header desktop, sem alterar as 5 abas (Lista, Estoque, Congelados, Adega, Perfil).
+REGRA 2 (Priorizar Vencendo): toggle envia ingredientes próximos do vencimento (expiryAlertStore) no parâmetro focus= do provider quando ativo.
+REGRA 3 (CTA Faltantes - REC-08): "+ Adicionar faltantes à lista" no RecipeDetailDrawer é renderizado apenas quando missingCount > 0; ações + individuais e em lote inserem itens deduplicados na lista ativa.
+REGRA 4 (Segurança de Links): URLs externas de receitas passam por validação http/https antes de renderizar o link "Ver receita completa" com rel="noopener noreferrer".
+```
+
+#### Comportamento
+- `/recipes` combina itens ativos (`quantidade > 0`) de Estoque e Freezer usando `extractProductParts` + `buildStockIngredientInputs`.
+- Favoritos são persistidos em `public.favorite_recipes` por grupo e ficam acessíveis no filtro `Favoritas` mesmo fora da página atual de busca.
+- Falhas no serviço externo exibem card amigável com "Tentar novamente" e "Ir para o estoque" sem afetar Estoque ou Freezer.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (105 arquivos / 728 testes)
+- [x] `npm run build` e `npm run build:server` sem erros
+- [x] Verificação visual em Browserless (`360×680`, `375×812`, `768×1024`, `1440×900`, Light e Dark) com 0 overflow horizontal
+
 ### 📝 (01/01/2027) Módulo "O que Cozinhar" — Proxy `/api/supercook`, `RecipeProvider` desacoplado, `favorite_recipes` e Tool MCP (Refs #171)
 
 #### Arquitetura
