@@ -2,6 +2,7 @@ import type { InventoryProduct, InventoryShoppingListItem } from "../features/in
 import type { Unit } from "../types/inventory.types";
 import { toUnit } from "../types/inventory.types";
 import type { NfceItem } from "./nfceParser";
+import { extractStockProductIdentity } from "./stockProductIdentity";
 
 export interface MatchedReceiptItem {
   notaItem: NfceItem;
@@ -15,6 +16,8 @@ export interface MatchedReceiptItem {
   proposedUnit: Unit;
   preserveValidityDate: string | null;
   preserveNaoAplica: boolean;
+  extractedBrand?: string | null;
+  baseProductName?: string;
 }
 
 export interface UnmatchedNotaItem {
@@ -24,6 +27,8 @@ export interface UnmatchedNotaItem {
   proposedUnitPrice: number;
   proposedQuantity: number;
   proposedUnit: Unit;
+  extractedBrand?: string | null;
+  baseProductName?: string;
 }
 
 export interface UnmatchedListItem {
@@ -194,8 +199,56 @@ interface CandidatePair {
   score: number;
 }
 
+const VARIANT_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
+  ["integral", "branco", "parboilizado", "arboreo", "desnatado", "semidesnatado"],
+  ["preto", "carioca", "fradinho", "jalo", "rajado"],
+  ["tipo 1", "tipo 2", "tipo 3"],
+  ["tradicional", "extraforte", "descafeinado"],
+  ["refinado", "cristal", "demerara", "mascavo", "confeiteiro"],
+];
+
+const hasVariantConflict = (textA: string, textB: string): boolean => {
+  const normA = normalizeText(textA);
+  const normB = normalizeText(textB);
+  if (!normA || !normB) return false;
+
+  const extractMarkers = (norm: string): Set<string> => {
+    const markers = new Set<string>();
+    const expanded = norm
+      .replace(/\bint\b/g, "integral")
+      .replace(/\bdesn(?:at)?\b/g, "desnatado")
+      .replace(/\bsemidesn\b/g, "semidesnatado")
+      .replace(/\btrad\b/g, "tradicional");
+
+    for (const group of VARIANT_GROUPS) {
+      for (const variant of group) {
+        const regex = new RegExp(`\\b${variant.replace(/\s+/g, "\\s+")}\\b`);
+        if (regex.test(expanded)) {
+          markers.add(variant);
+        }
+      }
+    }
+    return markers;
+  };
+
+  const markersA = extractMarkers(normA);
+  const markersB = extractMarkers(normB);
+
+  for (const group of VARIANT_GROUPS) {
+    const inA = group.filter((v) => markersA.has(v));
+    const inB = group.filter((v) => markersB.has(v));
+    if (inA.length > 0 && inB.length > 0) {
+      const sharesAny = inA.some((v) => inB.includes(v));
+      if (!sharesAny) return true;
+    }
+  }
+
+  return false;
+};
+
 /**
  * Realiza o match entre os itens da NFC-e e a lista de compras atual.
+ * Usa produto base sem marca preservando variantes reais (ex: "Arroz Tipo 1" ≠ "Arroz Integral").
  *
  * @param notaItens - Lista de itens extraídos da nota fiscal
  * @param listaItens - Itens ativos da lista de compras do usuário
@@ -215,14 +268,19 @@ export const matchReceiptWithShoppingList = (
   const listItemsMeta = listaItens.map((item) => {
     const product = productMap.get(item.productId);
     const productName = product ? product.name : "";
-    const tokens = tokenizeText(productName);
-    return { item, product, productName, tokens };
+    const identity = extractStockProductIdentity(productName);
+    const tokens = tokenizeText(identity.baseProduct || productName);
+    return { item, product, productName, identity, tokens };
   });
 
-  const notaItemsMeta = notaItens.map((notaItem) => ({
-    notaItem,
-    tokens: tokenizeText(notaItem.descricao),
-  }));
+  const notaItemsMeta = notaItens.map((notaItem) => {
+    const identity = extractStockProductIdentity(notaItem.descricao);
+    return {
+      notaItem,
+      identity,
+      tokens: tokenizeText(identity.baseProduct || notaItem.descricao),
+    };
+  });
 
   const candidates: CandidatePair[] = [];
 
@@ -230,6 +288,10 @@ export const matchReceiptWithShoppingList = (
     const nMeta = notaItemsMeta[nIdx];
     for (let lIdx = 0; lIdx < listItemsMeta.length; lIdx++) {
       const lMeta = listItemsMeta[lIdx];
+      if (hasVariantConflict(lMeta.productName, nMeta.notaItem.descricao)) {
+        continue;
+      }
+
       const score = calculateTokenSimilarity(lMeta.tokens, nMeta.tokens);
 
       if (score >= 0.4) {
@@ -279,13 +341,16 @@ export const matchReceiptWithShoppingList = (
       proposedUnit,
       preserveValidityDate: lMeta.item.validityDate ?? null,
       preserveNaoAplica: Boolean(lMeta.item.naoAplicaValidade),
+      extractedBrand: nMeta.identity.brand,
+      baseProductName: nMeta.identity.baseProduct,
     });
   }
 
   const unmatchedNota: UnmatchedNotaItem[] = [];
   for (let nIdx = 0; nIdx < notaItemsMeta.length; nIdx++) {
     if (!matchedNotaIndexes.has(nIdx)) {
-      const nItem = notaItemsMeta[nIdx].notaItem;
+      const nMeta = notaItemsMeta[nIdx];
+      const nItem = nMeta.notaItem;
       unmatchedNota.push({
         notaItem: nItem,
         selected: true,
@@ -293,6 +358,8 @@ export const matchReceiptWithShoppingList = (
         proposedUnitPrice: nItem.valorUnitario,
         proposedQuantity: nItem.quantidade,
         proposedUnit: mapNotaUnitToSystemUnit(nItem.unidade),
+        extractedBrand: nMeta.identity.brand,
+        baseProductName: nMeta.identity.baseProduct,
       });
     }
   }

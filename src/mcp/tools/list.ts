@@ -7,6 +7,8 @@ import {
   canAdjustClosedListItem,
   computeRetroactiveItemAdjustment,
 } from "../../domain/retroactivePurchaseAdjustment";
+import { extractStockProductIdentity } from "../../domain/stockProductIdentity";
+import { toUnit } from "../../types/inventory.types";
 import { type AuthenticatedContext } from "../auth";
 import { isMissingAuditColumnError, loadMcpProfileNamesByIds } from "../audit";
 import { extractContext, extractWriteContext } from "../context";
@@ -127,7 +129,12 @@ const isMissingPurchaseColumnError = (
     error.code === "PGRST204" ||
     msg.includes("destino_estoque") ||
     msg.includes("destination_metadata") ||
-    msg.includes("desconto")
+    msg.includes("desconto") ||
+    msg.includes("marca") ||
+    msg.includes("produto_base") ||
+    msg.includes("pack_size") ||
+    msg.includes("pack_unit") ||
+    msg.includes("pack_label")
   );
 };
 
@@ -316,6 +323,27 @@ export const registerListTools = (server: unknown) => {
           .boolean()
           .default(false)
           .describe("Se true, marca o item como urgente na lista de compras (default false)"),
+        marca: z
+          .string()
+          .max(120)
+          .optional()
+          .describe("Marca opcional preferida para esta compra (ex: Camil, Namorado)"),
+        pack_size: z
+          .number()
+          .positive()
+          .max(100000)
+          .optional()
+          .describe("Rendimento por embalagem na unidade de estoque (ex: 5 para pacote de 5 kg)"),
+        pack_unit: z
+          .string()
+          .max(20)
+          .optional()
+          .describe("Unidade do pack_size (ex: Kg, g, L, mL, Un)"),
+        pack_label: z
+          .string()
+          .max(40)
+          .optional()
+          .describe("Rótulo da embalagem (ex: pacote, pct, caixa, fardo)"),
       }),
     },
     async (args: Record<string, unknown>, extra: { authInfo?: AuthenticatedContext }) => {
@@ -332,6 +360,10 @@ export const registerListTools = (server: unknown) => {
         freezer_config?: Record<string, unknown>;
         beverage_config?: Record<string, unknown>;
         urgente?: boolean;
+        marca?: string;
+        pack_size?: number;
+        pack_unit?: string;
+        pack_label?: string;
       };
       const groupResolution = resolveGroupOrError(context.groups, typedArgs.group_id);
       if ("errorResult" in groupResolution) {
@@ -386,6 +418,27 @@ export const registerListTools = (server: unknown) => {
             ? (typedArgs.beverage_config ?? null)
             : null;
 
+      const identity = extractStockProductIdentity(typedArgs.nome, typedArgs.marca);
+      const resolvedMarca = typedArgs.marca?.trim() || identity.brand || null;
+      const resolvedProdutoBase = identity.baseProduct || typedArgs.nome.trim();
+      const rawQtyStr = String(typedArgs.quantidade ?? "1").trim();
+      const qtyUnitMatch = rawQtyStr.match(/^\d+(?:[.,]\d+)?\s*([a-zA-Z]+)$/);
+      const qtyUnitRaw = qtyUnitMatch ? qtyUnitMatch[1].toLowerCase() : "";
+      const isContainerUnit = ["pct", "pacote", "pacotes", "cx", "caixa", "un", "fd", "fardo"].includes(
+        qtyUnitRaw,
+      );
+      const resolvedPackSize =
+        typedArgs.pack_size ??
+        (isContainerUnit && identity.size ? identity.size.value : null);
+      const resolvedPackUnit = typedArgs.pack_unit
+        ? toUnit(typedArgs.pack_unit)
+        : resolvedPackSize && identity.size
+          ? toUnit(identity.size.unit)
+          : null;
+      const resolvedPackLabel =
+        typedArgs.pack_label?.trim() ||
+        (resolvedPackSize ? (qtyUnitRaw || "pct") : null);
+
       const basePayload: Record<string, unknown> = {
         list_id: activeList.id,
         nome: typedArgs.nome,
@@ -402,6 +455,11 @@ export const registerListTools = (server: unknown) => {
         ...basePayload,
         destino_estoque: destinoEstoque,
         desconto: discount,
+        ...(resolvedMarca ? { marca: resolvedMarca } : {}),
+        produto_base: resolvedProdutoBase,
+        ...(resolvedPackSize !== null ? { pack_size: resolvedPackSize } : {}),
+        ...(resolvedPackUnit !== null ? { pack_unit: resolvedPackUnit } : {}),
+        ...(resolvedPackLabel !== null ? { pack_label: resolvedPackLabel } : {}),
         ...(destinationMetadata ? { destination_metadata: destinationMetadata } : {}),
       };
 

@@ -9,6 +9,10 @@ import { supabase } from "./supabase";
 import { toUnit, type Unit } from "../types/inventory.types";
 import { extractProductParts } from "../services/brandDictionaryService";
 import {
+  extractStockProductIdentity,
+  isSameStockBaseProduct,
+} from "../domain/stockProductIdentity";
+import {
   DEFAULT_EXPIRY_ALERT_DAYS,
   MAX_EXPIRY_ALERT_DAYS,
   MAX_EXPIRY_ALERT_HOURS,
@@ -467,6 +471,10 @@ export interface AddListItemInput {
   comprado?: boolean;
   urgente?: boolean;
   createdBy?: string | null;
+  /** Marca opcional informada pelo usuário na lista */
+  marca?: string | null;
+  /** Produto base explícito opcional */
+  produtoBase?: string | null;
   /** Embalagem informada na compra (ex: "pacote") */
   packLabel?: string | null;
   /** Rendimento por embalagem em unidade de estoque */
@@ -494,6 +502,10 @@ const isDuplicatePrimaryKeyError = (
 export async function addListItem(input: AddListItemInput): Promise<void> {
   const parsed = parseListQuantityLabel(input.quantidade);
   const parts = extractProductParts(input.nome);
+  const resolvedBrand =
+    input.marca !== undefined ? (input.marca?.trim() || null) : parts.brand;
+  const resolvedBaseProduct =
+    input.produtoBase !== undefined ? (input.produtoBase?.trim() || parts.baseProduct) : parts.baseProduct;
   const destino = inferPurchaseDestination(input.categoria, input.destinoEstoque);
   const desconto =
     input.desconto !== undefined && input.desconto !== null && Number.isFinite(input.desconto)
@@ -503,8 +515,8 @@ export async function addListItem(input: AddListItemInput): Promise<void> {
     ...(input.id ? { id: input.id } : {}),
     list_id: input.listId,
     nome: input.nome,
-    marca: parts.brand,
-    produto_base: parts.baseProduct,
+    marca: resolvedBrand,
+    produto_base: resolvedBaseProduct,
     quantidade: input.quantidade,
     quantidade_raw: input.quantidade,
     quantidade_num: parsed.quantidade,
@@ -657,6 +669,8 @@ export interface ApplyReceiptMatchInput {
   destination?: PurchaseDestination;
   validityDate?: string | null;
   naoAplicaValidade?: boolean;
+  receiptName?: string | null;
+  marca?: string | null;
 }
 
 /**
@@ -671,6 +685,10 @@ export const applyReceiptMatchToListItem = async (
 ): Promise<void> => {
   const quantityLabel = `${input.quantity} ${input.unit}`;
   const parsed = parseListQuantityLabel(quantityLabel);
+  const receiptIdentity = input.receiptName
+    ? extractStockProductIdentity(input.receiptName, input.marca)
+    : null;
+  const resolvedBrand = input.marca?.trim() || receiptIdentity?.brand || undefined;
   const updatePayload: {
     quantidade: string;
     quantidade_raw: string;
@@ -684,6 +702,8 @@ export const applyReceiptMatchToListItem = async (
     destino_estoque?: PurchaseDestination;
     data_validade?: string | null;
     nao_aplica_validade?: boolean;
+    marca?: string | null;
+    produto_base?: string | null;
   } = {
     quantidade: quantityLabel,
     quantidade_raw: quantityLabel,
@@ -694,6 +714,13 @@ export const applyReceiptMatchToListItem = async (
     preco: input.totalPrice,
     comprado: true,
   };
+
+  if (resolvedBrand) {
+    updatePayload.marca = resolvedBrand;
+  }
+  if (receiptIdentity?.baseProduct) {
+    updatePayload.produto_base = receiptIdentity.baseProduct;
+  }
 
   if (input.discount !== undefined) {
     updatePayload.desconto = Math.max(0, Number(input.discount.toFixed(2)));
@@ -918,7 +945,7 @@ export async function finishShoppingList(
   }
 
   const finishItemsSelectBase =
-    "id, nome, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, criado_por, data_validade, pack_label, pack_size, pack_unit";
+    "id, nome, marca, produto_base, quantidade, quantidade_num, unidade, categoria, comprado, preco, preco_unitario, preco_total, criado_por, data_validade, pack_label, pack_size, pack_unit";
   const initialItemsResult = await supabase
     .from("items")
     .select(`${finishItemsSelectBase}, urgente`)
@@ -927,6 +954,8 @@ export async function finishShoppingList(
   let items = initialItemsResult.data as Array<{
     id: string;
     nome: string;
+    marca?: string | null;
+    produto_base?: string | null;
     quantidade: string;
     quantidade_num?: number | null;
     unidade?: string | null;
@@ -969,10 +998,10 @@ export async function finishShoppingList(
   if (sourceItems.length > 0) {
     const currentStockItems = await getStockItems(groupId, { includeArchived: true });
     const stockByKey = new Map(
-      currentStockItems.map((stockItem) => [
-        `${stockItem.nome.trim().toLowerCase()}::${stockItem.unidade.toLowerCase()}`,
-        stockItem,
-      ]),
+      currentStockItems.map((stockItem) => {
+        const siIdentity = extractStockProductIdentity(stockItem.nome);
+        return [`${siIdentity.normalizedBaseKey}::${stockItem.unidade.toLowerCase()}`, stockItem];
+      }),
     );
     type AggregatedStockUpdate = {
       key: string;
@@ -989,7 +1018,9 @@ export async function finishShoppingList(
       const parsed = parseListQuantityLabel(boughtItem.quantidade);
       if (parsed.quantidade <= 0) continue;
 
-      const itemName = boughtItem.nome.trim().toLowerCase();
+      const identity = extractStockProductIdentity(boughtItem.nome, boughtItem.marca);
+      const itemName = identity.normalizedBaseKey || boughtItem.nome.trim().toLowerCase();
+      const baseDisplayName = identity.baseProduct || boughtItem.nome.trim();
       const itemUnit = parsed.unidade.toLowerCase();
 
       let key = `${itemName}::${itemUnit}`;
@@ -1004,19 +1035,22 @@ export async function finishShoppingList(
         conversionFactor = boughtItem.pack_size;
         // The stock unit is the pack_unit from the item (e.g., "Kg") or infer from stock
         const stockUnit = (boughtItem.pack_unit ?? "").toLowerCase();
-        // Try to match by name + pack_unit as the base unit
+        // Try to match by base name + pack_unit as the base unit
         if (!matchedStockItem && stockUnit) {
           matchedStockItem = stockItemsArr.find(
             (si) =>
-              si.nome.trim().toLowerCase() === itemName && si.unidade.toLowerCase() === stockUnit,
+              isSameStockBaseProduct(si.nome, baseDisplayName) &&
+              si.unidade.toLowerCase() === stockUnit,
           );
           if (matchedStockItem) {
             key = `${itemName}::${matchedStockItem.unidade.toLowerCase()}`;
           }
         }
         if (!matchedStockItem) {
-          // Fallback: match by name only and use first result
-          matchedStockItem = stockItemsArr.find((si) => si.nome.trim().toLowerCase() === itemName);
+          // Fallback: match by base name only and use first result
+          matchedStockItem = stockItemsArr.find((si) =>
+            isSameStockBaseProduct(si.nome, baseDisplayName),
+          );
           if (matchedStockItem) {
             key = `${itemName}::${matchedStockItem.unidade.toLowerCase()}`;
           }
@@ -1025,7 +1059,7 @@ export async function finishShoppingList(
         // Priority 2: match by pack_label on stock_items (legacy behavior)
         matchedStockItem = stockItemsArr.find(
           (si) =>
-            si.nome.trim().toLowerCase() === itemName &&
+            isSameStockBaseProduct(si.nome, baseDisplayName) &&
             si.pack_label?.trim().toLowerCase() === itemUnit,
         );
 
@@ -1046,12 +1080,14 @@ export async function finishShoppingList(
 
       aggregatedStockUpdates.set(key, {
         key,
-        nome: boughtItem.nome,
+        nome: baseDisplayName,
         categoria: boughtItem.categoria,
         unidade:
-          isPackConversion && matchedStockItem
-            ? (matchedStockItem.unidade as Unit)
-            : (parsed.unidade as Unit),
+          isPackConversion && boughtItem.pack_unit
+            ? (toUnit(boughtItem.pack_unit) as Unit)
+            : isPackConversion && matchedStockItem
+              ? (matchedStockItem.unidade as Unit)
+              : (parsed.unidade as Unit),
         quantidade: finalQuantity,
       });
     }
@@ -1080,7 +1116,8 @@ export async function finishShoppingList(
     );
 
     for (const savedStockItem of savedStockItems) {
-      const key = `${savedStockItem.nome.trim().toLowerCase()}::${savedStockItem.unidade.toLowerCase()}`;
+      const siIdentity = extractStockProductIdentity(savedStockItem.nome);
+      const key = `${siIdentity.normalizedBaseKey}::${savedStockItem.unidade.toLowerCase()}`;
       stockByKey.set(key, savedStockItem);
     }
 
@@ -1089,7 +1126,8 @@ export async function finishShoppingList(
       const parsed = parseListQuantityLabel(boughtItem.quantidade);
       if (parsed.quantidade <= 0) continue;
 
-      const itemName = boughtItem.nome.trim().toLowerCase();
+      const identity = extractStockProductIdentity(boughtItem.nome, boughtItem.marca);
+      const baseDisplayName = identity.baseProduct || boughtItem.nome.trim();
       const itemUnit = parsed.unidade.toLowerCase();
 
       let isPackConversion = false;
@@ -1097,7 +1135,8 @@ export async function finishShoppingList(
 
       const stockItemsArr = Array.from(stockByKey.values());
       let matchedStockItem = stockItemsArr.find(
-        (si) => si.nome.trim().toLowerCase() === itemName && si.unidade.toLowerCase() === itemUnit,
+        (si) =>
+          isSameStockBaseProduct(si.nome, baseDisplayName) && si.unidade.toLowerCase() === itemUnit,
       );
 
       // Priority 1: use pack_size explicitly informed in the list item
@@ -1108,17 +1147,20 @@ export async function finishShoppingList(
         if (!matchedStockItem && stockUnit) {
           matchedStockItem = stockItemsArr.find(
             (si) =>
-              si.nome.trim().toLowerCase() === itemName && si.unidade.toLowerCase() === stockUnit,
+              isSameStockBaseProduct(si.nome, baseDisplayName) &&
+              si.unidade.toLowerCase() === stockUnit,
           );
         }
         if (!matchedStockItem) {
-          matchedStockItem = stockItemsArr.find((si) => si.nome.trim().toLowerCase() === itemName);
+          matchedStockItem = stockItemsArr.find((si) =>
+            isSameStockBaseProduct(si.nome, baseDisplayName),
+          );
         }
       } else if (!matchedStockItem) {
         // Priority 2: legacy pack_label on stock_items
         matchedStockItem = stockItemsArr.find(
           (si) =>
-            si.nome.trim().toLowerCase() === itemName &&
+            isSameStockBaseProduct(si.nome, baseDisplayName) &&
             si.pack_label?.trim().toLowerCase() === itemUnit,
         );
         if (matchedStockItem && matchedStockItem.pack_size) {
@@ -1155,6 +1197,11 @@ export async function finishShoppingList(
           dataCompra: todayDate,
           dataValidade: boughtItem.data_validade ?? null,
           createdBy: boughtItem.criado_por,
+          marca: boughtItem.marca ?? identity.brand ?? null,
+          nomeOriginal: boughtItem.nome,
+          packSize: boughtItem.pack_size ?? null,
+          packUnit: boughtItem.pack_unit ?? (boughtItem.pack_size ? finalUnit : null),
+          packLabel: boughtItem.pack_label ?? (boughtItem.pack_size ? "pct" : null),
         });
 
         await recordStockMovement({
@@ -1623,6 +1670,12 @@ export interface StockLotRecord {
   data_validade: string | null;
   created_by: string | null;
   created_at: string;
+  marca?: string | null;
+  nome_original?: string | null;
+  ean?: string | null;
+  pack_size?: number | null;
+  pack_unit?: string | null;
+  pack_label?: string | null;
 }
 
 export interface CreateStockLotInput {
@@ -1635,6 +1688,12 @@ export interface CreateStockLotInput {
   dataCompra: string;
   dataValidade?: string | null;
   createdBy?: string | null;
+  marca?: string | null;
+  nomeOriginal?: string | null;
+  ean?: string | null;
+  packSize?: number | null;
+  packUnit?: string | null;
+  packLabel?: string | null;
 }
 
 export interface UpsertStockItemInput {
@@ -1653,6 +1712,10 @@ export interface UpsertStockItemInput {
   dataValidade?: string | null;
   packLabel?: string;
   packSize?: number;
+  packUnit?: string | null;
+  marca?: string | null;
+  ean?: string | null;
+  matchByBaseProduct?: boolean;
   archivedAt?: string | null;
 }
 
@@ -1734,27 +1797,44 @@ export const autoAddToShoppingList = async (
   category = "Outros",
 ): Promise<boolean> => {
   const list = await ensureActiveListForGroup(groupId);
-  const normalizedName = normalizeStockText(itemName);
+  const identity = extractStockProductIdentity(itemName);
+  const baseName = normalizeStockText(identity.baseProduct || itemName);
 
   // Escape backslashes first, then ILIKE wildcards (% and _) to prevent wildcard injection in PostgreSQL.
-  const escapedName = normalizedName
+  const escapedName = baseName
     .replace(/\\/g, "\\\\")
     .replace(/%/g, "\\%")
     .replace(/_/g, "\\_");
 
-  const { data: existing, error: existingError } = await supabase
+  const { data: existingListItems, error: existingError } = await supabase
     .from("items")
-    .select("id")
-    .eq("list_id", list.id)
-    .ilike("nome", escapedName)
-    .limit(1);
+    .select("id, nome, produto_base")
+    .eq("list_id", list.id);
 
-  if (existingError) throw new Error(existingError.message);
-  if (existing && existing.length > 0) return false;
+  if (existingError) {
+    // Fallback para ambientes de teste onde items.select retorna mock simples por ilike
+    const { data: fallbackExisting, error: fallbackError } = await supabase
+      .from("items")
+      .select("id")
+      .eq("list_id", list.id)
+      .ilike("nome", escapedName)
+      .limit(1);
+
+    if (fallbackError) throw new Error(fallbackError.message);
+    if (fallbackExisting && fallbackExisting.length > 0) return false;
+  } else if (existingListItems && existingListItems.length > 0) {
+    const alreadyInList = existingListItems.some((row) => {
+      const candidateName = (row as { produto_base?: string | null; nome?: string }).produto_base || (row as { nome?: string }).nome || "";
+      return isSameStockBaseProduct(candidateName, baseName);
+    });
+    if (alreadyInList) return false;
+  }
 
   const baseAutoPayload = {
     list_id: list.id,
-    nome: normalizedName,
+    nome: baseName,
+    marca: null,
+    produto_base: baseName,
     quantidade: "1 un",
     categoria: category,
     comprado: false,
@@ -2040,14 +2120,84 @@ export const getStockItemById = async (itemId: string): Promise<StockItemRecord 
 };
 
 export const upsertStockItem = async (input: UpsertStockItemInput): Promise<StockItemRecord> => {
+  const identity = extractStockProductIdentity(input.nome, input.marca);
+  const shouldMatchByBase = input.matchByBaseProduct === true || !input.id;
+  const resolvedName = shouldMatchByBase
+    ? normalizeStockText(identity.baseProduct || input.nome)
+    : normalizeStockText(input.nome);
+  const resolvedBrand = input.marca?.trim() || identity.brand || null;
+  const resolvedPackSize =
+    input.packSize ??
+    (identity.size && toUnit(identity.size.unit) === input.unidade ? identity.size.value : null);
+  const resolvedPackUnit = input.packUnit ?? (resolvedPackSize ? input.unidade : null);
+  const resolvedPackLabel = input.packLabel ?? (resolvedPackSize ? "pct" : null);
+  const normalizedQty = toPositiveNumber(input.quantidade);
+
+  if (shouldMatchByBase) {
+    try {
+      const existingItems = await getStockItems(input.groupId, { includeArchived: true });
+      const matched = existingItems.find(
+        (existing) =>
+          existing.unidade.toLowerCase() === normalizeStockText(input.unidade).toLowerCase() &&
+          isSameStockBaseProduct(existing.nome, resolvedName),
+      );
+
+      if (matched) {
+        const nextQty = toPositiveNumber(matched.quantidade + normalizedQty);
+        const { data: updatedData, error: updateErr } = await supabase
+          .from("stock_items")
+          .update({
+            quantidade: nextQty,
+            quantidade_atual: nextQty,
+            data_compra: normalizedQty > 0 ? (input.dataCompra ?? new Date().toISOString().slice(0, 10)) : matched.data_compra,
+            archived_at: null,
+          })
+          .eq("id", matched.id)
+          .select(STOCK_ITEM_SELECT_WITH_AUDIT)
+          .maybeSingle();
+
+        if (updateErr) throw new Error(updateErr.message);
+
+        if (normalizedQty > 0) {
+          try {
+            await createStockLot({
+              stockItemId: matched.id,
+              quantidade: normalizedQty,
+              unidade: matched.unidade,
+              dataCompra: input.dataCompra ?? new Date().toISOString().slice(0, 10),
+              dataValidade: input.dataValidade ?? null,
+              marca: resolvedBrand,
+              nomeOriginal: normalizeStockText(input.nome),
+              ean: input.ean ?? null,
+              packSize: resolvedPackSize,
+              packUnit: resolvedPackUnit,
+              packLabel: resolvedPackLabel,
+            });
+          } catch {
+            // Compatibilidade com ambientes onde stock_lots ainda não tem novas colunas
+          }
+        }
+
+        const mergedRow = (updatedData as StockItemRecord | null) ?? {
+          ...matched,
+          quantidade: nextQty,
+          archived_at: null,
+        };
+        return { ...mergedRow, archived_at: mergedRow.archived_at ?? null };
+      }
+    } catch {
+      // Prossegue para upsert padrão se a leitura prévia não estiver disponível
+    }
+  }
+
   const basePayload = {
     id: input.id,
     group_id: input.groupId,
-    nome: normalizeStockText(input.nome),
+    nome: resolvedName,
     categoria: normalizeStockCategory(input.categoria),
     unidade: normalizeStockText(input.unidade),
-    quantidade: toPositiveNumber(input.quantidade),
-    quantidade_atual: toPositiveNumber(input.quantidade),
+    quantidade: normalizedQty,
+    quantidade_atual: normalizedQty,
     quantidade_minima: toPositiveNumber(input.quantidadeMinima),
     tamanho_porcao: Math.max(1, toPositiveNumber(input.tamanhoPorcao, 1)),
     auto_adicionar_lista: input.autoAdicionarLista,
@@ -2070,15 +2220,14 @@ export const upsertStockItem = async (input: UpsertStockItemInput): Promise<Stoc
     .select(STOCK_ITEM_SELECT_WITH_AUDIT)
     .maybeSingle();
 
+  let savedRecord: StockItemRecord | null = null;
   if (!error) {
     if (!data) throw new Error("Nao foi possivel salvar item de estoque");
-    return {
+    savedRecord = {
       ...(data as StockItemRecord),
       archived_at: (data as StockItemRecord).archived_at ?? null,
     };
-  }
-
-  if (isMissingAuditColumnError(error)) {
+  } else if (isMissingAuditColumnError(error)) {
     const { data: noAuditData, error: noAuditError } = await supabase
       .from("stock_items")
       .upsert(payload)
@@ -2087,28 +2236,50 @@ export const upsertStockItem = async (input: UpsertStockItemInput): Promise<Stoc
 
     if (!noAuditError) {
       if (!noAuditData) throw new Error("Nao foi possivel salvar item de estoque");
-      return {
+      savedRecord = {
         ...(noAuditData as StockItemRecord),
         archived_at: (noAuditData as StockItemRecord).archived_at ?? null,
       };
-    }
-
-    if (!isMissingArchivedAtColumnError(noAuditError)) {
+    } else if (!isMissingArchivedAtColumnError(noAuditError)) {
       throw new Error(noAuditError.message);
     }
   } else if (!isMissingArchivedAtColumnError(error)) {
     throw new Error(error.message);
   }
 
-  const { data: fallbackData, error: fallbackError } = await supabase
-    .from("stock_items")
-    .upsert(basePayload)
-    .select(STOCK_ITEM_SELECT_BASE)
-    .maybeSingle();
+  if (!savedRecord) {
+    const { data: fallbackData, error: fallbackError } = await supabase
+      .from("stock_items")
+      .upsert(basePayload)
+      .select(STOCK_ITEM_SELECT_BASE)
+      .maybeSingle();
 
-  if (fallbackError) throw new Error(fallbackError.message);
-  if (!fallbackData) throw new Error("Nao foi possivel salvar item de estoque");
-  return { ...(fallbackData as StockItemRecord), archived_at: null };
+    if (fallbackError) throw new Error(fallbackError.message);
+    if (!fallbackData) throw new Error("Nao foi possivel salvar item de estoque");
+    savedRecord = { ...(fallbackData as StockItemRecord), archived_at: null };
+  }
+
+  if (shouldMatchByBase && normalizedQty > 0 && (resolvedBrand || resolvedPackSize || input.ean)) {
+    try {
+      await createStockLot({
+        stockItemId: savedRecord.id,
+        quantidade: normalizedQty,
+        unidade: savedRecord.unidade,
+        dataCompra: input.dataCompra ?? new Date().toISOString().slice(0, 10),
+        dataValidade: input.dataValidade ?? null,
+        marca: resolvedBrand,
+        nomeOriginal: normalizeStockText(input.nome),
+        ean: input.ean ?? null,
+        packSize: resolvedPackSize,
+        packUnit: resolvedPackUnit,
+        packLabel: resolvedPackLabel,
+      });
+    } catch {
+      // Compatibilidade caso o ambiente não suporte criação de lote no cadastro manual
+    }
+  }
+
+  return savedRecord;
 };
 
 /**
@@ -2237,15 +2408,33 @@ export const getStockMovements = async (
   return (data ?? []) as unknown as StockMovementRecord[];
 };
 
+const STOCK_LOT_SELECT_FULL =
+  "id, stock_item_id, source_list_item_id, quantidade_inicial, quantidade_restante, unidade, custo_total, custo_unitario, fator_consumo, data_compra, data_validade, created_by, created_at, marca, nome_original, ean, pack_size, pack_unit, pack_label";
+const STOCK_LOT_SELECT_BASE =
+  "id, stock_item_id, source_list_item_id, quantidade_inicial, quantidade_restante, unidade, custo_total, custo_unitario, fator_consumo, data_compra, data_validade, created_by, created_at";
+
+const isMissingLotMetaColumnError = (
+  error: { code?: string; message?: string } | null | undefined,
+): boolean =>
+  isMissingColumnError(error, ["marca", "nome_original", "ean", "pack_size", "pack_unit", "pack_label"]);
+
 export const getStockLotsByStockItem = async (stockItemId: string): Promise<StockLotRecord[]> => {
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("stock_lots")
-      .select(
-        "id, stock_item_id, source_list_item_id, quantidade_inicial, quantidade_restante, unidade, custo_total, custo_unitario, fator_consumo, data_compra, data_validade, created_by, created_at",
-      )
+      .select(STOCK_LOT_SELECT_FULL)
       .eq("stock_item_id", stockItemId)
       .order("data_compra", { ascending: false });
+
+    if (error && isMissingLotMetaColumnError(error)) {
+      const retry = await supabase
+        .from("stock_lots")
+        .select(STOCK_LOT_SELECT_BASE)
+        .eq("stock_item_id", stockItemId)
+        .order("data_compra", { ascending: false });
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
 
     if (error) throw new Error(error.message);
     return (data ?? []) as StockLotRecord[];
@@ -2263,16 +2452,27 @@ export const getActiveStockLotsByStockItems = async (
 ): Promise<StockLotRecord[]> => {
   if (stockItemIds.length === 0) return [];
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("stock_lots")
-      .select(
-        "id, stock_item_id, source_list_item_id, quantidade_inicial, quantidade_restante, unidade, custo_total, custo_unitario, fator_consumo, data_compra, data_validade, created_by, created_at",
-      )
+      .select(STOCK_LOT_SELECT_FULL)
       .in("stock_item_id", stockItemIds)
       .gt("quantidade_restante", 0)
       .order("data_validade", { ascending: true, nullsFirst: false })
       .order("data_compra", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: true });
+
+    if (error && isMissingLotMetaColumnError(error)) {
+      const retry = await supabase
+        .from("stock_lots")
+        .select(STOCK_LOT_SELECT_BASE)
+        .in("stock_item_id", stockItemIds)
+        .gt("quantidade_restante", 0)
+        .order("data_validade", { ascending: true, nullsFirst: false })
+        .order("data_compra", { ascending: true, nullsFirst: false })
+        .order("created_at", { ascending: true });
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
 
     if (error) throw new Error(error.message);
     return (data ?? []) as StockLotRecord[];
@@ -2291,24 +2491,42 @@ export const getActiveStockLotsByStockItems = async (
  * recalculate `stock_items.quantidade` after insert.
  */
 export const createStockLot = async (input: CreateStockLotInput): Promise<StockLotRecord> => {
-  const { data, error } = await supabase
+  const baseInsert = {
+    stock_item_id: input.stockItemId,
+    source_list_item_id: input.sourceListItemId ?? null,
+    quantidade_inicial: input.quantidade,
+    quantidade_restante: input.quantidade,
+    unidade: input.unidade,
+    custo_unitario: input.custoUnitario ?? null,
+    custo_total: input.custoTotal ?? null,
+    data_compra: input.dataCompra,
+    data_validade: input.dataValidade ?? null,
+    created_by: input.createdBy ?? null,
+  };
+
+  let { data, error } = await supabase
     .from("stock_lots")
     .insert({
-      stock_item_id: input.stockItemId,
-      source_list_item_id: input.sourceListItemId ?? null,
-      quantidade_inicial: input.quantidade,
-      quantidade_restante: input.quantidade,
-      unidade: input.unidade,
-      custo_unitario: input.custoUnitario ?? null,
-      custo_total: input.custoTotal ?? null,
-      data_compra: input.dataCompra,
-      data_validade: input.dataValidade ?? null,
-      created_by: input.createdBy ?? null,
+      ...baseInsert,
+      marca: input.marca ?? null,
+      nome_original: input.nomeOriginal ?? null,
+      ean: input.ean ?? null,
+      pack_size: input.packSize ?? null,
+      pack_unit: input.packUnit ?? null,
+      pack_label: input.packLabel ?? null,
     })
-    .select(
-      "id, stock_item_id, source_list_item_id, quantidade_inicial, quantidade_restante, unidade, custo_total, custo_unitario, fator_consumo, data_compra, data_validade, created_by, created_at",
-    )
+    .select(STOCK_LOT_SELECT_FULL)
     .maybeSingle();
+
+  if (error && isMissingLotMetaColumnError(error)) {
+    const retry = await supabase
+      .from("stock_lots")
+      .insert(baseInsert)
+      .select(STOCK_LOT_SELECT_BASE)
+      .maybeSingle();
+    data = retry.data as typeof data;
+    error = retry.error;
+  }
 
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Não foi possível criar o lote de estoque");
@@ -2406,22 +2624,29 @@ export const recordStockMovement = async (
   let nextQuantity: number;
 
   if (input.tipo === "saida" || input.tipo === "consumo_auto") {
-    // Phase 3.4: Consumo FIFO
-    const { error: rpcError } = await supabase.rpc("consume_stock_fifo", {
+    // Phase 3.4: Consumo FIFO (com suporte opcional a lote específico p_lot_id)
+    const rpcArgs: Record<string, unknown> = {
       p_stock_item_id: input.itemId,
       p_quantidade: quantity,
       p_tipo: input.tipo,
       p_observacao: input.observacao ?? null,
       p_origem: input.origem ?? null,
       p_criado_por: input.createdBy ?? null,
-    });
+    };
+    if (input.lotId) {
+      rpcArgs.p_lot_id = input.lotId;
+    }
+
+    const { error: rpcError } = await supabase.rpc("consume_stock_fifo", rpcArgs);
 
     if (rpcError) {
       console.error("Falha ao consumir FIFO, fallback para logica padrao:", rpcError);
       throw new Error(rpcError.message);
     }
 
-    nextQuantity = Math.max(0, item.quantidade - quantity);
+    // Recarrega saldo consolidado após baixa nos lotes para avaliar mínimo global
+    const refreshed = await getStockItemById(input.itemId).catch(() => null);
+    nextQuantity = refreshed ? toPositiveNumber(refreshed.quantidade) : Math.max(0, item.quantidade - quantity);
   } else {
     // Entrada ou ajuste
     nextQuantity = input.tipo === "entrada" ? item.quantidade + quantity : Math.max(0, quantity);

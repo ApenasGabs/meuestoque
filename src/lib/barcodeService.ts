@@ -1,11 +1,13 @@
 import { supabase } from "./supabase";
-import { extractProductParts } from "../services/brandDictionaryService";
+import { extractStockProductIdentity } from "../domain/stockProductIdentity";
 
 export interface BarcodeResult {
   found: boolean;
   source: "supabase" | "openfoodfacts" | "none";
   ean: string;
   name?: string;
+  baseProduct?: string;
+  brand?: string | null;
   unit?: string;
   category?: string;
   productId?: string;
@@ -52,17 +54,56 @@ export const resolveProductByEan = async (ean: string, groupId: string): Promise
     .maybeSingle();
 
   if (localProduct) {
+    const identity = extractStockProductIdentity(localProduct.nome);
     const result: BarcodeResult = {
       found: true,
       source: "supabase",
       ean,
       name: localProduct.nome,
+      baseProduct: identity.baseProduct,
+      brand: identity.brand,
       unit: localProduct.unidade_estoque,
       category: localProduct.categoria,
       productId: localProduct.id,
     };
     eanCache.set(`${groupId}:${ean}`, result);
     return result;
+  }
+
+  // Busca secundária em stock_lots (mesmo produto base pode ter múltiplos EANs por marca/tamanho)
+  try {
+    const { data: lotMatch } = await supabase
+      .from("stock_lots")
+      .select(
+        "marca, nome_original, stock_items!inner(id, group_id, nome, categoria, unidade, product_id)",
+      )
+      .eq("ean", ean)
+      .eq("stock_items.group_id", groupId)
+      .limit(1)
+      .maybeSingle();
+
+    if (lotMatch) {
+      const joined = Array.isArray(lotMatch.stock_items)
+        ? lotMatch.stock_items[0]
+        : lotMatch.stock_items;
+      if (joined) {
+        const result: BarcodeResult = {
+          found: true,
+          source: "supabase",
+          ean,
+          name: joined.nome,
+          baseProduct: joined.nome,
+          brand: (lotMatch as { marca?: string | null }).marca ?? null,
+          unit: joined.unidade,
+          category: joined.categoria,
+          productId: joined.product_id ?? undefined,
+        };
+        eanCache.set(`${groupId}:${ean}`, result);
+        return result;
+      }
+    }
+  } catch {
+    // Ambientes sem stock_lots.ean continuam usando product_catalog e OpenFoodFacts
   }
 
   // Busca externa (OpenFoodFacts)
@@ -81,12 +122,17 @@ export const resolveProductByEan = async (ean: string, groupId: string): Promise
       const fullName = data.product.brands
         ? `${data.product.product_name} - ${data.product.brands}`
         : data.product.product_name;
+      const explicitBrand =
+        typeof data.product.brands === "string" ? data.product.brands.split(",")[0]?.trim() : null;
+      const identity = extractStockProductIdentity(data.product.product_name, explicitBrand);
 
       const result: BarcodeResult = {
         found: true,
         source: "openfoodfacts",
         ean,
         name: fullName,
+        baseProduct: identity.baseProduct,
+        brand: identity.brand ?? explicitBrand ?? null,
       };
       eanCache.set(`${groupId}:${ean}`, result);
       return result;
@@ -121,27 +167,36 @@ export const saveEanMapping = async (
   unidade: string = "Un",
   categoria: string = "Outros",
 ): Promise<string> => {
-  const { data: existing } = await supabase
-    .from("product_catalog")
-    .select("id")
-    .eq("group_id", groupId)
-    .ilike("nome", nome.trim())
-    .eq("unidade_estoque", unidade)
-    .maybeSingle();
+  const identity = extractStockProductIdentity(nome);
+  const baseName = identity.baseProduct || nome.trim();
 
-  const parts = extractProductParts(nome);
+  const { data: catalogCandidates } = await supabase
+    .from("product_catalog")
+    .select("id, nome, produto_base, ean")
+    .eq("group_id", groupId)
+    .eq("unidade_estoque", unidade);
+
+  const existing = (catalogCandidates ?? []).find((row) => {
+    const rowBase = extractStockProductIdentity(row.produto_base || row.nome).normalizedBaseKey;
+    return rowBase === identity.normalizedBaseKey;
+  });
 
   if (existing) {
     await supabase
       .from("product_catalog")
-      .update({ ean, marca: parts.brand, produto_base: parts.baseProduct })
+      .update({
+        ean: existing.ean ?? ean,
+        produto_base: baseName,
+      })
       .eq("id", existing.id);
 
     eanCache.set(`${groupId}:${ean}`, {
       found: true,
       source: "supabase",
       ean,
-      name: nome,
+      name: existing.nome,
+      baseProduct: baseName,
+      brand: identity.brand,
       productId: existing.id,
       unit: unidade,
     });
@@ -153,9 +208,9 @@ export const saveEanMapping = async (
     .from("product_catalog")
     .insert({
       group_id: groupId,
-      nome: nome.trim(),
-      marca: parts.brand,
-      produto_base: parts.baseProduct,
+      nome: baseName,
+      marca: null,
+      produto_base: baseName,
       categoria,
       ean,
       unidade_estoque: unidade,
@@ -172,7 +227,9 @@ export const saveEanMapping = async (
     found: true,
     source: "supabase",
     ean,
-    name: nome.trim(),
+    name: baseName,
+    baseProduct: baseName,
+    brand: identity.brand,
     productId: created.id,
     unit: unidade,
     category: categoria,

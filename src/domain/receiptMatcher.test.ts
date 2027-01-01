@@ -166,5 +166,51 @@ describe("receiptMatcher", () => {
       expect(result.unmatchedList).toHaveLength(1);
       expect(result.unmatchedList[0].product.name).toBe("Detergente Neutro");
     });
+
+    it("casa itens da NFC-e com marca pelo produto base preservando variantes reais", () => {
+      const products: InventoryProduct[] = [
+        { id: "p-arroz-tipo1", name: "Arroz Tipo 1", quantity: 0, minStock: 1, categoryId: "graos" },
+        { id: "p-arroz-int", name: "Arroz Integral", quantity: 0, minStock: 1, categoryId: "graos" },
+        { id: "p-feijao-preto", name: "Feijão Preto Tipo 1", quantity: 0, minStock: 1, categoryId: "graos" },
+      ];
+      const listItems: InventoryShoppingListItem[] = [
+        { id: "li-1", productId: "p-arroz-tipo1", quantity: 1, checked: false },
+        { id: "li-2", productId: "p-arroz-int", quantity: 1, checked: false },
+        { id: "li-3", productId: "p-feijao-preto", quantity: 1, checked: false },
+      ];
+      const notaItens: NfceItem[] = [
+        {
+          id: "n-1",
+          codigo: "1",
+          descricao: "*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg",
+          quantidade: 2,
+          unidade: "UN",
+          valorUnitario: 8.5,
+          valorTotal: 17,
+        },
+        {
+          id: "n-2",
+          codigo: "2",
+          descricao: "ARROZ INTEGRAL CAMIL 1KG",
+          quantidade: 1,
+          unidade: "UN",
+          valorUnitario: 7.9,
+          valorTotal: 7.9,
+        },
+      ];
+
+      const result = matchReceiptWithShoppingList(notaItens, listItems, products);
+
+      const feijaoMatch = result.matches.find((m) => m.listItem.id === "li-3");
+      expect(feijaoMatch).toBeDefined();
+      expect(feijaoMatch?.extractedBrand).toBe("Rosalito");
+
+      const arrozIntMatch = result.matches.find((m) => m.listItem.id === "li-2");
+      expect(arrozIntMatch).toBeDefined();
+      expect(arrozIntMatch?.extractedBrand).toBe("Camil");
+
+      // Arroz Tipo 1 NÃO deve casar com ARROZ INTEGRAL CAMIL 1KG
+      expect(result.unmatchedList.map((u) => u.listItem.id)).toEqual(["li-1"]);
+    });
   });
 });

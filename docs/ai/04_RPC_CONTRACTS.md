@@ -38,8 +38,9 @@ Finaliza uma lista de compras transacionalmente.
    - `'freezer'` (`Congelados`): cria `freezer_items` (`origem = 'industrializado'`, `source_list_item_id`, `custo_total`, `data_congelamento = p_purchase_date`) sem duplicar em `stock_items`.
    - `'beverage'` (`Adega` / `Bebidas`): cria `beverage_items` (`source_list_item_id`, `custo_total`, `status = 'fechada'`) sem duplicar em `stock_items`.
    - `'stock'`: fluxo padrão (`product_catalog` + `stock_items` + `stock_lots` + `stock_movements`).
+     - Resolve o nome base sem marca preservando variantes (`Arroz Tipo 1` ≠ `Arroz Integral`), aplica fator `pack_size` quando informado (`v_stock_qty = v_qty * pack_size`) e grava `marca`, `nome_original`, `ean` (`destination_metadata->>'ean'`), `pack_size`, `pack_unit` e `pack_label` em `stock_lots`.
 4. Cria nova lista `active` (ou reaproveita).
-5. Migra itens não comprados preservando `urgente`, `destino_estoque`, `destination_metadata` e `desconto`.
+5. Migra itens não comprados preservando `urgente`, `destino_estoque`, `destination_metadata`, `desconto`, `marca`, `produto_base`, `pack_label`, `pack_size` e `pack_unit`.
 
 ### Erros
 
@@ -77,9 +78,31 @@ Atualização em massa de validade.
 - `Item de estoque não encontrado: <uuid>`.
 - `Sem permissão para item de estoque <uuid>`.
 
-## `consume_stock_fifo(p_stock_item_id uuid, p_quantidade numeric, p_tipo text, p_observacao text, p_origem text, p_criado_por uuid) -> numeric`
+## `consume_stock_fifo(p_stock_item_id uuid, p_quantidade numeric, p_tipo text, p_observacao text, p_origem text, p_criado_por uuid, p_lot_id uuid DEFAULT NULL) -> numeric`
 
 Consome quantidade de um item de estoque abatendo progressivamente dos lotes ativos mais antigos/próximos do vencimento (FEFO/FIFO) com lock pessimista (`FOR UPDATE`) e registra cada fatia consumida no ledger imutável `stock_movements`.
+
+- Quando `p_lot_id` é informado (`20270101_02_stock_lots_marca_pack_and_rpcs.sql`), valida que o lote pertence a `p_stock_item_id` e possui saldo suficiente, abatendo exclusivamente desse lote específico (sem derramar para lotes de outras marcas).
+- Sincroniza `quantidade_atual` e limpa `data_validade` / `data_validade_alerta` apenas quando o saldo consolidado do item atinge `<= 0`.
+
+## `merge_stock_items(p_target_item_id uuid, p_source_item_ids uuid[], p_somar_quantidades boolean DEFAULT true, p_target_nome text DEFAULT NULL) -> jsonb` (`20270101_02_stock_lots_marca_pack_and_rpcs.sql`)
+
+Mescla itens legados ou duplicados em um único item alvo preservando integralmente marcas, nomes originais, EANs e especificações de embalagem nos `stock_lots`, além de todo o histórico em `stock_movements`.
+
+### Parâmetros
+
+| Nome | Tipo | Default | Descrição |
+|---|---|---|---|
+| `p_target_item_id` | `uuid` | — | UUID do item principal que permanecerá ativo. |
+| `p_source_item_ids` | `uuid[]` | — | UUIDs dos itens duplicados a consolidar e remover. |
+| `p_somar_quantidades` | `boolean` | `true` | Soma saldos das origens ao alvo. |
+| `p_target_nome` | `text` | `null` | Novo nome base opcional (sem marca) para o item alvo. |
+
+### Efeitos
+
+1. Valida autenticação (`auth.uid()`) e pertencimento ao grupo (`is_group_member`).
+2. Bloqueia alvo e origens (`FOR UPDATE`), preenche `nome_original` em lotes sem origem e cria lote sintético para itens legados com saldo sem lote.
+3. Transfere `stock_lots` e `stock_movements` para `p_target_item_id`, exclui os itens de origem, recalcula `quantidade`, `quantidade_atual`, `quantidade_minima`, `auto_adicionar_lista` e `data_validade_alerta`, e registra auditoria `tipo = 'ajuste'`, `origem = 'merge'`.
 
 ## `rpc_get_stock_as_of(p_group_id uuid, p_as_of timestamptz, p_product_search text) -> table`
 

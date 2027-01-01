@@ -1059,6 +1059,7 @@ export const ListPageNew = (): ReactElement => {
               destination: item.destination,
               validityDate: item.validityDate,
               naoAplicaValidade: item.naoAplicaValidade,
+              receiptName: item.receiptName,
             }),
           ),
         );

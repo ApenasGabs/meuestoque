@@ -88,3 +88,18 @@ RLS: `profiles_select_authenticated`, `profiles_insert_own`, `profiles_update_ow
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | Data de criação do favorito. |
 
 Constraint `UNIQUE (group_id, provider, external_recipe_id)` e índice `ix_favorite_recipes_group_created_at (group_id, created_at DESC)`. RLS multi-tenant habilitada com `is_group_member(group_id)` para `authenticated`.
+
+## `stock_lots` e `items` — Marca, Embalagem e EAN por Lote (issue #178)
+
+`stock_items.nome` representa exclusivamente o produto base de despensa sem marca (preservando variantes como `Arroz Tipo 1` ≠ `Arroz Integral`), **sem** coluna `marca_preferida` em `stock_items`. A marca e a embalagem física pertencem ao item da lista (`items`) e ao lote físico (`stock_lots`).
+
+| Tabela | Coluna | Tipo / Default | Notas |
+|---|---|---|---|
+| `stock_lots` | `marca` | `text NULL` | Marca opcional do lote adquirido (ex: `Camil`, `Namorado`, `Tio João`). Índice parcial `ix_stock_lots_stock_item_marca`. |
+| `stock_lots` | `nome_original` | `text NULL` | Nome original da compra/NFC-e/cadastro antes da normalização para o produto base. |
+| `stock_lots` | `ean` | `text NULL` | Código de barras EAN/UPC opcional associado ao lote/marca. Índice parcial `ix_stock_lots_ean`. |
+| `stock_lots` | `pack_size` | `numeric NULL` | Rendimento numérico da embalagem deste lote na unidade do estoque (usado no cálculo da moda predominante). |
+| `stock_lots` | `pack_unit` | `text NULL` | Unidade de medida do `pack_size` (`Kg`, `g`, `L`, `mL`, `Un`). |
+| `stock_lots` | `pack_label` | `text NULL` | Rótulo da embalagem (`pacote`, `pct`, `caixa`, `fardo`). |
+| `items` | `marca` | `text NULL` | Marca opcional informada na lista de compras antes do checkout. |
+| `items` | `produto_base` | `text NULL` | Produto base sem marca preservando variantes reais. |

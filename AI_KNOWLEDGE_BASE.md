@@ -43,6 +43,48 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (01/01/2027) Marca no Lote/Item, Consolidação por Produto Base, Moda de Pacote e Paridade MCP (Refs #178)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["Entradas: Lista / NFC-e / Barcode / Cadastro Manual / MCP"] --> B["extractStockProductIdentity (src/domain/stockProductIdentity.ts)"]
+    B -->|"Produto base sem marca (preserva Tipo 1 vs Integral)"| C["stock_items (sem marca_preferida)"]
+    A -->|"marca, nome_original, ean, pack_size, pack_unit, pack_label"| D["stock_lots"]
+    D --> E["computeDominantPackEquivalence (moda de pack_size)"]
+    D --> F["consume_stock_fifo (p_lot_id opcional) + merge_stock_items"]
+    C -->|"Saldo consolidado <= mínimo"| G["autoAddToShoppingList (1 item sem marca)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `supabase/migrations/20270101_02_stock_lots_marca_pack_and_rpcs.sql` | Colunas nullable em `stock_lots` (`marca`, `nome_original`, `ean`, `pack_size`, `pack_unit`, `pack_label`) e `items` (`marca`, `produto_base`); atualização de `consume_stock_fifo` (suporte opcional `p_lot_id`), `rpc_finalize_shopping_list` (produto base + pack/marca nos lotes) e criação da RPC `merge_stock_items`. |
+| `src/domain/stockProductIdentity.ts` + `.test.ts` | Extração de produto base sem marca preservando variantes (`Arroz Tipo 1` ≠ `Arroz Integral`, `Feijão Preto` ≠ `Feijão Carioca`, `Leite Integral` ≠ `Leite Desnatado`). |
+| `src/domain/packEquivalence.ts` + `.test.ts` | Cálculo puro da equivalência por moda de `pack_size` (`computeDominantPackEquivalence`) e resumo de marcas ativas (`summarizeActiveBrandsFromLots`). |
+| `src/domain/receiptMatcher.ts` + `.test.ts` | Matching NFC-e por produto base sem marca com guarda de conflito de variantes e extração de `extractedBrand`. |
+| `src/lib/barcodeService.ts` + `.test.ts` | Resolução por `stock_lots.ean` e `saveEanMapping` casando pelo produto base sem marca. |
+| `src/lib/webData.ts` + `.test.ts`, `src/stores/stockStore.ts`, `src/pages/ListPageNew.tsx` | Matching em cadastro manual/lista/NFC-e, envio de `p_lot_id`, auto-lista sem marca apenas quando soma consolidada atinge o mínimo e gravação de metadados do lote. |
+| `src/mcp/tools/stock.ts`, `src/mcp/tools/list.ts`, `src/mcp/__tests__/mcp.test.ts` | Paridade MCP em `add_stock_item`, `get_stock_items`, `add_item_to_list`, `consume_stock_item`, `find_duplicate_stock_items` e `merge_stock_items`. |
+| `docs/ai/04_RPC_CONTRACTS.md`, `docs/ai/05_DATABASE_MAP.md`, `scripts/verify-supabase-schema.mjs` | Documentação das novas colunas/RPCs e checks de paridade de schema. |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (Sem marca_preferida): stock_items guarda apenas o produto base sem marca; marca, nome_original, ean e pack_* ficam no lote (stock_lots) e opcionalmente no item da lista (items).
+REGRA 2 (Consolidação e Auto-Lista): Alertas de baixo/zerado e reposição automática avaliam SUM(stock_lots.quantidade_restante); se 1 marca zerar mas outra tiver saldo acima do mínimo, não alerta nem insere na lista. Ao atingir o mínimo, insere 1 único item sem marca.
+REGRA 3 (Moda de Pacote): computeDominantPackEquivalence calcula a moda de pack_size entre lotes ativos (fallback para histórico quando zerado), omitindo ≈ quando todos os pacotes são iguais e a divisão é exata.
+```
+
+#### Comportamento
+- Entradas via lista, NFC-e, código de barras, cadastro manual e MCP unificam marcas diferentes no mesmo produto base sem misturar variantes reais.
+- `consume_stock_fifo` e `consume_stock_item` permitem dar baixa via FIFO automático ou em um lote específico (`p_lot_id`).
+- `merge_stock_items` consolida duplicados legados transferindo e preservando marcas e embalagens nos lotes.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando com produtos reais (`Arroz Tipo 1 Camil/Namorado/Tio João`, `*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg`)
+- [x] `npm run build` e `npm run build:server` sem erros
+
 ### 📝 (01/01/2027) UI "O que Cozinhar" (`/recipes`), Detalhe de Receita, `+ Faltantes na Lista` e Favoritos (Closes #171)
 
 #### Arquitetura

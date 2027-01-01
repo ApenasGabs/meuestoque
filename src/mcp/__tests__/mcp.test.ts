@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { authenticateRequest, McpAuthError, resetAnonClientForTests, resolveGroupId } from "../auth";
 import { extractWriteContext } from "../context";
 import { registerStockTools, computeStockNameSimilarity } from "../tools/stock";
+import { registerListTools } from "../tools/list";
 import { registerInsightTools } from "../tools/insights";
 
 const VALID_KEY = `mest_pat_${"a".repeat(43)}`;
@@ -2664,6 +2665,430 @@ describe("MCP Stock Archiving (GH #151)", () => {
 
     await tools["update_stock_item"]({ item_id: itemId, arquivado: false }, extra);
     expect(updateMock).toHaveBeenCalledWith({ archived_at: null });
+  });
+});
+
+describe("MCP Parity GH #178 (Marca no Lote, Moda de Pacote, p_lot_id e Merge)", () => {
+  it("get_stock_items retorna equivalencia_texto pela moda de pack_size, chips de marcas e lotes", async () => {
+    const { tools } = setupStockTools();
+    const lotsData = [
+      {
+        id: "lot-1",
+        stock_item_id: "si-arroz",
+        marca: "Camil",
+        nome_original: "Arroz Tipo 1 Camil 5kg",
+        pack_size: 5,
+        pack_unit: "Kg",
+        pack_label: "pacote",
+        quantidade_inicial: 10,
+        quantidade_restante: 10,
+        unidade: "Kg",
+        custo_unitario: 5.5,
+        data_compra: "2026-12-20",
+        data_validade: "2027-10-01",
+      },
+      {
+        id: "lot-2",
+        stock_item_id: "si-arroz",
+        marca: "Namorado",
+        nome_original: "Arroz Tipo 1 Namorado 5kg",
+        pack_size: 5,
+        pack_unit: "Kg",
+        pack_label: "pacote",
+        quantidade_inicial: 5,
+        quantidade_restante: 5,
+        unidade: "Kg",
+        custo_unitario: 5.2,
+        data_compra: "2026-12-22",
+        data_validade: "2027-11-01",
+      },
+      {
+        id: "lot-3",
+        stock_item_id: "si-arroz",
+        marca: "Tio João",
+        nome_original: "Arroz Tipo 1 Tio João 1kg",
+        pack_size: 1,
+        pack_unit: "Kg",
+        pack_label: "pacote",
+        quantidade_inicial: 1,
+        quantidade_restante: 1,
+        unidade: "Kg",
+        custo_unitario: 7.0,
+        data_compra: "2026-12-25",
+        data_validade: "2027-12-01",
+      },
+    ];
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "stock_items") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            is: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  id: "si-arroz",
+                  nome: "Arroz Tipo 1",
+                  categoria: "Grãos",
+                  quantidade: 16,
+                  quantidade_minima: 2,
+                  unidade: "Kg",
+                  data_validade_alerta: "2027-10-01",
+                  validade_nao_aplica: false,
+                },
+              ],
+              error: null,
+            }),
+          };
+        }
+        if (table === "stock_lots") {
+          return {
+            select: vi.fn().mockReturnValue({
+              in: vi.fn().mockResolvedValue({ data: lotsData, error: null }),
+            }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools["get_stock_items"]({ compact: false }, extra);
+    const parsed = JSON.parse(res.content[0].text);
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0].equivalencia_texto).toBe("16 kg · ≈ 3,2 pct de 5 kg");
+    expect(parsed.items[0].marcas).toEqual([
+      { marca: "Camil", quantidade: 10, unidade: "Kg" },
+      { marca: "Namorado", quantidade: 5, unidade: "Kg" },
+      { marca: "Tio João", quantidade: 1, unidade: "Kg" },
+    ]);
+    expect(parsed.items[0].lotes).toHaveLength(3);
+  });
+
+  it("consume_stock_item suporta lot_id enviando p_lot_id para consume_stock_fifo", async () => {
+    const { tools } = setupStockTools();
+    const rpcMock = vi.fn().mockResolvedValue({ data: 5, error: null });
+    const itemId = "11111111-1111-4111-8111-111111111111";
+    const lotCamilId = "33333333-3333-4333-8333-333333333333";
+
+    const fakeSupabase = {
+      rpc: rpcMock,
+      from: vi.fn((table: string) => {
+        if (table === "stock_items") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            in: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  id: itemId,
+                  group_id: "g1",
+                  nome: "Arroz Tipo 1",
+                  quantidade: 10,
+                  quantidade_minima: 2,
+                  unidade: "Kg",
+                  auto_adicionar_lista: true,
+                  na_lista: false,
+                },
+              ],
+              error: null,
+            }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools["consume_stock_item"](
+      { item_id: itemId, lot_id: lotCamilId, quantidade: 5 },
+      extra,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(rpcMock).toHaveBeenCalledWith("consume_stock_fifo", {
+      p_stock_item_id: itemId,
+      p_quantidade: 5,
+      p_tipo: "saida",
+      p_observacao: "Consumo rápido",
+      p_origem: "quick_consume",
+      p_criado_por: "u1",
+      p_lot_id: lotCamilId,
+    });
+  });
+
+  it("add_stock_item consolida marcas no mesmo produto base sem misturar Arroz Integral", async () => {
+    const { tools } = setupStockTools();
+    const updateEqSelectMaybe = vi.fn().mockResolvedValue({
+      data: { id: "si-arroz", nome: "Arroz Tipo 1", quantidade: 10, unidade: "Kg" },
+      error: null,
+    });
+    const lotsInsertMock = vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        maybeSingle: vi.fn().mockResolvedValue({ data: { id: "lot-new" }, error: null }),
+      }),
+    });
+    const movementsInsertMock = vi.fn().mockResolvedValue({ error: null });
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "stock_items") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({
+                data: [
+                  { id: "si-arroz", nome: "Arroz Tipo 1", unidade: "Kg", quantidade: 5 },
+                  { id: "si-integral", nome: "Arroz Integral", unidade: "Kg", quantidade: 2 },
+                ],
+                error: null,
+              }),
+            }),
+            update: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                select: vi.fn().mockReturnValue({ maybeSingle: updateEqSelectMaybe }),
+              }),
+            }),
+          };
+        }
+        if (table === "stock_lots") {
+          return { insert: lotsInsertMock };
+        }
+        if (table === "stock_movements") {
+          return { insert: movementsInsertMock };
+        }
+        return {};
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools["add_stock_item"](
+      {
+        nome: "Arroz Tipo 1 Namorado 5kg",
+        quantidade: 5,
+        unidade: "Kg",
+        categoria: "Grãos",
+      },
+      extra,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(lotsInsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stock_item_id: "si-arroz",
+        marca: "Namorado",
+        nome_original: "Arroz Tipo 1 Namorado 5kg",
+        pack_size: 5,
+        pack_unit: "Kg",
+      }),
+    );
+  });
+
+  it("find_duplicate_stock_items agrupa marcas de Arroz Tipo 1 sem agrupar Arroz Integral", () => {
+    const simSame = computeStockNameSimilarity("Arroz Tipo 1 Camil 5kg", "Arroz Tipo 1 Tio João 1kg");
+    const simDiffVariant = computeStockNameSimilarity("Arroz Tipo 1 Camil 5kg", "Arroz Integral Camil 1kg");
+
+    expect(simSame).toBeGreaterThanOrEqual(0.75);
+    expect(simDiffVariant).toBeLessThan(0.5);
+  });
+
+  it("add_item_to_list persiste marca, produto_base e pack_size", async () => {
+    const tools: Record<
+      string,
+      (
+        args: Record<string, unknown>,
+        extra: unknown,
+      ) => Promise<{ isError?: boolean; content: { type: string; text: string }[] }>
+    > = {};
+    const mockServer = {
+      registerTool: vi.fn((name: string, _config: unknown, handler: unknown) => {
+        tools[name] = handler as typeof tools[string];
+      }),
+    };
+    registerListTools(mockServer as unknown);
+
+    const insertMock = vi.fn().mockResolvedValue({ error: null });
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "shopping_lists") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockReturnValue({
+                    maybeSingle: vi.fn().mockResolvedValue({ data: { id: "list-1" }, error: null }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "items") {
+          return { insert: insertMock };
+        }
+        return {};
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools["add_item_to_list"](
+      {
+        nome: "*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg",
+        quantidade: "2 pct",
+        categoria: "Grãos",
+      },
+      extra,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(insertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        marca: "Rosalito",
+        produto_base: "Feijao Preto Tipo 1",
+        pack_size: 1,
+        pack_unit: "Kg",
+        pack_label: "pct",
+      }),
+    );
+  });
+
+  it("merge_stock_items preserva marcas e embalagens nos lotes ao consolidar itens legados", async () => {
+    const { tools } = setupStockTools();
+    const targetId = "11111111-1111-4111-8111-111111111111";
+    const sourceId = "22222222-2222-4222-8222-222222222222";
+
+    const lotRowUpdateEqMock = vi.fn().mockResolvedValue({ error: null });
+    const lotsTransferInMock = vi.fn().mockResolvedValue({ error: null });
+    const stockUpdateEqMock = vi.fn().mockResolvedValue({ error: null });
+    const stockUpdateMock = vi.fn(() => ({ eq: stockUpdateEqMock }));
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "stock_items") {
+          return {
+            select: vi.fn(() => ({
+              in: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    id: targetId,
+                    group_id: "g1",
+                    nome: "Arroz Tipo 1 Camil 5kg",
+                    quantidade: 10,
+                    quantidade_minima: 2,
+                    unidade: "Kg",
+                    validade_nao_aplica: false,
+                    auto_adicionar_lista: false,
+                  },
+                  {
+                    id: sourceId,
+                    group_id: "g1",
+                    nome: "Arroz Tipo 1 Namorado 5kg",
+                    quantidade: 5,
+                    quantidade_minima: 1,
+                    unidade: "Kg",
+                    validade_nao_aplica: false,
+                    auto_adicionar_lista: true,
+                  },
+                ],
+                error: null,
+              }),
+            })),
+            delete: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ error: null }) })),
+            update: stockUpdateMock,
+          };
+        }
+        if (table === "stock_lots") {
+          return {
+            select: vi.fn(() => ({
+              in: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    id: "lot-namorado-1",
+                    stock_item_id: sourceId,
+                    marca: null,
+                    nome_original: null,
+                    pack_size: 5,
+                    pack_unit: "Kg",
+                    pack_label: "pct",
+                  },
+                ],
+                error: null,
+              }),
+            })),
+            update: vi.fn(() => ({
+              eq: lotRowUpdateEqMock,
+              in: lotsTransferInMock,
+            })),
+          };
+        }
+        if (table === "stock_movements") {
+          return {
+            update: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ error: null }) })),
+            insert: vi.fn().mockResolvedValue({ error: null }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools["merge_stock_items"](
+      {
+        target_item_id: targetId,
+        source_item_ids: [sourceId],
+        target_nome: "Arroz Tipo 1",
+      },
+      extra,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(lotRowUpdateEqMock).toHaveBeenCalledWith("id", "lot-namorado-1");
+    expect(lotsTransferInMock).toHaveBeenCalledWith("stock_item_id", [sourceId]);
+    expect(stockUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nome: "Arroz Tipo 1",
+        quantidade: 15,
+      }),
+    );
   });
 });
 
