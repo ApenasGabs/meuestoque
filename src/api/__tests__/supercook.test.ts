@@ -367,4 +367,196 @@ describe("api/supercook Edge/Node proxy", () => {
       },
     });
   });
+
+  it("coalesces concurrent identical POST /dyn/results requests via single-flight deduplication", async () => {
+    let releaseUpstream: () => void = () => {};
+    const upstreamGate = new Promise<void>((resolve) => {
+      releaseUpstream = resolve;
+    });
+
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      await upstreamGate;
+      return new Response(JSON.stringify({ possibilities: 10, results: [{ id: "r1", title: "Arroz" }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const makeReq = () =>
+      new Request("http://localhost/api/supercook/dyn/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "kitchen=arroz,ovo&lang=pt&focus=",
+      });
+
+    const pending = Promise.all([
+      handleSupercook(makeReq()),
+      handleSupercook(makeReq()),
+      handleSupercook(makeReq()),
+      handleSupercook(makeReq()),
+    ]);
+
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+    releaseUpstream();
+
+    const responses = await pending;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(responses[0].headers.get("X-Supercook-Cache")).toBe("MISS");
+    expect(responses.slice(1).map((r) => r.headers.get("X-Supercook-Cache"))).toEqual([
+      "HIT",
+      "HIT",
+      "HIT",
+    ]);
+
+    const bodies = await Promise.all(
+      responses.map((r) => r.json() as Promise<{ possibilities: number }>),
+    );
+    expect(bodies.every((b) => b.possibilities === 10)).toBe(true);
+  });
+
+  it("retries POST /dyn/results on HTTP 429 respecting Retry-After and succeeds", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("Too Many Requests", {
+          status: 429,
+          headers: { "Retry-After": "0.02" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ possibilities: 42, results: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const res = await handleSupercook(
+      new Request("http://localhost/api/supercook/dyn/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "kitchen=arroz,feijao&lang=pt&focus=feijao",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Supercook-Cache")).toBe("MISS");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(capturedLogs).toHaveLength(0);
+    const body = (await res.json()) as { possibilities: number };
+    expect(body.possibilities).toBe(42);
+  });
+
+  it("returns controlled 429 (not 502) after exhausting retries on POST /dyn/results and respects large Retry-After", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Rate limit", { status: 429, headers: { "Retry-After": "0.01" } }))
+      .mockResolvedValueOnce(new Response("Rate limit", { status: 429, headers: { "Retry-After": "0.01" } }))
+      .mockResolvedValueOnce(new Response("Rate limit", { status: 429, headers: { "Retry-After": "0.01" } }))
+      .mockResolvedValueOnce(new Response("Long cooldown", { status: 429, headers: { "Retry-After": "60" } }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const resExhausted = await handleSupercook(
+      new Request("http://localhost/api/supercook/dyn/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "kitchen=ovo&lang=pt",
+      }),
+    );
+    expect(resExhausted.status).toBe(429);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const exhaustedBody = (await resExhausted.json()) as { error: string };
+    expect(exhaustedBody.error).toContain("Aguarde alguns instantes");
+
+    // Retry-After > MAX_RETRY_AFTER_MS (60s) should abort retry immediately without blocking
+    const resLongCooldown = await handleSupercook(
+      new Request("http://localhost/api/supercook/dyn/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "kitchen=leite&lang=pt",
+      }),
+    );
+    expect(resLongCooldown.status).toBe(429);
+    expect(resLongCooldown.headers.get("Retry-After")).toBe("60");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    expect(capturedLogs).toHaveLength(2);
+    expect(capturedLogs[0]).toMatchObject({
+      level: "error",
+      context: "supercook.upstream",
+      errorCode: "upstream_429",
+      metadata: {
+        method: "POST",
+        targetPath: "/dyn/results",
+        upstreamStatus: 429,
+        status: 429,
+        attempts: 3,
+        staleFallback: false,
+      },
+    });
+    expect(capturedLogs[1]).toMatchObject({
+      level: "error",
+      context: "supercook.upstream",
+      errorCode: "upstream_429",
+      metadata: {
+        method: "POST",
+        targetPath: "/dyn/results",
+        upstreamStatus: 429,
+        status: 429,
+        attempts: 1,
+        staleFallback: false,
+      },
+    });
+  });
+
+  it("serves stale cache on POST /dyn/results when upstream returns 429 after stale TTL transition", async () => {
+    let fakeNow = 1_700_000_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ possibilities: 5, results: [{ id: "cached-r1", title: "Omelete" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("Rate limit", { status: 429, headers: { "Retry-After": "30" } }),
+      );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const makeReq = () =>
+      new Request("http://localhost/api/supercook/dyn/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "kitchen=ovos&lang=pt",
+      });
+
+    const initial = await handleSupercook(makeReq());
+    expect(initial.status).toBe(200);
+    expect(initial.headers.get("X-Supercook-Cache")).toBe("MISS");
+
+    fakeNow += 25 * 60 * 1000;
+    const stale = await handleSupercook(makeReq());
+    expect(stale.status).toBe(200);
+    expect(stale.headers.get("X-Supercook-Cache")).toBe("STALE");
+    expect(capturedLogs).toHaveLength(1);
+    expect(capturedLogs[0]).toMatchObject({
+      level: "warn",
+      errorCode: "upstream_429",
+      metadata: {
+        method: "POST",
+        targetPath: "/dyn/results",
+        upstreamStatus: 429,
+        status: 200,
+        attempts: 1,
+        staleFallback: true,
+      },
+    });
+  });
 });

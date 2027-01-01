@@ -511,4 +511,133 @@ describe("recipeProvider & SuperCookRecipeProvider", () => {
     expect(sanitizeIngredientTerm("Sal Refinado Lebre 1kg").toLowerCase()).toBe("sal refinado");
     expect(sanitizeIngredientTerm("Arroz Tipo 1 Namorado 5kg").toLowerCase()).toBe("arroz");
   });
+
+  it("serializes POST /dyn/results calls without parallel burst across broad + focus queries", async () => {
+    let activeResultsCalls = 0;
+    let maxConcurrentResultsCalls = 0;
+    const callTimestamps: number[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/dyn/voice_input")) {
+        const parsed = new URL(url, "http://localhost");
+        const q = parsed.searchParams.get("q") ?? "";
+        return new Response(
+          JSON.stringify({
+            ingredients: q
+              .split(",")
+              .map((s: string) => s.trim().toLowerCase())
+              .filter(Boolean),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/dyn/results")) {
+        activeResultsCalls += 1;
+        maxConcurrentResultsCalls = Math.max(maxConcurrentResultsCalls, activeResultsCalls);
+        callTimestamps.push(Date.now());
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        activeResultsCalls -= 1;
+        return new Response(
+          JSON.stringify({ possibilities: 15, total_can_make_right_now: 1, results: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const provider = new SuperCookRecipeProvider({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      resultsThrottleMs: 30,
+    });
+
+    await provider.searchRecipes(
+      [
+        { term: "Frango", rawName: "Frango", source: "stock", expiresAt: "2027-01-02", isExpiringSoon: true },
+        { term: "Leite", rawName: "Leite", source: "stock", expiresAt: "2027-01-03", isExpiringSoon: true },
+        { term: "Mussarela", rawName: "Mussarela", source: "stock", expiresAt: "2027-01-04", isExpiringSoon: true },
+      ],
+      { prioritizeExpiring: true },
+    );
+
+    expect(maxConcurrentResultsCalls).toBe(1);
+    expect(callTimestamps).toHaveLength(4);
+    for (let i = 1; i < callTimestamps.length; i += 1) {
+      expect(callTimestamps[i] - callTimestamps[i - 1]).toBeGreaterThanOrEqual(20);
+    }
+  });
+
+  it("deduplicates concurrent identical searchRecipes calls and stops focus queries on HTTP 429", async () => {
+    const focusBodies: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/dyn/voice_input")) {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        const parsed = new URL(url, "http://localhost");
+        const q = parsed.searchParams.get("q") ?? "";
+        return new Response(
+          JSON.stringify({
+            ingredients: q
+              .split(",")
+              .map((s: string) => s.trim().toLowerCase())
+              .filter(Boolean),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/dyn/results")) {
+        const body = String(init?.body ?? "");
+        focusBodies.push(body);
+        if (body.includes("focus=&")) {
+          return new Response(
+            JSON.stringify({
+              possibilities: 10,
+              total_can_make_right_now: 1,
+              results: [
+                {
+                  id: "broad-1",
+                  title: "Frango Grelhado",
+                  domain: "panelinha.com.br",
+                  uses: "frango,arroz",
+                  needs: [],
+                  v: 0,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            error: "Muitas buscas de receitas em sequência. Aguarde alguns instantes e tente novamente.",
+          }),
+          { status: 429, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const provider = new SuperCookRecipeProvider({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      resultsThrottleMs: 0,
+    });
+
+    const ingredients = [
+      { term: "Frango", rawName: "Frango", source: "stock" as const, expiresAt: "2027-01-02", isExpiringSoon: true },
+      { term: "Leite", rawName: "Leite", source: "stock" as const, expiresAt: "2027-01-03", isExpiringSoon: true },
+      { term: "Arroz", rawName: "Arroz", source: "stock" as const, expiresAt: null, isExpiringSoon: false },
+    ];
+
+    const [resA, resB, resC] = await Promise.all([
+      provider.searchRecipes(ingredients, { prioritizeExpiring: true }),
+      provider.searchRecipes(ingredients, { prioritizeExpiring: true }),
+      provider.searchRecipes(ingredients, { prioritizeExpiring: true }),
+    ]);
+
+    expect(resA.recipes.map((r) => r.id)).toEqual(["broad-1"]);
+    expect(resB).toEqual(resA);
+    expect(resC).toEqual(resA);
+    // Only 1 broad + 1 focus call (stopped on first 429 without poking the 2nd expiring target or duplicating across 3 callers)
+    expect(focusBodies).toHaveLength(2);
+  });
 });

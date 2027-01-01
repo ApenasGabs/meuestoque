@@ -43,6 +43,48 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (01/01/2027) Mitigação de HTTP 429 em `/api/supercook` (`POST /dyn/results`): Single-Flight, Throttling e Retry com `Retry-After` (Closes #183)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["SuperCookRecipeProvider.searchRecipes"] -->|"in-flight dedup (voiceInFlight / searchInFlight)"| B["Fila sequencial POST /dyn/results (resultsThrottleMs = 150ms)"]
+    B -->|"broad (focus='') primeiro; focus individuais em sequência"| C["Proxy /api/supercook"]
+    C -->|"in-flight single-flight por cacheKey"| D{"Upstream d1.supercook.com"}
+    D -->|"200 OK"| E["Popula cache -> 200 MISS (seguidores coalescidos: HIT)"]
+    D -->|"429 em POST /dyn/results"| F["Retry até 3x respeitando Retry-After <= 2.5s (ou backoff 250ms/500ms)"]
+    F --> D
+    D -->|"429 definitivo sem stale"| G["logServerEvent(error, upstream_429) -> HTTP 429 controlado (evita 502)"]
+    D -->|"429 definitivo com stale"| H["logServerEvent(warn) -> 200 X-Supercook-Cache: STALE"]
+    B -->|"Se focus[i] receber 429"| I["Interrompe focus restantes e preserva broad"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `api/supercook.ts` | Adiciona deduplicação *single-flight* *in-flight* por `cacheKey` (compartilhando a execução upstream e devolvendo `Response` independente por chamador), retry com backoff/respeito a `Retry-After` (até 3 tentativas quando `Retry-After <= 2500ms`) para `HTTP 429` em `POST /dyn/results` e retorno controlado `429` (evitando falso `502` em `server.api.5xx`) quando não há cache `stale`. |
+| `src/services/supercookRecipeProvider.ts` | Substitui o burst paralelo `Promise.all([broadPromise, ...focusPromises])` por fila serializada com intervalo mínimo (`resultsThrottleMs = 150ms`), adiciona deduplicação *in-flight* em `normalizeIngredients`, `searchRecipes` e `getRecipeDetails`, e interrompe consultas `focus` restantes ao receber `429` preservando os resultados do `broad`. |
+| `src/api/__tests__/supercook.test.ts` | Adiciona testes para deduplicação *single-flight* concorrente em `POST /dyn/results`, retry com `Retry-After` em `429`, aborto imediato em `Retry-After` longo (`> 2500ms`), retorno controlado `429` sem `502` e fallback `STALE` após `429`. |
+| `src/services/supercookRecipeProvider.test.ts` | Adiciona testes garantindo execução serializada/throttled de `POST /dyn/results` (`maxConcurrent === 1`), coalescência de chamadas concorrentes em `searchRecipes` e interrupção segura das chamadas `focus` após `429`. |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (Single-Flight): Requisições simultâneas em /api/supercook com o mesmo cacheKey compartilham uma única Promise in-flight; apenas 1 fetch upstream e 1 log de erro são emitidos em caso de falha.
+REGRA 2 (429 em POST /dyn/results): Por ser busca read-only, POST /dyn/results executa até 3 tentativas exclusivamente para HTTP 429 respeitando Retry-After <= 2500ms (ou backoff 250ms/500ms); 502/5xx/network errors em POST continuam sem retry.
+REGRA 3 (Status Controlado): Esgotadas as tentativas em 429 sem staleEntry, /api/supercook responde HTTP 429 (com Retry-After quando fornecido) em vez de 502, eliminando falsos positivos de server.api.5xx:502.
+REGRA 4 (Anti-Burst Client): SuperCookRecipeProvider serializa POST /dyn/results com espaçamento mínimo (150ms) e executa broad antes dos focus, abortando os focus restantes caso receba 429.
+```
+
+#### Comportamento
+- Picos concorrentes com os mesmos parâmetros são coalescidos tanto no `SuperCookRecipeProvider` quanto no proxy `/api/supercook`, reduzindo chamadas simultâneas ao upstream.
+- A busca de receitas não dispara mais 4 `POST /dyn/results` paralelos de uma vez; os `focus` individuais aguardam o `broad` e são espaçados em fila.
+- Rate limits breves (`429`) em `POST /dyn/results` são absorvidos pelo retry do proxy ou pelo fallback `STALE`; quando persistentes, retornam `429` amigável sem poluir `server.api.5xx` com `502`.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (105 arquivos / 751 testes)
+- [x] `npm run build` e `npm run build:server` sem erros
+
 ### 📝 (01/01/2027) Proxy `/api/supercook`: Retry Transitório em GET, Fallback Stale e Log Estruturado de Upstream (Closes #180)
 
 #### Arquitetura
