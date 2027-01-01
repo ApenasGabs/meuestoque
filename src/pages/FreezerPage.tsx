@@ -25,11 +25,13 @@ import {
 } from "../features/freezer/components/FreezerDiscardDrawer";
 import { FreezerItemCard } from "../features/freezer/components/FreezerItemCard";
 import { FreezerItemModal } from "../features/freezer/components/FreezerItemModal";
+import { RecipesEntryBanner } from "../features/recipes/components/RecipesEntryBanner";
 import { sendFreezerItemToShoppingList } from "../services/freezerService";
 import { useAuthStore } from "../stores/authStore";
 import { useExpiryAlertStore } from "../stores/expiryAlertStore";
 import { useFreezerStore } from "../stores/freezerStore";
 import { useGroupStore } from "../stores/groupStore";
+import { useRecipeStore } from "../stores/recipeStore";
 
 const SEARCH_DEBOUNCE_MS = 200;
 
@@ -108,6 +110,20 @@ export const FreezerPage = (): ReactElement => {
     () => computeFreezerSummary(groupItems, undefined, alertOptions),
     [groupItems, alertOptions],
   );
+  const cachedRecipesCount = useRecipeStore((state) => state.recipes.length);
+  const freezerRecipesSubtitle = useMemo(() => {
+    if (cachedRecipesCount > 0) {
+      return `${cachedRecipesCount} ${
+        cachedRecipesCount === 1 ? "receita" : "receitas"
+      } considerando seus itens do freezer.`;
+    }
+    if (summary.totalItems > 0) {
+      return `Veja receitas que aproveitam os ${summary.totalItems} ${
+        summary.totalItems === 1 ? "item" : "itens"
+      } no freezer.`;
+    }
+    return "Descubra receitas para aproveitar o que está no freezer.";
+  }, [cachedRecipesCount, summary.totalItems]);
 
   const visibleItems = useMemo(
     () =>
@@ -254,7 +270,7 @@ export const FreezerPage = (): ReactElement => {
   return (
     <div className="bg-base-200 flex flex-col">
       <div className="flex-1 flex flex-col max-w-6xl mx-auto w-full">
-        <div className="px-4 py-3 border-b border-base-300 bg-base-100 space-y-3 sticky top-0 z-10">
+        <div className="px-4 py-3 border-b border-base-300 bg-base-100 space-y-3 md:sticky md:top-0 z-10">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <SnowflakeIcon className="w-5 h-5 text-info shrink-0" />
@@ -337,6 +353,15 @@ export const FreezerPage = (): ReactElement => {
               </span>
             </button>
           </div>
+
+          <RecipesEntryBanner
+            source="freezer"
+            title="O que cozinhar com os congelados?"
+            subtitle={freezerRecipesSubtitle}
+            onOpenRecipes={() => navigate("/recipes")}
+            testId="freezer-recipes-cta"
+            buttonTestId="freezer-recipes-cta-button"
+          />
 
           <div className="flex flex-col sm:flex-row gap-2">
             <Input

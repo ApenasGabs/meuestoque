@@ -52,6 +52,8 @@ export interface RecipeSummary {
   usesExpiringIngredient: boolean;
   hasVideo: boolean;
   tags: string[];
+  rating?: number | null;
+  timeInMinutes?: number | null;
 }
 
 export interface RecipeIngredientLine {

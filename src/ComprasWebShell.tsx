@@ -39,6 +39,7 @@ import {
   ShoppingCartOutlined,
 } from "@ant-design/icons";
 import type { ReactElement } from "react";
+import { ChefHatIcon } from "./components/Icons/RecipeIcons";
 import { SnowflakeIcon } from "./components/Icons/SnowflakeIcon";
 import { WineGlassIcon } from "./components/Icons/WineGlassIcon";
 import { computeBeverageSummary } from "./domain/beverageRules";
@@ -46,6 +47,7 @@ import { computeFreezerSummary } from "./domain/freezerRules";
 import { useIsDesktop } from "./hooks/useIsDesktop";
 import { AdegaPage } from "./pages/AdegaPage";
 import { FreezerPage } from "./pages/FreezerPage";
+import { RecipesPage } from "./pages/RecipesPage";
 import { useBeverageStore } from "./stores/beverageStore";
 import { useExpiryAlertStore } from "./stores/expiryAlertStore";
 import { useFreezerStore } from "./stores/freezerStore";
@@ -369,6 +371,25 @@ export const ComprasWebShell = () => {
       }`.trim()}
     >
       <Navbar title={appTitle} center={desktopNavigation}>
+        {showPrivateActions && isDesktop && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate("/recipes")}
+            data-testid="navbar-recipes-button"
+            aria-label="O que cozinhar"
+            aria-current={isRouteActive("/recipes") ? "page" : undefined}
+            className={`min-h-9 px-3 gap-1.5 rounded-full transition-colors ${
+              isRouteActive("/recipes")
+                ? "bg-primary/20 text-primary font-semibold border border-primary/40"
+                : "bg-primary/10 text-primary hover:bg-primary/20 border border-primary/25 font-medium"
+            }`}
+          >
+            <ChefHatIcon className="w-4 h-4 shrink-0" />
+            <span className="text-xs sm:text-sm whitespace-nowrap">O que cozinhar</span>
+          </Button>
+        )}
         {showPrivateActions && (
           <SyncIndicatorChip
             status={syncStatus}
@@ -555,6 +576,16 @@ export const ComprasWebShell = () => {
               <RequireAuth>
                 <RequireGroup>
                   <AdegaPage />
+                </RequireGroup>
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/recipes"
+            element={
+              <RequireAuth>
+                <RequireGroup>
+                  <RecipesPage />
                 </RequireGroup>
               </RequireAuth>
             }

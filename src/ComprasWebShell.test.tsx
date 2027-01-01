@@ -30,6 +30,10 @@ vi.mock("./pages/ProfilePage", () => ({
   ProfilePage: () => <div data-testid="mock-profile-page">Perfil</div>,
 }));
 
+vi.mock("./pages/RecipesPage", () => ({
+  RecipesPage: () => <div data-testid="mock-recipes-page">Receitas</div>,
+}));
+
 vi.mock("./components/AppUpdatesModal/AppUpdatesModal", () => ({
   AppUpdatesModal: () => null,
 }));
@@ -131,6 +135,23 @@ describe("ComprasWebShell 5-tab navigation", () => {
 
     expect(screen.getAllByTestId("nav-adega")).toHaveLength(1);
     expect(screen.getByTestId("nav-adega")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("mantém as 5 abas intactas e exibe atalho 'O que cozinhar' no header desktop para /recipes", () => {
+    vi.spyOn(useIsDesktopModule, "useIsDesktop").mockReturnValue(true);
+
+    render(
+      <MemoryRouter initialEntries={["/recipes"]}>
+        <ComprasWebShell />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("mock-recipes-page")).toBeInTheDocument();
+    const navButtons = screen.getByRole("navigation", { name: "Navegação principal" }).querySelectorAll("button");
+    expect(navButtons).toHaveLength(5);
+    const shortcut = screen.getByTestId("navbar-recipes-button");
+    expect(shortcut).toHaveTextContent("O que cozinhar");
+    expect(shortcut).toHaveAttribute("aria-current", "page");
   });
 
   it("integra SyncIndicatorChip (4 estados + retry) e OfflineBanner dismissível no shell autenticado", () => {
