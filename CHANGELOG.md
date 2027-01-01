@@ -5,6 +5,18 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.58.0](https://github.com/ApenasGabs/meuestoque/compare/v1.57.1...v1.58.0) (2027-01-01)
+
+### ✨ Features
+
+* **recipes:** adiciona proxy /api/supercook, RecipeProvider, favorite_recipes e tool MCP (Refs [#171](https://github.com/ApenasGabs/meuestoque/issues/171)) ([8bf88bc](https://github.com/ApenasGabs/meuestoque/commit/8bf88bc77c71da084dda05524b0f77e884ab8a66))
+
+### 📚 Documentation
+
+* 📚 correções de follow-up no protótipo O que Cozinhar (Refs [#171](https://github.com/ApenasGabs/meuestoque/issues/171)) ([ca33d52](https://github.com/ApenasGabs/meuestoque/commit/ca33d52e71fc05e42e15c13610658a83816c4ace))
+* 📚 correções pós-auditoria Kraken Lens no protótipo O que Cozinhar (Refs [#171](https://github.com/ApenasGabs/meuestoque/issues/171)) ([6ddd313](https://github.com/ApenasGabs/meuestoque/commit/6ddd313034d31ae6fe34f3a34827c579b4599df7))
+* 📚 protótipo do módulo O que Cozinhar (Refs [#171](https://github.com/ApenasGabs/meuestoque/issues/171)) ([fdd9eaf](https://github.com/ApenasGabs/meuestoque/commit/fdd9eafd674e5f32c09fd87416f7bbc97e637e8e))
+
 ## [1.57.1](https://github.com/ApenasGabs/meuestoque/compare/v1.57.0...v1.57.1) (2026-12-31)
 
 ### 🐛 Bug Fixes

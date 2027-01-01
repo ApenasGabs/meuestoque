@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.58.0",
+    "date": "2027-01-01",
+    "features": [
+      "**recipes:** adiciona proxy /api/supercook, RecipeProvider, favorite_recipes e tool MCP (Refs [#171](https://github.com/ApenasGabs/meuestoque/issues/171))"
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.57.1",
     "date": "2026-12-31",
     "features": [],
@@ -166,14 +174,6 @@
     "features": [],
     "fixes": [
       "**list:** 🐛 fallback resiliente quando coluna urgente nao existe no schema"
-    ]
-  },
-  {
-    "version": "1.46.3",
-    "date": "2026-12-23",
-    "features": [],
-    "fixes": [
-      "**e2e:** use app-updates-close-button to dismiss modal"
     ]
   }
 ]
