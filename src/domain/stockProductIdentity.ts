@@ -56,7 +56,7 @@ const formatDisplayBaseName = (value: string): string => {
       .join(" ");
   }
 
-  return collapsed.charAt(0).toUpperCase() + collapsed.slice(1);
+  return collapsed;
 };
 
 const stripTokenFromText = (text: string, token: string): string => {
