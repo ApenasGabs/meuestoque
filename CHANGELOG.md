@@ -5,6 +5,14 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.59.1](https://github.com/ApenasGabs/meuestoque/compare/v1.59.0...v1.59.1) (2027-01-01)
+
+### 🐛 Bug Fixes
+
+* **recipes:** corrige busca zerada com 2+ itens vencendo e exclui itens nao culinarios ([fcde20d](https://github.com/ApenasGabs/meuestoque/commit/fcde20d5372c752b21a5da7815ec473d080d4170)), closes [#176](https://github.com/ApenasGabs/meuestoque/issues/176)
+* **recipes:** ordena por vencimento/contagem, unifica sanitizacao NFC-e no MCP e adiciona E2E real ([9b48864](https://github.com/ApenasGabs/meuestoque/commit/9b48864aedabfa9f6f76149d6c69b92d03f73ea8))
+* **recipes:** restaura layout lado a lado do banner e toggle no cabecalho ([67a1ba6](https://github.com/ApenasGabs/meuestoque/commit/67a1ba6c53f87a5c7a5b02ba373db81c0d7ca3a6))
+
 ## [1.59.0](https://github.com/ApenasGabs/meuestoque/compare/v1.58.0...v1.59.0) (2027-01-01)
 
 ### ✨ Features

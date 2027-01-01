@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.59.1",
+    "date": "2027-01-01",
+    "features": [],
+    "fixes": [
+      "**recipes:** corrige busca zerada com 2+ itens vencendo e exclui itens nao culinarios ([fcde20d](https://github.com/ApenasGabs/meuestoque/commit/fcde20d5372c752b21a5da7815ec473d080d4170)), closes [#176](https://github.com/ApenasGabs/meuestoque/issues/176)",
+      "**recipes:** ordena por vencimento/contagem, unifica sanitizacao NFC-e no MCP e adiciona E2E real",
+      "**recipes:** restaura layout lado a lado do banner e toggle no cabecalho"
+    ]
+  },
+  {
     "version": "1.59.0",
     "date": "2027-01-01",
     "features": [
@@ -169,15 +179,6 @@
     "features": [],
     "fixes": [
       "**e2e:** aguardar transição de validade antes de remover produto"
-    ]
-  },
-  {
-    "version": "1.46.5",
-    "date": "2026-12-23",
-    "features": [],
-    "fixes": [
-      "**release:** automatizar sync de changelogSnapshot.json e guard de schema (Refs [#139](https://github.com/ApenasGabs/meuestoque/issues/139))",
-      "**scripts:** enderecar apontamentos de code review (Refs [#139](https://github.com/ApenasGabs/meuestoque/issues/139))"
     ]
   }
 ]
