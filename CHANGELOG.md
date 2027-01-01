@@ -5,6 +5,21 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.60.0](https://github.com/ApenasGabs/meuestoque/compare/v1.59.3...v1.60.0) (2027-01-01)
+
+### ✨ Features
+
+* **stock:** ✨ migration stock_lots/items marca, RPCs, equivalência por moda de pacote e MCP (Refs [#178](https://github.com/ApenasGabs/meuestoque/issues/178)) ([d20cb2a](https://github.com/ApenasGabs/meuestoque/commit/d20cb2a2d1d9a9baa65564d93f2e845796370948))
+
+### 🐛 Bug Fixes
+
+* **stock:** 🐛 remove silent 42703/PGRST204 fallbacks and preserve target brand in merge_stock_items ([5c2c007](https://github.com/ApenasGabs/meuestoque/commit/5c2c007408fdf275e38f285a4904af7297e16b17))
+* **stock:** 🐛 resolve merge conflict with main and prioritize produto_base in rpc_finalize_shopping_list ([660bf0a](https://github.com/ApenasGabs/meuestoque/commit/660bf0afb4901c43ec2dd5f41add8dda5a92ec8d))
+
+### 🔧 Chores
+
+* 🔧 merge origin/main e resolve conflito em AI_KNOWLEDGE_BASE.md (Refs [#178](https://github.com/ApenasGabs/meuestoque/issues/178)) ([5b6ba85](https://github.com/ApenasGabs/meuestoque/commit/5b6ba855d44f749122beebd69fbf60c57b2d4f4c))
+
 ## [1.59.3](https://github.com/ApenasGabs/meuestoque/compare/v1.59.2...v1.59.3) (2027-01-01)
 
 ### 🐛 Bug Fixes

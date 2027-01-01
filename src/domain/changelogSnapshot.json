@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.60.0",
+    "date": "2027-01-01",
+    "features": [
+      "**stock:** ✨ migration stock_lots/items marca, RPCs, equivalência por moda de pacote e MCP (Refs [#178](https://github.com/ApenasGabs/meuestoque/issues/178))"
+    ],
+    "fixes": [
+      "**stock:** 🐛 remove silent 42703/PGRST204 fallbacks and preserve target brand in merge_stock_items",
+      "**stock:** 🐛 resolve merge conflict with main and prioritize produto_base in rpc_finalize_shopping_list"
+    ]
+  },
+  {
     "version": "1.59.3",
     "date": "2027-01-01",
     "features": [],
@@ -169,14 +180,6 @@
     "fixes": [
       "🐛 corrige contraste dark mode, grid mobile do modal e header sticky da Adega",
       "🐛 corrige contraste WCAG no tema Light da Adega"
-    ]
-  },
-  {
-    "version": "1.47.1",
-    "date": "2026-12-24",
-    "features": [],
-    "fixes": [
-      "**release:** sync changelogSnapshot in semantic-release and avoid mutating tracked files in prebuild"
     ]
   }
 ]
