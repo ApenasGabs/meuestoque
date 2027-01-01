@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.59.0",
+    "date": "2027-01-01",
+    "features": [
+      "✨ adiciona UI O que Cozinhar (/recipes), detalhe de receita, faltantes e favoritos (Closes [#171](https://github.com/ApenasGabs/meuestoque/issues/171))"
+    ],
+    "fixes": [
+      "🐛 ajusta alvo de toque do RecipeCard, contraste dark e banner mobile",
+      "🐛 corrige loop no carregamento, isolamento por grupo e standards de receitas",
+      "**recipes:** ajusta contraste WCAG AA de text-success e outline primary em light e dark"
+    ]
+  },
+  {
     "version": "1.58.0",
     "date": "2027-01-01",
     "features": [
@@ -166,14 +178,6 @@
     "fixes": [
       "**release:** automatizar sync de changelogSnapshot.json e guard de schema (Refs [#139](https://github.com/ApenasGabs/meuestoque/issues/139))",
       "**scripts:** enderecar apontamentos de code review (Refs [#139](https://github.com/ApenasGabs/meuestoque/issues/139))"
-    ]
-  },
-  {
-    "version": "1.46.4",
-    "date": "2026-12-23",
-    "features": [],
-    "fixes": [
-      "**list:** 🐛 fallback resiliente quando coluna urgente nao existe no schema"
     ]
   }
 ]

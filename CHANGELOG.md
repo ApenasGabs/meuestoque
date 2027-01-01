@@ -5,6 +5,18 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.59.0](https://github.com/ApenasGabs/meuestoque/compare/v1.58.0...v1.59.0) (2027-01-01)
+
+### ✨ Features
+
+* ✨ adiciona UI O que Cozinhar (/recipes), detalhe de receita, faltantes e favoritos (Closes [#171](https://github.com/ApenasGabs/meuestoque/issues/171)) ([efb5da6](https://github.com/ApenasGabs/meuestoque/commit/efb5da67955f45b6e10000017bfc2f68ebab44ca))
+
+### 🐛 Bug Fixes
+
+* 🐛 ajusta alvo de toque do RecipeCard, contraste dark e banner mobile ([6761701](https://github.com/ApenasGabs/meuestoque/commit/67617013050d5a52022ac9416eddbc19fa1fa9df))
+* 🐛 corrige loop no carregamento, isolamento por grupo e standards de receitas ([3291802](https://github.com/ApenasGabs/meuestoque/commit/329180202c3c3d27070a346ba123649f3d0608dd))
+* **recipes:** ajusta contraste WCAG AA de text-success e outline primary em light e dark ([1a286a8](https://github.com/ApenasGabs/meuestoque/commit/1a286a8a43ad850d2d78f1b7bcb0bf1f9995f0f2))
+
 ## [1.58.0](https://github.com/ApenasGabs/meuestoque/compare/v1.57.1...v1.58.0) (2027-01-01)
 
 ### ✨ Features
