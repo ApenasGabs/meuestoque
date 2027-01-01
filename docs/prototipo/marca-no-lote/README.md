@@ -1,44 +1,124 @@
-# Protótipo MeuEstoque — Marca no Lote & Equivalência por Pacote Predominante
+# Protótipo — Marca no Lote + Equivalência por Pacote Predominante
 
-> **GitHub Issue:** [#178](https://github.com/ApenasGabs/meuestoque/issues/178) (Refs #178)  
-> **Paperclip:** APE-3230 (Épico APE-3229) · **Responsável:** Kraken Drafter (Trilha A — Zero Perda)  
-> **FigCraft Hub:** https://design.apenasgabs.dev/files/c0683462-bf6e-48eb-864a-bc2c0da3783c (`Kraken Studio / meuestoque`)  
-> **Arquivo local:** `marca-no-lote-equivalencia.figcraft`
+> **GitHub Issue:** [#178](https://github.com/ApenasGabs/meuestoque/issues/178)
+> **Paperclip Issue:** `APE-3230`
+> **Responsável:** `Kraken Drafter Claude` (`kraken-prototyping-flow · Trilha A`)
+> **FigCraft Hub:** [`Kraken Studio / meuestoque`](https://design.apenasgabs.dev/files/7e416aca-ab54-4381-8b34-eb4ad68e655f)
+> **Design Audit:** `0 high` · `149 medium` (type.too-small em labels de chip 9px — decisão de design) · `165 low`
 
-## Objetivo
-Mover `marca` para propriedade opcional do item da lista (`items.marca`) e do lote físico (`stock_lots.marca` + embalagem `pack_size` / `pack_unit` / `pack_label`), mantendo `stock_items.nome` sem marca (preservando variantes como `Arroz Tipo 1` vs `Arroz Integral` e `Feijão Preto` vs `Feijão Carioca`), **sem** campo `marca_preferida`, exibindo peso/quantidade real junto da equivalência pelo pacote predominante (moda), chips discretos de marcas ativas, gaveta expansível de lotes e assistente **"Unificar itens por marca"**.
+---
 
-## Preservação 100% do App Atual (Zero Perda)
-- Header (`Nosso Estoque` + sync verde `Sincronizado` + sininho/Alarmes + `O que cozinhar` no desktop).
-- Bottom bar mobile com as **5 abas exatas** (`Lista` badge `6`, `Estoque` badge `3`, `Congelados` badge `2`, `Adega`, `Perfil`) e FAB de câmera.
-- Em `/stock`: banner `O que cozinhar hoje?`, busca, filtros `Todos`, `Baixos`, `Zerados`, `Vencendo`, seção `Pendentes de Validade (3)`, `Consumir -1` (FIFO) e ações de card preservadas.
-- Em `/list`: `Escanear Nota`, `Lista inteligente`, `Mais` (`Preços Tenda`, `Importar`, `Histórico`), chips de categoria, dock `Finalizar compra`.
+## 1. Objetivo & Escopo
 
-## Direção Visual (Dribbble / Mobbin / Awwwards)
-- **Dribbble:** cards de despensa com badges sutis de marca por lote e indicadores claros de saldo sem ruído visual.
-- **Mobbin:** gavetas expansíveis dentro do card (progressive disclosure), campos opcionais colapsáveis e bottom sheets com alvos `>= 44px`.
-- **Awwwards:** hierarquia tipográfica tabular contrastando a quantidade real (`16 kg`) com a equivalência (`≈ 3,2 pct de 5 kg`) em tom primário suave.
-- **Temas & Tokens:** Light e Dark oficiais do MeuEstoque (DaisyUI + `Tema` Variables Light/Dark, 23 variáveis WCAG AA `>= 4.5:1`).
+Separar a identidade do **produto de despensa** (`stock_items.nome`, sem marca) da **marca e embalagem física** de cada compra/lote (`stock_lots.marca`, `items.marca`). Sem campo `marca_preferida`.
 
-## Regras de Domínio para o Kraken Forge
-1. **Zero `marca_preferida`:** nunca criar ou exibir `marca_preferida`.
-2. **Equivalência por moda de `pack_size`:**
-   - Pacotes iguais (`3× 5 kg`): `15 kg · 3 pct de 5 kg` (sem `≈`).
-   - Pacotes mistos (`2× 5 kg + 1× 5 kg + 1× 1 kg`, moda `5 kg`): `16 kg · ≈ 3,2 pct de 5 kg`.
-   - Sem `pack_size`: `12 un`.
-3. **Alertas consolidados:** se lote `Camil` zera (`0 kg`) mas `Namorado` tem `5 kg`, o item `Arroz Tipo 1` permanece ativo com `5 kg · 1 pct de 5 kg`, sem alerta `Baixo`/`Zerado` e sem entrar duplicado na lista.
-4. **Baixa FIFO + Baixa por lote:** `Consumir -1` principal usa FIFO automático; dentro da gaveta `Lotes (N)`, cada lote tem `Baixar -1` específico (`p_lot_id`).
+### Regra de Equivalência
+- **Todos iguais:** `15 kg · 3 pct de 5 kg` (sem `≈`)
+- **Mistos:** `16 kg · ≈ 3,2 pct de 5 kg` (com `≈`)
+- **Sem `pack_size`:** `12 un`
 
-## Páginas no FigCraft Hub
-| Página | Conteúdo |
+---
+
+## 2. Design System & Tokens (DaisyUI/Tailwind)
+
+| Token | Uso | Light | Dark |
+|---|---|---|---|
+| `base-100` | Cards, modais, barras | `#FFFFFF` | `#1D232A` |
+| `base-200` | Fundo de página | `#F2F2F2` | `#191E24` |
+| `base-300` | Bordas, divisores | `#E5E6E6` | `#15191E` |
+| `base-content` | Texto principal | `#1F2937` | `#A6ADBB` |
+| `primary` | Ação, aba ativa, chips | `#570DF8` | `#641AE6` |
+| `success` | Consumido, salvo, OK | `#36D399` | `#36D399` |
+| `warning` | Alertas de validade | `#FBBD23` | `#FBBD23` |
+| `error` | Vencido, erro | `#F87272` | `#F87272` |
+| `info` | Banner "O que Cozinhar" | `#3ABFF8` | `#3ABFF8` |
+
+---
+
+## 3. Viewports & Temas
+
+| Viewport | Tema | Páginas cobertas |
+|---|---|---|
+| `360×680` (Android mobile real) | Light + Dark | Stock, List, Modal, Wizard |
+| `375×812` (iOS standard) | Light | Stock |
+| `768×1024` (Tablet) | Light | Stock |
+| `1440×900` (Desktop) | Light | Stock |
+
+---
+
+## 4. Boards Criados (Antes × Depois)
+
+### Page 1: Tokens & Design System
+- Swatches Light + Dark para todos os tokens semânticos
+- Escala tipográfica
+
+### Page 2: `/stock` — Antes × Depois
+| Board | Descrição |
 |---|---|
-| `00 · Tokens & Guia` | Variables Light/Dark (23 tokens), componentes reutilizáveis (`ChipMarca`, `AppBarMobile`, `BottomBar5Abas`) e regras |
-| `01 · Antes (app real)` | 12 capturas reais do app em produção (`AppUpdatesModal` fechado) em `/stock`, `/list`, `Novo produto`, `Escanear Nota` e `/stock/item/:id` |
-| `02 · /stock Consolidado & Lotes` | `/stock` (`360×680`, `375×812`, `768×1024`, `1440×900`, Light/Dark), gaveta expansível `Lotes (3)`, 3 estados de equivalência e estado de alerta consolidado |
-| `03 · /list + Marca & Embalagem` | `/list` (`360×680`, `1440×900`, Light/Dark) com campo opcional `Marca`, preview de adição rápida e controles expandidos por item |
-| `04 · Modais Entrada (Manual & NFC-e)` | Modal `Novo produto` (Produto base sem marca + Lote inicial & Marca) e Drawer `Revisão da Nota Fiscal` com extração de Marca + Embalagem |
-| `05 · Assistente Unificar por Marca` | Pré-visualização (`Arroz Camil` + `Arroz Namorado` → `Arroz Tipo 1`), estado de sucesso e estado vazio |
+| `stock-ANTES-360x680-light` | Estado atual: 3 cards separados (Arroz Camil, Arroz Namorado, Tio João) |
+| `stock-DEPOIS-equiv-iguais-360x680-light` | Card consolidado: `15 kg · 3 pct de 5 kg` |
+| `stock-DEPOIS-equiv-mistos-360x680-light` | Card consolidado: `16 kg · ≈ 3,2 pct de 5 kg` |
+| `stock-DEPOIS-sem-pack-size-360x680-light` | Card sem `pack_size`: `12 un` |
+| `stock-DEPOIS-gaveta-expandida-360x680-light` | Gaveta aberta com lotes por marca/validade/preço + botão Consumir lote |
+| `stock-DEPOIS-360x680-dark` | Dark theme — card consolidado |
+| `stock-DEPOIS-1440x900-light` | Grid desktop 3 colunas — cards consolidados |
 
-## Auditoria
-- `design.audit` (`scope: "document"`): **0 high** (19 medium, 623 low).
-- 38 PNGs exportados em `telas/` e 16 capturas reais em `antes/`, todos inspecionados visualmente (zero sobreposição, cortes, placeholders ou emojis-tofu).
+### Page 3: `/list` — Antes × Depois
+| Board | Descrição |
+|---|---|
+| `list-ANTES-360x680-light` | Estado atual: sem campo de marca |
+| `list-DEPOIS-360x680-light` | Campo `Marca (opcional)` + `Embalagem` como chips nos itens |
+| `list-DEPOIS-360x680-dark` | Dark theme |
+
+### Page 4: Modal de Entrada (Manual + NFC-e)
+| Board | Descrição |
+|---|---|
+| `modal-ANTES-360x680-light` | Modal antigo: sem separação de marca/embalagem |
+| `modal-DEPOIS-360x680-light` | Novo: **1 · Produto Base** + **2 · Marca (opcional)** + **3 · Embalagem** |
+| `modal-DEPOIS-360x680-dark` | Dark theme |
+
+### Page 5: Assistente "Unificar itens por marca"
+| Board | Descrição |
+|---|---|
+| `wizard-passo-1-360x680-light` | Detecção de duplicatas: Arroz Camil + Arroz Namorado |
+| `wizard-passo-2-360x680-light` | Revisão: lotes mantidos + campo nome unificado |
+| `wizard-passo-1-360x680-dark` | Dark theme — detecção |
+| `wizard-passo-2-360x680-dark` | Dark theme — revisão |
+
+---
+
+## 5. Componentes Novos Especificados
+
+### `BrandChip` (inline nos cards de estoque)
+```
+┌───────────────────────────────┐
+│ [Camil 10 kg] [Namorado 5 kg] │  chips discretos, border primary, bg primary/10
+└───────────────────────────────┘
+```
+- Dimensões: `auto-width × 22px`, `border-radius: 11px`
+- Tipografia: `9px / weight 500` (label chip)
+- Cor: texto `primary`, borda `primary`, fundo `primary/10`
+
+### `LotDrawer` (gaveta expansível em `/stock`)
+- Expandir via chevron ▼/▲ no card
+- Colunas: Marca + Embalagem | Quantidade | Validade | Preço/kg
+- Ação por lote: `[Consumir lote]` (button sm)
+- Ação global FIFO: `▶ Consumir -1 (FIFO)` no footer do card
+
+### Campos novos em `ListItemForm`
+- `marca?: string` — campo de texto opcional
+- `pack_size?: number` + `pack_unit?: string` — embalagem
+
+### Wizard de unificação
+- Gatilho: detector automático ao entrar em `/stock` se `stock_items` com nomes similares
+- Passo 1: cards lado a lado + resultado proposto
+- Passo 2: input de nome + lista de lotes mantidos + botão confirmar
+
+---
+
+## 6. Links de Entrega
+
+- **FigCraft Hub:** `https://design.apenasgabs.dev/files/7e416aca-ab54-4381-8b34-eb4ad68e655f`
+- **Antes (screenshots):** `docs/prototipo/marca-no-lote/antes/`
+- **Renders de página:** `docs/prototipo/marca-no-lote/telas/`
+- **Arquivo `.figcraft`:** `docs/prototipo/marca-no-lote/meuestoque-marca-no-lote-APE-3230.figcraft`
