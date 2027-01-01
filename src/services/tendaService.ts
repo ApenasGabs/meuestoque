@@ -1,9 +1,10 @@
+import {
+  extractProductSize,
+  type ProductSize,
+} from "../domain/productNormalization";
 import { extractProductParts, recordDiscoveredBrands } from "./brandDictionaryService";
 
-export interface ProductSize {
-  value: number;
-  unit: "kg" | "g" | "l" | "ml";
-}
+export { extractProductSize, type ProductSize };
 
 export interface TendaWholesalePrice {
   minQuantity: number;
@@ -167,26 +168,6 @@ export const clearTendaCache = (): void => {
   } catch {
     // Ignora erros
   }
-};
-
-/**
- * Extrai a medida e unidade (ex: 5kg, 500ml, 1L) a partir do texto do produto.
- *
- * @param text - Nome ou descrição do produto
- * @returns Objeto com valor e unidade normalizados ou nulo se não houver
- */
-export const extractProductSize = (text: string): ProductSize | null => {
-  const normalized = text.toLowerCase().replace(",", ".");
-  const match = normalized.match(/(\d+(?:\.\d+)?)\s*(kg|g|l|ml)\b/);
-  if (!match) return null;
-
-  const value = Number.parseFloat(match[1]);
-  if (!Number.isFinite(value) || value <= 0) return null;
-
-  const rawUnit = match[2];
-  const unit = rawUnit === "l" ? "l" : (rawUnit as "kg" | "g" | "ml");
-
-  return { value, unit };
 };
 
 /**

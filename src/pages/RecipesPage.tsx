@@ -468,7 +468,9 @@ export const RecipesPage = (): ReactElement => {
                     <p className="text-xs sm:text-sm text-base-content/75">
                       {eligibleIngredientsCount === 0
                         ? "Seu estoque e freezer ainda não têm itens ativos com quantidade maior que zero para sugerir receitas."
-                        : "Nenhuma receita combina com os filtros e os itens do seu estoque. Tente remover filtros ou adicionar mais ingredientes."}
+                        : filters.prioritizeExpiring && expiringItemsCount > 0
+                          ? 'Nenhuma receita combina com os filtros atuais. Experimente desligar o toggle "Priorizar itens vencendo" logo acima, limpar os filtros ou adicionar mais ingredientes.'
+                          : "Nenhuma receita combina com os filtros e os itens do seu estoque. Tente remover filtros ou adicionar mais ingredientes."}
                     </p>
                   </div>
                   <div className="space-y-2.5 pt-1">

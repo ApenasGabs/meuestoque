@@ -260,4 +260,107 @@ describe("MCP Recipe Tools (suggest_recipes_from_stock)", () => {
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain("[INTERNAL_ERROR]");
   });
+
+  it("sanitizes NFC-e noise/brands and excludes non-culinary items when product_catalog.produto_base is null", async () => {
+    const searchRecipesMock = vi.fn().mockResolvedValue({
+      provider: "supercook",
+      recipes: [],
+      totalAvailableNow: 0,
+      totalPossibilities: 0,
+      normalizedIngredients: [],
+      expiringIngredients: [],
+    });
+
+    const mockProvider: RecipeProvider = {
+      providerName: "supercook",
+      normalizeIngredients: vi.fn().mockResolvedValue([]),
+      searchRecipes: searchRecipesMock,
+      getRecipeDetails: vi.fn(),
+    };
+    const { tools } = setupRecipeTools(mockProvider);
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "stock_items") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                gt: vi.fn(() => ({
+                  is: vi.fn().mockResolvedValue({
+                    data: [
+                      {
+                        id: "s1",
+                        nome: "*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg",
+                        categoria: "Mercearia",
+                        quantidade: 1,
+                        product_catalog: { produto_base: null },
+                      },
+                      {
+                        id: "s2",
+                        nome: "Sal Refinado Lebre 1kg",
+                        categoria: "Mercearia",
+                        quantidade: 1,
+                        product_catalog: null,
+                      },
+                      {
+                        id: "s3",
+                        nome: "Arroz Tipo 1 Namorado 5kg",
+                        categoria: "Mercearia",
+                        quantidade: 1,
+                        product_catalog: { produto_base: null },
+                      },
+                      {
+                        id: "s4",
+                        nome: "Detergente Neutro Ypê 500ml",
+                        categoria: "Limpeza",
+                        quantidade: 2,
+                        product_catalog: { produto_base: "Detergente" },
+                      },
+                      {
+                        id: "s5",
+                        nome: "Papel Toalha",
+                        categoria: null,
+                        quantidade: 1,
+                        product_catalog: null,
+                      },
+                    ],
+                    error: null,
+                  }),
+                })),
+              })),
+            })),
+          };
+        }
+        const empty = Promise.resolve({ data: [], error: null });
+        const builder = {
+          select: () => builder,
+          eq: () => builder,
+          gt: () => builder,
+          is: () => empty,
+          in: () => empty,
+          then: empty.then.bind(empty),
+        };
+        return builder;
+      }),
+    };
+
+    const res = await tools["suggest_recipes_from_stock"](
+      {},
+      {
+        authInfo: {
+          userId: "u1",
+          groups: [{ id: "g1", nome: "Casa" }],
+          scopes: ["read"],
+          supabase: fakeSupabase,
+        },
+      },
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(searchRecipesMock).toHaveBeenCalledTimes(1);
+    const terms = searchRecipesMock.mock.calls[0][0].map((i: { term: string }) =>
+      i.term.toLowerCase(),
+    );
+    expect(terms).toEqual(["feijao preto", "sal refinado", "arroz"]);
+  });
 });

@@ -129,6 +129,13 @@ describe("brandDictionaryService", () => {
       expect(parts.baseProduct).toBe("Sal Refinado");
     });
 
+    it("strips *K* prefix even when attached without whitespace (*K*FEIJAO)", () => {
+      const parts = extractProductParts("*K*FEIJAO PRETO TIPO 1 ROSALITO 1Kg");
+      expect(parts.brand?.toLowerCase()).toBe("rosalito");
+      expect(parts.baseProduct.toLowerCase()).toBe("feijao preto");
+      expect(parts.baseProduct).not.toContain("*K*");
+    });
+
     it("strips SCH, TRAD, UN, PCT qualifiers from NFC-e names", () => {
       const parts = extractProductParts("CAFE TRAD SCH 500g");
       expect(parts.baseProduct).not.toContain("TRAD");

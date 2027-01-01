@@ -1,3 +1,4 @@
+import { extractProductParts } from "../domain/productNormalization";
 import { computeExpiryWindowCutoff, type ExpiryAlertWindow } from "../utils/stockStatus";
 
 export type IngredientSource = "stock" | "freezer";
@@ -148,13 +149,13 @@ const NON_EDIBLE_TERMS = [
 const isNonEdibleItem = (term: string): boolean => {
   const normalized = term
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
   return NON_EDIBLE_TERMS.some((neTerm) => {
     const ne = neTerm
       .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
+      .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase();
     return normalized.includes(ne);
   });
@@ -164,12 +165,15 @@ const PACKAGE_SIZE_REGEX = /\b\d+(?:[.,]\d+)?\s*(?:kg|quilos?|g|gramas?|l|litros
 
 /**
  * Sanitiza um nome de produto para termo culinário base quando `produto_base` não está preenchido.
+ * Aplica remoção de ruídos/qualificadores NFC-e (`*K*`, `TIPO 1`, `TRAD`, `SCH`, `UN`, `PCT`),
+ * marcas conhecidas (`lebre`, `namorado`, `rosalito`, etc.) e medidas de embalagem, garantindo paridade UI + MCP.
  *
  * @param name - Nome bruto do produto
- * @returns Termo limpo sem medidas de embalagem
+ * @returns Termo limpo sem marcas, prefixos NFC-e ou medidas de embalagem
  */
 export const sanitizeIngredientTerm = (name: string): string => {
-  return name
+  const { baseProduct } = extractProductParts(name);
+  return baseProduct
     .replace(PACKAGE_SIZE_REGEX, " ")
     .replace(/[()[\]]/g, " ")
     .replace(/\s+/g, " ")
@@ -258,7 +262,7 @@ export const buildStockIngredientInputs = (
     if (
       item.categoria &&
       NON_CULINARY_CATEGORIES.has(
-        item.categoria.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim(),
+        item.categoria.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(),
       )
     ) {
       continue;

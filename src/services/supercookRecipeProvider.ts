@@ -86,6 +86,31 @@ const normalizeComparable = (value: string): string =>
     .toLowerCase()
     .trim();
 
+const toComparableTimestamp = (value: string | null): number => {
+  if (!value) return Number.POSITIVE_INFINITY;
+  const trimmed = value.trim();
+  if (!trimmed) return Number.POSITIVE_INFINITY;
+  const parsed = Date.parse(trimmed);
+  return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
+};
+
+const countExpiringMatches = (
+  usedIngredients: readonly string[],
+  expiringSet: ReadonlySet<string>,
+): number => {
+  if (expiringSet.size === 0 || usedIngredients.length === 0) {
+    return 0;
+  }
+  const matched = new Set<string>();
+  for (const used of usedIngredients) {
+    const key = normalizeComparable(used);
+    if (key && expiringSet.has(key)) {
+      matched.add(key);
+    }
+  }
+  return matched.size;
+};
+
 const buildSortedTermsKey = (terms: readonly string[]): string => {
   const unique = new Set<string>();
   for (const term of terms) {
@@ -232,18 +257,26 @@ export class SuperCookRecipeProvider implements RecipeProvider {
       };
     }
 
+    const MAX_INDIVIDUAL_FOCUS = 3;
     const rawTerms = ingredients.map((item) => item.term);
     const normalizedIngredients = await this.normalizeIngredients(rawTerms);
-    const expiringRawTerms = ingredients
+    const expiringSorted = ingredients
       .filter((item) => item.isExpiringSoon)
-      .map((item) => item.term);
+      .sort((a, b) => toComparableTimestamp(a.expiresAt) - toComparableTimestamp(b.expiresAt));
+    const expiringRawTerms = expiringSorted.map((item) => item.term);
     const expiringIngredients =
       expiringRawTerms.length > 0 ? await this.normalizeIngredients(expiringRawTerms) : [];
+    const focusTargetRawTerms = expiringRawTerms.slice(0, MAX_INDIVIDUAL_FOCUS);
+    const focusTargets =
+      expiringRawTerms.length <= MAX_INDIVIDUAL_FOCUS
+        ? expiringIngredients
+        : await this.normalizeIngredients(focusTargetRawTerms);
 
     const sortedKitchenKey = buildSortedTermsKey(normalizedIngredients);
     const searchCacheKey = JSON.stringify({
       kitchen: sortedKitchenKey,
       expiring: buildSortedTermsKey(expiringIngredients),
+      focusTargets: focusTargets.map(normalizeComparable).join("|"),
       filters,
       lang: this.language,
     });
@@ -278,12 +311,11 @@ export class SuperCookRecipeProvider implements RecipeProvider {
         body: buildFormBody(focusValue).toString(),
       });
 
-    const MAX_INDIVIDUAL_FOCUS = 3;
     const broadPromise = fetchResults("");
 
     const focusPromises: Promise<RawSuperCookResultsResponse | null>[] =
-      prioritizeExpiring && expiringIngredients.length > 0
-        ? expiringIngredients.slice(0, MAX_INDIVIDUAL_FOCUS).map((ing) =>
+      prioritizeExpiring && focusTargets.length > 0
+        ? focusTargets.slice(0, MAX_INDIVIDUAL_FOCUS).map((ing) =>
             fetchResults(ing).catch(() => null),
           )
         : [];
@@ -374,8 +406,18 @@ export class SuperCookRecipeProvider implements RecipeProvider {
       return true;
     });
 
+    const expiringCountById = new Map<string, number>();
+    for (const recipe of filtered) {
+      expiringCountById.set(recipe.id, countExpiringMatches(recipe.usedIngredients, expiringSet));
+    }
+
     const sorted = prioritizeExpiring
       ? [...filtered].sort((a, b) => {
+          const countA = expiringCountById.get(a.id) ?? 0;
+          const countB = expiringCountById.get(b.id) ?? 0;
+          if (countA !== countB) {
+            return countB - countA;
+          }
           if (a.usesExpiringIngredient !== b.usesExpiringIngredient) {
             return a.usesExpiringIngredient ? -1 : 1;
           }
