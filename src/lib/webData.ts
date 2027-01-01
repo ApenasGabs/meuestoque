@@ -2134,59 +2134,51 @@ export const upsertStockItem = async (input: UpsertStockItemInput): Promise<Stoc
   const normalizedQty = toPositiveNumber(input.quantidade);
 
   if (shouldMatchByBase) {
-    try {
-      const existingItems = await getStockItems(input.groupId, { includeArchived: true });
-      const matched = existingItems.find(
-        (existing) =>
-          existing.unidade.toLowerCase() === normalizeStockText(input.unidade).toLowerCase() &&
-          isSameStockBaseProduct(existing.nome, resolvedName),
-      );
+    const existingItems = await getStockItems(input.groupId, { includeArchived: true });
+    const matched = existingItems.find(
+      (existing) =>
+        existing.unidade.toLowerCase() === normalizeStockText(input.unidade).toLowerCase() &&
+        isSameStockBaseProduct(existing.nome, resolvedName),
+    );
 
-      if (matched) {
-        const nextQty = toPositiveNumber(matched.quantidade + normalizedQty);
-        const { data: updatedData, error: updateErr } = await supabase
-          .from("stock_items")
-          .update({
-            quantidade: nextQty,
-            quantidade_atual: nextQty,
-            data_compra: normalizedQty > 0 ? (input.dataCompra ?? new Date().toISOString().slice(0, 10)) : matched.data_compra,
-            archived_at: null,
-          })
-          .eq("id", matched.id)
-          .select(STOCK_ITEM_SELECT_WITH_AUDIT)
-          .maybeSingle();
-
-        if (updateErr) throw new Error(updateErr.message);
-
-        if (normalizedQty > 0) {
-          try {
-            await createStockLot({
-              stockItemId: matched.id,
-              quantidade: normalizedQty,
-              unidade: matched.unidade,
-              dataCompra: input.dataCompra ?? new Date().toISOString().slice(0, 10),
-              dataValidade: input.dataValidade ?? null,
-              marca: resolvedBrand,
-              nomeOriginal: normalizeStockText(input.nome),
-              ean: input.ean ?? null,
-              packSize: resolvedPackSize,
-              packUnit: resolvedPackUnit,
-              packLabel: resolvedPackLabel,
-            });
-          } catch {
-            // Compatibilidade com ambientes onde stock_lots ainda não tem novas colunas
-          }
-        }
-
-        const mergedRow = (updatedData as StockItemRecord | null) ?? {
-          ...matched,
+    if (matched) {
+      const nextQty = toPositiveNumber(matched.quantidade + normalizedQty);
+      const { data: updatedData, error: updateErr } = await supabase
+        .from("stock_items")
+        .update({
           quantidade: nextQty,
+          quantidade_atual: nextQty,
+          data_compra: normalizedQty > 0 ? (input.dataCompra ?? new Date().toISOString().slice(0, 10)) : matched.data_compra,
           archived_at: null,
-        };
-        return { ...mergedRow, archived_at: mergedRow.archived_at ?? null };
+        })
+        .eq("id", matched.id)
+        .select(STOCK_ITEM_SELECT_WITH_AUDIT)
+        .maybeSingle();
+
+      if (updateErr) throw new Error(updateErr.message);
+
+      if (normalizedQty > 0) {
+        await createStockLot({
+          stockItemId: matched.id,
+          quantidade: normalizedQty,
+          unidade: matched.unidade,
+          dataCompra: input.dataCompra ?? new Date().toISOString().slice(0, 10),
+          dataValidade: input.dataValidade ?? null,
+          marca: resolvedBrand,
+          nomeOriginal: normalizeStockText(input.nome),
+          ean: input.ean ?? null,
+          packSize: resolvedPackSize,
+          packUnit: resolvedPackUnit,
+          packLabel: resolvedPackLabel,
+        });
       }
-    } catch {
-      // Prossegue para upsert padrão se a leitura prévia não estiver disponível
+
+      const mergedRow = (updatedData as StockItemRecord | null) ?? {
+        ...matched,
+        quantidade: nextQty,
+        archived_at: null,
+      };
+      return { ...mergedRow, archived_at: mergedRow.archived_at ?? null };
     }
   }
 
@@ -2260,23 +2252,19 @@ export const upsertStockItem = async (input: UpsertStockItemInput): Promise<Stoc
   }
 
   if (shouldMatchByBase && normalizedQty > 0 && (resolvedBrand || resolvedPackSize || input.ean)) {
-    try {
-      await createStockLot({
-        stockItemId: savedRecord.id,
-        quantidade: normalizedQty,
-        unidade: savedRecord.unidade,
-        dataCompra: input.dataCompra ?? new Date().toISOString().slice(0, 10),
-        dataValidade: input.dataValidade ?? null,
-        marca: resolvedBrand,
-        nomeOriginal: normalizeStockText(input.nome),
-        ean: input.ean ?? null,
-        packSize: resolvedPackSize,
-        packUnit: resolvedPackUnit,
-        packLabel: resolvedPackLabel,
-      });
-    } catch {
-      // Compatibilidade caso o ambiente não suporte criação de lote no cadastro manual
-    }
+    await createStockLot({
+      stockItemId: savedRecord.id,
+      quantidade: normalizedQty,
+      unidade: savedRecord.unidade,
+      dataCompra: input.dataCompra ?? new Date().toISOString().slice(0, 10),
+      dataValidade: input.dataValidade ?? null,
+      marca: resolvedBrand,
+      nomeOriginal: normalizeStockText(input.nome),
+      ean: input.ean ?? null,
+      packSize: resolvedPackSize,
+      packUnit: resolvedPackUnit,
+      packLabel: resolvedPackLabel,
+    });
   }
 
   return savedRecord;
@@ -2410,38 +2398,16 @@ export const getStockMovements = async (
 
 const STOCK_LOT_SELECT_FULL =
   "id, stock_item_id, source_list_item_id, quantidade_inicial, quantidade_restante, unidade, custo_total, custo_unitario, fator_consumo, data_compra, data_validade, created_by, created_at, marca, nome_original, ean, pack_size, pack_unit, pack_label";
-const STOCK_LOT_SELECT_BASE =
-  "id, stock_item_id, source_list_item_id, quantidade_inicial, quantidade_restante, unidade, custo_total, custo_unitario, fator_consumo, data_compra, data_validade, created_by, created_at";
-
-const isMissingLotMetaColumnError = (
-  error: { code?: string; message?: string } | null | undefined,
-): boolean =>
-  isMissingColumnError(error, ["marca", "nome_original", "ean", "pack_size", "pack_unit", "pack_label"]);
 
 export const getStockLotsByStockItem = async (stockItemId: string): Promise<StockLotRecord[]> => {
-  try {
-    let { data, error } = await supabase
-      .from("stock_lots")
-      .select(STOCK_LOT_SELECT_FULL)
-      .eq("stock_item_id", stockItemId)
-      .order("data_compra", { ascending: false });
+  const { data, error } = await supabase
+    .from("stock_lots")
+    .select(STOCK_LOT_SELECT_FULL)
+    .eq("stock_item_id", stockItemId)
+    .order("data_compra", { ascending: false });
 
-    if (error && isMissingLotMetaColumnError(error)) {
-      const retry = await supabase
-        .from("stock_lots")
-        .select(STOCK_LOT_SELECT_BASE)
-        .eq("stock_item_id", stockItemId)
-        .order("data_compra", { ascending: false });
-      data = retry.data as typeof data;
-      error = retry.error;
-    }
-
-    if (error) throw new Error(error.message);
-    return (data ?? []) as StockLotRecord[];
-  } catch {
-    // Compatibilidade com ambientes onde a migration V2 ainda não foi aplicada.
-    return [];
-  }
+  if (error) throw new Error(error.message);
+  return (data ?? []) as StockLotRecord[];
 };
 
 /**
@@ -2451,34 +2417,17 @@ export const getActiveStockLotsByStockItems = async (
   stockItemIds: string[],
 ): Promise<StockLotRecord[]> => {
   if (stockItemIds.length === 0) return [];
-  try {
-    let { data, error } = await supabase
-      .from("stock_lots")
-      .select(STOCK_LOT_SELECT_FULL)
-      .in("stock_item_id", stockItemIds)
-      .gt("quantidade_restante", 0)
-      .order("data_validade", { ascending: true, nullsFirst: false })
-      .order("data_compra", { ascending: true, nullsFirst: false })
-      .order("created_at", { ascending: true });
+  const { data, error } = await supabase
+    .from("stock_lots")
+    .select(STOCK_LOT_SELECT_FULL)
+    .in("stock_item_id", stockItemIds)
+    .gt("quantidade_restante", 0)
+    .order("data_validade", { ascending: true, nullsFirst: false })
+    .order("data_compra", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: true });
 
-    if (error && isMissingLotMetaColumnError(error)) {
-      const retry = await supabase
-        .from("stock_lots")
-        .select(STOCK_LOT_SELECT_BASE)
-        .in("stock_item_id", stockItemIds)
-        .gt("quantidade_restante", 0)
-        .order("data_validade", { ascending: true, nullsFirst: false })
-        .order("data_compra", { ascending: true, nullsFirst: false })
-        .order("created_at", { ascending: true });
-      data = retry.data as typeof data;
-      error = retry.error;
-    }
-
-    if (error) throw new Error(error.message);
-    return (data ?? []) as StockLotRecord[];
-  } catch {
-    return [];
-  }
+  if (error) throw new Error(error.message);
+  return (data ?? []) as StockLotRecord[];
 };
 /**
  * Fetches all available stock lots for a specific item, sorted by purchase date.
@@ -2491,23 +2440,19 @@ export const getActiveStockLotsByStockItems = async (
  * recalculate `stock_items.quantidade` after insert.
  */
 export const createStockLot = async (input: CreateStockLotInput): Promise<StockLotRecord> => {
-  const baseInsert = {
-    stock_item_id: input.stockItemId,
-    source_list_item_id: input.sourceListItemId ?? null,
-    quantidade_inicial: input.quantidade,
-    quantidade_restante: input.quantidade,
-    unidade: input.unidade,
-    custo_unitario: input.custoUnitario ?? null,
-    custo_total: input.custoTotal ?? null,
-    data_compra: input.dataCompra,
-    data_validade: input.dataValidade ?? null,
-    created_by: input.createdBy ?? null,
-  };
-
-  let { data, error } = await supabase
+  const { data, error } = await supabase
     .from("stock_lots")
     .insert({
-      ...baseInsert,
+      stock_item_id: input.stockItemId,
+      source_list_item_id: input.sourceListItemId ?? null,
+      quantidade_inicial: input.quantidade,
+      quantidade_restante: input.quantidade,
+      unidade: input.unidade,
+      custo_unitario: input.custoUnitario ?? null,
+      custo_total: input.custoTotal ?? null,
+      data_compra: input.dataCompra,
+      data_validade: input.dataValidade ?? null,
+      created_by: input.createdBy ?? null,
       marca: input.marca ?? null,
       nome_original: input.nomeOriginal ?? null,
       ean: input.ean ?? null,
@@ -2517,16 +2462,6 @@ export const createStockLot = async (input: CreateStockLotInput): Promise<StockL
     })
     .select(STOCK_LOT_SELECT_FULL)
     .maybeSingle();
-
-  if (error && isMissingLotMetaColumnError(error)) {
-    const retry = await supabase
-      .from("stock_lots")
-      .insert(baseInsert)
-      .select(STOCK_LOT_SELECT_BASE)
-      .maybeSingle();
-    data = retry.data as typeof data;
-    error = retry.error;
-  }
 
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Não foi possível criar o lote de estoque");

@@ -7,14 +7,17 @@ import {
   archiveStockItem,
   archiveStockItemsBulk,
   autoAddToShoppingList,
+  createStockLot,
   loadListItems,
   loadProfileNamesByIds,
   loadShoppingHistory,
   recordStockMovement,
   updateListItemName,
   duplicateShoppingListToActive,
+  getActiveStockLotsByStockItems,
   getArchivedStockItems,
   getStockItems,
+  getStockLotsByStockItem,
   registerStockLoss,
   getStockIncidents,
   createStockIncident,
@@ -24,6 +27,7 @@ import {
   updateUserExpiryAlertPreferences,
   unarchiveStockItem,
   unarchiveStockItemsBulk,
+  upsertStockItem,
 } from "./webData";
 import { supabase } from "./supabase";
 
@@ -1261,5 +1265,122 @@ describe("web data helpers", () => {
     const added = await autoAddToShoppingList("group-1", "Arroz Tipo 1 Camil 5kg", "Grãos");
     expect(added).toBe(false);
     expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it("getStockLotsByStockItem, getActiveStockLotsByStockItems, createStockLot e upsertStockItem não silenciam erro 42703/PGRST204", async () => {
+    vi.restoreAllMocks();
+    const missingMarcaError = { code: "42703", message: "column stock_lots.marca does not exist" };
+
+    vi.spyOn(supabase, "from").mockImplementation((table: string) => {
+      if (table === "stock_lots") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              order: vi.fn().mockResolvedValue({ data: null, error: missingMarcaError }),
+            }),
+            in: vi.fn().mockReturnValue({
+              gt: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockReturnValue({
+                    order: vi.fn().mockResolvedValue({ data: null, error: missingMarcaError }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+          insert: vi.fn().mockReturnValue({
+            select: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: null, error: missingMarcaError }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === "stock_items") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              order: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    id: "si-arroz",
+                    group_id: "group-1",
+                    nome: "Arroz Tipo 1",
+                    categoria: "Grãos",
+                    unidade: "Kg",
+                    quantidade: 5,
+                    quantidade_minima: 1,
+                    tamanho_porcao: 1,
+                    na_lista: false,
+                    auto_adicionar_lista: false,
+                    consumo_frequencia: "weekly",
+                    consumo_valor: 0,
+                    data_compra: "2026-12-20",
+                    data_validade: null,
+                    validade_nao_aplica: false,
+                    ultimo_consumo_auto_em: null,
+                    criado_em: "2026-12-20T00:00:00Z",
+                    atualizado_em: "2026-12-20T00:00:00Z",
+                    pack_label: null,
+                    pack_size: null,
+                    product_id: null,
+                    archived_at: null,
+                    updated_by: null,
+                  },
+                ],
+                error: null,
+              }),
+            }),
+          }),
+          update: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              select: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: {
+                    id: "si-arroz",
+                    group_id: "group-1",
+                    nome: "Arroz Tipo 1",
+                    categoria: "Grãos",
+                    unidade: "Kg",
+                    quantidade: 10,
+                    archived_at: null,
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      return {} as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    await expect(getStockLotsByStockItem("si-arroz")).rejects.toThrow("column stock_lots.marca does not exist");
+    await expect(getActiveStockLotsByStockItems(["si-arroz"])).rejects.toThrow(
+      "column stock_lots.marca does not exist",
+    );
+    await expect(
+      createStockLot({
+        stockItemId: "si-arroz",
+        quantidade: 5,
+        unidade: "Kg",
+        dataCompra: "2027-01-01",
+        marca: "Camil",
+      }),
+    ).rejects.toThrow("column stock_lots.marca does not exist");
+    await expect(
+      upsertStockItem({
+        groupId: "group-1",
+        nome: "Arroz Tipo 1 Camil 5kg",
+        categoria: "Grãos",
+        unidade: "Kg",
+        quantidade: 5,
+        quantidadeMinima: 1,
+        tamanhoPorcao: 1,
+        autoAdicionarLista: false,
+        consumoFrequencia: "weekly",
+        consumoValor: 0,
+        matchByBaseProduct: true,
+      }),
+    ).rejects.toThrow("column stock_lots.marca does not exist");
   });
 });

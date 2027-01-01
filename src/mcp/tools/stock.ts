@@ -533,50 +533,61 @@ export const registerStockTools = (server: unknown) => {
             )
           : filteredByArchive;
 
+      type StockLotEntry = PackLotInput & {
+        id: string;
+        stock_item_id: string;
+        custo_unitario?: number | null;
+        data_validade?: string | null;
+      };
+
       const loadLotsForStockIds = async (
         ids: string[],
-      ): Promise<Map<string, Array<PackLotInput & { id: string; stock_item_id: string; custo_unitario?: number | null; data_validade?: string | null }>>> => {
-        const map = new Map<
-          string,
-          Array<PackLotInput & { id: string; stock_item_id: string; custo_unitario?: number | null; data_validade?: string | null }>
-        >();
-        if (ids.length === 0 || typeof supabase.from !== "function") return map;
+      ): Promise<
+        | { lotsMap: Map<string, StockLotEntry[]> }
+        | { errorResult: ReturnType<typeof mcpDatabaseErrorResult> }
+      > => {
+        const map = new Map<string, StockLotEntry[]>();
+        if (ids.length === 0 || typeof supabase.from !== "function") return { lotsMap: map };
         const lotsTable = supabase.from("stock_lots") as unknown as {
           select?: (cols: string) => {
             in?: (col: string, vals: string[]) => Promise<{ data?: unknown; error?: unknown }>;
           };
         };
-        if (!lotsTable || typeof lotsTable.select !== "function") return map;
+        if (!lotsTable || typeof lotsTable.select !== "function") return { lotsMap: map };
 
-        try {
-          const fullCols =
-            "id, stock_item_id, marca, nome_original, ean, pack_size, pack_unit, pack_label, quantidade_inicial, quantidade_restante, unidade, custo_unitario, data_compra, data_validade, created_at";
-          const baseCols =
-            "id, stock_item_id, quantidade_inicial, quantidade_restante, unidade, custo_unitario, data_compra, data_validade, created_at";
-          let res = await lotsTable.select(fullCols).in?.("stock_item_id", ids);
-          if (res?.error) {
-            res = await lotsTable.select(baseCols).in?.("stock_item_id", ids);
-          }
-          if (!res?.error && Array.isArray(res?.data)) {
-            for (const lot of res.data as Array<
-              PackLotInput & { id: string; stock_item_id: string; custo_unitario?: number | null; data_validade?: string | null }
-            >) {
-              if (!lot?.stock_item_id) continue;
-              const list = map.get(lot.stock_item_id) ?? [];
-              list.push(lot);
-              map.set(lot.stock_item_id, list);
-            }
-          }
-        } catch {
-          // Ignora ambientes de teste ou legado sem stock_lots
+        const fullCols =
+          "id, stock_item_id, marca, nome_original, ean, pack_size, pack_unit, pack_label, quantidade_inicial, quantidade_restante, unidade, custo_unitario, data_compra, data_validade, created_at";
+        const selectQuery = lotsTable.select(fullCols);
+        if (!selectQuery || typeof selectQuery.in !== "function") return { lotsMap: map };
+
+        const res = await selectQuery.in("stock_item_id", ids);
+        if (res?.error) {
+          return {
+            errorResult: mcpDatabaseErrorResult(
+              "get_stock_items.lots",
+              "Falha ao carregar lotes dos itens de estoque.",
+              res.error,
+            ),
+          };
         }
-        return map;
+
+        if (Array.isArray(res?.data)) {
+          for (const lot of res.data as StockLotEntry[]) {
+            if (!lot?.stock_item_id) continue;
+            const list = map.get(lot.stock_item_id) ?? [];
+            list.push(lot);
+            map.set(lot.stock_item_id, list);
+          }
+        }
+        return { lotsMap: map };
       };
 
-      const searchLotsMap =
-        typedArgs.search && filteredByStatus.length > 0
-          ? await loadLotsForStockIds(filteredByStatus.map((i) => i.id))
-          : new Map<string, Array<PackLotInput & { id: string; stock_item_id: string }>>();
+      let searchLotsMap = new Map<string, StockLotEntry[]>();
+      if (typedArgs.search && filteredByStatus.length > 0) {
+        const lotsResult = await loadLotsForStockIds(filteredByStatus.map((i) => i.id));
+        if ("errorResult" in lotsResult) return lotsResult.errorResult;
+        searchLotsMap = lotsResult.lotsMap;
+      }
 
       const filteredRows = filteredByStatus.filter((item) => {
         const brandTerms = (searchLotsMap.get(item.id) ?? [])
@@ -587,10 +598,12 @@ export const registerStockTools = (server: unknown) => {
 
       const paged = paginateItems(filteredRows, typedArgs.limit, typedArgs.offset);
       const isCompact = typedArgs.compact !== false;
-      const pagedLotsMap =
-        searchLotsMap.size > 0
-          ? searchLotsMap
-          : await loadLotsForStockIds(paged.items.map((item) => item.id));
+      let pagedLotsMap = searchLotsMap;
+      if (searchLotsMap.size === 0) {
+        const lotsResult = await loadLotsForStockIds(paged.items.map((item) => item.id));
+        if ("errorResult" in lotsResult) return lotsResult.errorResult;
+        pagedLotsMap = lotsResult.lotsMap;
+      }
       const profileNames = !isCompact
         ? await loadMcpProfileNamesByIds(
             supabase,
@@ -1921,7 +1934,14 @@ export const registerStockTools = (server: unknown) => {
           };
 
           const lotRes = await lotsTable.insert(lotInsertPayload)?.select?.("id")?.maybeSingle?.();
-          if (!lotRes?.error && lotRes?.data?.id) {
+          if (lotRes?.error) {
+            return mcpDatabaseErrorResult(
+              "add_stock_item.lot",
+              "Falha ao registrar lote do item no estoque.",
+              lotRes.error,
+            );
+          }
+          if (lotRes?.data?.id) {
             createdLotId = lotRes.data.id;
           }
         }
@@ -2903,7 +2923,7 @@ export const registerStockTools = (server: unknown) => {
         });
       }
 
-      // 0. Preservar marcas e nomes originais nos lotes antes da transferência
+      // 0. Preservar marcas e nomes originais nos lotes do item alvo e das origens antes da transferência/renomeação
       const lotsTable = supabase.from("stock_lots") as unknown as {
         select?: (cols: string) => {
           in?: (col: string, vals: string[]) => Promise<{ data?: unknown; error?: unknown }>;
@@ -2918,68 +2938,92 @@ export const registerStockTools = (server: unknown) => {
       if (lotsTable && typeof lotsTable.select === "function") {
         const existingLotsRes = await lotsTable
           .select("id, stock_item_id, marca, nome_original, pack_size, pack_unit, pack_label")
-          .in?.("stock_item_id", combinedSourceIds);
+          .in?.("stock_item_id", allIds);
 
-        const existingSourceLots =
-          !existingLotsRes?.error && Array.isArray(existingLotsRes?.data)
-            ? (existingLotsRes.data as Array<{
-                id: string;
-                stock_item_id: string;
-                marca?: string | null;
-                nome_original?: string | null;
-                pack_size?: number | null;
-                pack_unit?: string | null;
-                pack_label?: string | null;
-              }>)
-            : [];
-
-        const lotsBySource = new Map<string, typeof existingSourceLots>();
-        for (const lot of existingSourceLots) {
-          const list = lotsBySource.get(lot.stock_item_id) ?? [];
-          list.push(lot);
-          lotsBySource.set(lot.stock_item_id, list);
+        if (existingLotsRes?.error) {
+          return mcpDatabaseErrorResult(
+            "merge_stock_items.fetchLots",
+            "Falha ao consultar lotes para preservação de marcas na mesclagem.",
+            existingLotsRes.error,
+          );
         }
 
-        for (const src of sourceItems) {
-          const srcIdentity = extractStockProductIdentity(src.nome);
-          const srcLots = lotsBySource.get(src.id) ?? [];
+        const existingLots = Array.isArray(existingLotsRes?.data)
+          ? (existingLotsRes.data as Array<{
+              id: string;
+              stock_item_id: string;
+              marca?: string | null;
+              nome_original?: string | null;
+              pack_size?: number | null;
+              pack_unit?: string | null;
+              pack_label?: string | null;
+            }>)
+          : [];
 
-          for (const lot of srcLots) {
-            const lotMarca = lot.marca ?? srcIdentity.brand ?? null;
-            const lotOriginalName = lot.nome_original ?? src.nome;
+        const lotsByItem = new Map<string, typeof existingLots>();
+        for (const lot of existingLots) {
+          const list = lotsByItem.get(lot.stock_item_id) ?? [];
+          list.push(lot);
+          lotsByItem.set(lot.stock_item_id, list);
+        }
+
+        for (const item of [targetItem, ...sourceItems]) {
+          const isTarget = item.id === targetItemId;
+          const itemIdentity = extractStockProductIdentity(item.nome);
+          const itemLots = lotsByItem.get(item.id) ?? [];
+
+          for (const lot of itemLots) {
+            const lotMarca = lot.marca ?? itemIdentity.brand ?? null;
+            const lotOriginalName = lot.nome_original ?? item.nome;
             if ((lotMarca !== lot.marca || lotOriginalName !== lot.nome_original) && lotsTable.update) {
-              await lotsTable.update({
-                ...(lotMarca !== lot.marca ? { marca: lotMarca } : {}),
-                ...(lotOriginalName !== lot.nome_original ? { nome_original: lotOriginalName } : {}),
-              }).eq?.("id", lot.id);
+              const eqRes = await lotsTable
+                .update({
+                  ...(lotMarca !== lot.marca ? { marca: lotMarca } : {}),
+                  ...(lotOriginalName !== lot.nome_original ? { nome_original: lotOriginalName } : {}),
+                })
+                .eq?.("id", lot.id);
+              if (eqRes?.error) {
+                return mcpDatabaseErrorResult(
+                  "merge_stock_items.backfillLot",
+                  "Falha ao preservar marca e nome original do lote na mesclagem.",
+                  eqRes.error,
+                );
+              }
             }
           }
 
           if (
-            srcLots.length === 0 &&
-            somarQuantidades &&
-            (Number(src.quantidade) || 0) > 0 &&
+            itemLots.length === 0 &&
+            (isTarget || somarQuantidades) &&
+            (Number(item.quantidade) || 0) > 0 &&
             typeof lotsTable.insert === "function"
           ) {
-            const srcUnit = toUnit(src.unidade ?? "Un");
+            const itemUnit = toUnit(item.unidade ?? "Un");
             const inferredPackSize =
-              srcIdentity.size && toUnit(srcIdentity.size.unit) === srcUnit
-                ? srcIdentity.size.value
+              itemIdentity.size && toUnit(itemIdentity.size.unit) === itemUnit
+                ? itemIdentity.size.value
                 : null;
-            await lotsTable.insert({
+            const insertLotRes = await lotsTable.insert({
               stock_item_id: targetItemId,
-              quantidade_inicial: Number(src.quantidade),
-              quantidade_restante: Number(src.quantidade),
-              unidade: src.unidade ?? "Un",
+              quantidade_inicial: Number(item.quantidade),
+              quantidade_restante: Number(item.quantidade),
+              unidade: item.unidade ?? "Un",
               data_compra: new Date().toISOString().slice(0, 10),
-              data_validade: src.data_validade_alerta ?? src.data_validade ?? null,
+              data_validade: item.data_validade_alerta ?? item.data_validade ?? null,
               created_by: userId,
-              marca: srcIdentity.brand,
-              nome_original: src.nome,
+              marca: itemIdentity.brand,
+              nome_original: item.nome,
               pack_size: inferredPackSize,
-              pack_unit: inferredPackSize ? srcUnit : null,
+              pack_unit: inferredPackSize ? itemUnit : null,
               pack_label: inferredPackSize ? "pct" : null,
             });
+            if (insertLotRes?.error) {
+              return mcpDatabaseErrorResult(
+                "merge_stock_items.legacyLot",
+                "Falha ao criar lote legado preservando marca na mesclagem.",
+                insertLotRes.error,
+              );
+            }
           }
         }
       }

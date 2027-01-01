@@ -801,6 +801,45 @@ BEGIN
   v_earliest_validity := coalesce(v_target.data_validade_alerta, v_target.data_validade);
   v_target_name := coalesce(nullif(btrim(p_target_nome), ''), v_target.nome);
 
+  -- Backfill de nome_original e criação de lote legado para o item alvo antes de atualizar stock_items.nome
+  UPDATE public.stock_lots sl
+  SET nome_original = coalesce(sl.nome_original, v_target.nome)
+  WHERE sl.stock_item_id = p_target_item_id
+    AND sl.nome_original IS NULL;
+
+  SELECT count(*)::int INTO v_lot_count
+  FROM public.stock_lots sl
+  WHERE sl.stock_item_id = p_target_item_id;
+
+  IF v_lot_count = 0 AND coalesce(v_target.quantidade, 0) > 0 THEN
+    INSERT INTO public.stock_lots (
+      stock_item_id,
+      quantidade_inicial,
+      quantidade_restante,
+      unidade,
+      data_compra,
+      data_validade,
+      created_by,
+      nome_original,
+      pack_size,
+      pack_unit,
+      pack_label
+    )
+    VALUES (
+      p_target_item_id,
+      v_target.quantidade,
+      v_target.quantidade,
+      v_target.unidade,
+      coalesce(v_target.data_compra, current_date),
+      coalesce(v_target.data_validade_alerta, v_target.data_validade),
+      v_user_id,
+      v_target.nome,
+      v_target.pack_size,
+      CASE WHEN v_target.pack_size IS NOT NULL THEN v_target.unidade ELSE NULL END,
+      v_target.pack_label
+    );
+  END IF;
+
   FOR v_source IN
     SELECT si.*
     FROM public.stock_items si

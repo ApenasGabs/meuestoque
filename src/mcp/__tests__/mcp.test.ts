@@ -3090,5 +3090,225 @@ describe("MCP Parity GH #178 (Marca no Lote, Moda de Pacote, p_lot_id e Merge)",
       }),
     );
   });
+
+  it("merge_stock_items preserva marca/nome_original e cria lote legado para o item alvo antes de renomear", async () => {
+    const { tools } = setupStockTools();
+    const targetId = "11111111-1111-4111-8111-111111111111";
+    const sourceId = "22222222-2222-4222-8222-222222222222";
+
+    const lotInsertMock = vi.fn().mockResolvedValue({ error: null });
+    const lotRowUpdateEqMock = vi.fn().mockResolvedValue({ error: null });
+    const lotsTransferInMock = vi.fn().mockResolvedValue({ error: null });
+    const stockUpdateMock = vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) }));
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "stock_items") {
+          return {
+            select: vi.fn(() => ({
+              in: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    id: targetId,
+                    group_id: "g1",
+                    nome: "Arroz Tipo 1 Camil 5kg",
+                    quantidade: 10,
+                    quantidade_minima: 2,
+                    unidade: "Kg",
+                    validade_nao_aplica: false,
+                    auto_adicionar_lista: false,
+                  },
+                  {
+                    id: sourceId,
+                    group_id: "g1",
+                    nome: "Arroz Tipo 1 Namorado 5kg",
+                    quantidade: 5,
+                    quantidade_minima: 1,
+                    unidade: "Kg",
+                    validade_nao_aplica: false,
+                    auto_adicionar_lista: true,
+                  },
+                ],
+                error: null,
+              }),
+            })),
+            delete: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ error: null }) })),
+            update: stockUpdateMock,
+          };
+        }
+        if (table === "stock_lots") {
+          return {
+            select: vi.fn(() => ({
+              in: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    id: "lot-namorado-1",
+                    stock_item_id: sourceId,
+                    marca: null,
+                    nome_original: null,
+                    pack_size: 5,
+                    pack_unit: "Kg",
+                    pack_label: "pct",
+                  },
+                ],
+                error: null,
+              }),
+            })),
+            update: vi.fn(() => ({
+              eq: lotRowUpdateEqMock,
+              in: lotsTransferInMock,
+            })),
+            insert: lotInsertMock,
+          };
+        }
+        if (table === "stock_movements") {
+          return {
+            update: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ error: null }) })),
+            insert: vi.fn().mockResolvedValue({ error: null }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const res = await tools["merge_stock_items"](
+      {
+        target_item_id: targetId,
+        source_item_ids: [sourceId],
+        target_nome: "Arroz Tipo 1",
+      },
+      extra,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(lotInsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stock_item_id: targetId,
+        marca: "Camil",
+        nome_original: "Arroz Tipo 1 Camil 5kg",
+        quantidade_restante: 10,
+        pack_size: 5,
+      }),
+    );
+    expect(lotRowUpdateEqMock).toHaveBeenCalledWith("id", "lot-namorado-1");
+  });
+
+  it("get_stock_items, add_stock_item e add_item_to_list propagam erros 42703/PGRST204 das novas colunas sem fallback silencioso", async () => {
+    const { tools: stockTools } = setupStockTools();
+    const listTools: Record<
+      string,
+      (
+        args: Record<string, unknown>,
+        extra: unknown,
+      ) => Promise<{ isError?: boolean; content: { type: string; text: string }[] }>
+    > = {};
+    registerListTools({
+      registerTool: vi.fn((name: string, _config: unknown, handler: unknown) => {
+        listTools[name] = handler as typeof listTools[string];
+      }),
+    } as unknown);
+
+    const missingColError = { code: "42703", message: "column marca does not exist" };
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "stock_items") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                is: vi.fn().mockResolvedValue({
+                  data: [
+                    {
+                      id: "si-arroz",
+                      nome: "Arroz Tipo 1",
+                      categoria: "Grãos",
+                      quantidade: 5,
+                      quantidade_minima: 1,
+                      unidade: "Kg",
+                    },
+                  ],
+                  error: null,
+                }),
+              }),
+            }),
+            insert: vi.fn().mockReturnValue({
+              select: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: "si-new", nome: "Arroz Tipo 1", unidade: "Kg", quantidade: 5 },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "stock_lots") {
+          return {
+            select: vi.fn().mockReturnValue({
+              in: vi.fn().mockResolvedValue({ data: null, error: missingColError }),
+            }),
+            insert: vi.fn().mockReturnValue({
+              select: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({ data: null, error: missingColError }),
+              }),
+            }),
+          };
+        }
+        if (table === "shopping_lists") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockReturnValue({
+                    maybeSingle: vi.fn().mockResolvedValue({ data: { id: "list-1" }, error: null }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "items") {
+          return {
+            insert: vi.fn().mockResolvedValue({ error: missingColError }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const extra = {
+      authInfo: {
+        userId: "u1",
+        groups: [{ id: "g1", nome: "Casa" }],
+        scopes: ["read", "write"],
+        supabase: fakeSupabase,
+      },
+    };
+
+    const getRes = await stockTools["get_stock_items"]({ compact: false }, extra);
+    expect(getRes.isError).toBe(true);
+    expect(getRes.content[0].text).toContain("[DATABASE_ERROR]");
+
+    const addStockRes = await stockTools["add_stock_item"](
+      { nome: "Arroz Tipo 1 Camil 5kg", quantidade: 5, unidade: "Kg" },
+      extra,
+    );
+    expect(addStockRes.isError).toBe(true);
+    expect(addStockRes.content[0].text).toContain("[DATABASE_ERROR]");
+
+    const addListRes = await listTools["add_item_to_list"](
+      { nome: "Arroz Tipo 1 Camil 5kg", quantidade: "1 pct", categoria: "Grãos" },
+      extra,
+    );
+    expect(addListRes.isError).toBe(true);
+    expect(addListRes.content[0].text).toContain("[DATABASE_ERROR]");
+  });
 });
 

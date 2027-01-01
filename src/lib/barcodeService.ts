@@ -71,39 +71,39 @@ export const resolveProductByEan = async (ean: string, groupId: string): Promise
   }
 
   // Busca secundária em stock_lots (mesmo produto base pode ter múltiplos EANs por marca/tamanho)
-  try {
-    const { data: lotMatch } = await supabase
-      .from("stock_lots")
-      .select(
-        "marca, nome_original, stock_items!inner(id, group_id, nome, categoria, unidade, product_id)",
-      )
-      .eq("ean", ean)
-      .eq("stock_items.group_id", groupId)
-      .limit(1)
-      .maybeSingle();
+  const { data: lotMatch, error: lotError } = await supabase
+    .from("stock_lots")
+    .select(
+      "marca, nome_original, stock_items!inner(id, group_id, nome, categoria, unidade, product_id)",
+    )
+    .eq("ean", ean)
+    .eq("stock_items.group_id", groupId)
+    .limit(1)
+    .maybeSingle();
 
-    if (lotMatch) {
-      const joined = Array.isArray(lotMatch.stock_items)
-        ? lotMatch.stock_items[0]
-        : lotMatch.stock_items;
-      if (joined) {
-        const result: BarcodeResult = {
-          found: true,
-          source: "supabase",
-          ean,
-          name: joined.nome,
-          baseProduct: joined.nome,
-          brand: (lotMatch as { marca?: string | null }).marca ?? null,
-          unit: joined.unidade,
-          category: joined.categoria,
-          productId: joined.product_id ?? undefined,
-        };
-        eanCache.set(`${groupId}:${ean}`, result);
-        return result;
-      }
+  if (lotError) {
+    throw new Error(lotError.message);
+  }
+
+  if (lotMatch) {
+    const joined = Array.isArray(lotMatch.stock_items)
+      ? lotMatch.stock_items[0]
+      : lotMatch.stock_items;
+    if (joined) {
+      const result: BarcodeResult = {
+        found: true,
+        source: "supabase",
+        ean,
+        name: joined.nome,
+        baseProduct: joined.nome,
+        brand: (lotMatch as { marca?: string | null }).marca ?? null,
+        unit: joined.unidade,
+        category: joined.categoria,
+        productId: joined.product_id ?? undefined,
+      };
+      eanCache.set(`${groupId}:${ean}`, result);
+      return result;
     }
-  } catch {
-    // Ambientes sem stock_lots.ean continuam usando product_catalog e OpenFoodFacts
   }
 
   // Busca externa (OpenFoodFacts)

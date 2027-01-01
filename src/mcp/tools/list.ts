@@ -124,17 +124,16 @@ const isMissingPurchaseColumnError = (
   if (!error) return false;
   if (isMissingAuditColumnError(error)) return true;
   const msg = (error.message ?? "").toLowerCase();
+  const mentionsPurchaseColumn =
+    msg.includes("destino_estoque") ||
+    msg.includes("destination_metadata") ||
+    msg.includes("desconto");
+  if (!mentionsPurchaseColumn) return false;
   return (
     error.code === "42703" ||
     error.code === "PGRST204" ||
-    msg.includes("destino_estoque") ||
-    msg.includes("destination_metadata") ||
-    msg.includes("desconto") ||
-    msg.includes("marca") ||
-    msg.includes("produto_base") ||
-    msg.includes("pack_size") ||
-    msg.includes("pack_unit") ||
-    msg.includes("pack_label")
+    msg.includes("does not exist") ||
+    msg.includes("schema cache")
   );
 };
 
