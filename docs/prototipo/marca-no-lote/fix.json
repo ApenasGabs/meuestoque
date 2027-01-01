@@ -1,0 +1,4 @@
+[
+  {"command": "design.fix", "params": {"scope": "document", "rules": ["color.contrast", "type.weight"]}},
+  {"command": "design.audit", "params": {"scope": "document"}}
+]
