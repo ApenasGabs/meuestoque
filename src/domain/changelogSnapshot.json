@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.60.1",
+    "date": "2027-01-01",
+    "features": [],
+    "fixes": [
+      "**stock:** 🐛 preservar casing original em formatDisplayBaseName para nomes não-ALL-CAPS"
+    ]
+  },
+  {
     "version": "1.60.0",
     "date": "2027-01-01",
     "features": [
@@ -169,17 +177,6 @@
     "fixes": [
       "**server:** 🐛 corrigir empty catches, resposta 413 em chunked streaming e apontamentos do review (Refs [#148](https://github.com/ApenasGabs/meuestoque/issues/148))",
       "**server:** 🐛 eliminar retenção de memória e streaming bloqueante no servidor MCP (Refs [#148](https://github.com/ApenasGabs/meuestoque/issues/148))"
-    ]
-  },
-  {
-    "version": "1.48.0",
-    "date": "2026-12-24",
-    "features": [
-      "✨ implementa UI da aba Adega (/adega), beverageService, beverageStore e navegação 5 abas (Closes [#112](https://github.com/ApenasGabs/meuestoque/issues/112))"
-    ],
-    "fixes": [
-      "🐛 corrige contraste dark mode, grid mobile do modal e header sticky da Adega",
-      "🐛 corrige contraste WCAG no tema Light da Adega"
     ]
   }
 ]

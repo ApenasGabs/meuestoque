@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.60.1](https://github.com/ApenasGabs/meuestoque/compare/v1.60.0...v1.60.1) (2027-01-01)
+
+### 🐛 Bug Fixes
+
+* **stock:** 🐛 preservar casing original em formatDisplayBaseName para nomes não-ALL-CAPS ([abb0d3a](https://github.com/ApenasGabs/meuestoque/commit/abb0d3aac5520e8d3591629d98e77d28c75948ec))
+
 ## [1.60.0](https://github.com/ApenasGabs/meuestoque/compare/v1.59.3...v1.60.0) (2027-01-01)
 
 ### ✨ Features
