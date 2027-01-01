@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.59.3",
+    "date": "2027-01-01",
+    "features": [],
+    "fixes": [
+      "**recipes:** mitiga HTTP 429 com single-flight, throttling e retry em /api/supercook (Closes [#183](https://github.com/ApenasGabs/meuestoque/issues/183))"
+    ]
+  },
+  {
     "version": "1.59.2",
     "date": "2027-01-01",
     "features": [],
@@ -169,16 +177,6 @@
     "features": [],
     "fixes": [
       "**release:** sync changelogSnapshot in semantic-release and avoid mutating tracked files in prebuild"
-    ]
-  },
-  {
-    "version": "1.47.0",
-    "date": "2026-12-24",
-    "features": [
-      "✨ sistema de sugestões, melhorias e bugs com notificação (Refs [#142](https://github.com/ApenasGabs/meuestoque/issues/142))"
-    ],
-    "fixes": [
-      "🐛 aplica ajustes da revisão pré-portão (Refs [#142](https://github.com/ApenasGabs/meuestoque/issues/142))"
     ]
   }
 ]

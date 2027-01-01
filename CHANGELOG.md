@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.59.3](https://github.com/ApenasGabs/meuestoque/compare/v1.59.2...v1.59.3) (2027-01-01)
+
+### 🐛 Bug Fixes
+
+* **recipes:** mitiga HTTP 429 com single-flight, throttling e retry em /api/supercook (Closes [#183](https://github.com/ApenasGabs/meuestoque/issues/183)) ([c85f49c](https://github.com/ApenasGabs/meuestoque/commit/c85f49c0bd272c91056fccb3fc57f879c8cf9f71))
+
 ## [1.59.2](https://github.com/ApenasGabs/meuestoque/compare/v1.59.1...v1.59.2) (2027-01-01)
 
 ### 🐛 Bug Fixes
