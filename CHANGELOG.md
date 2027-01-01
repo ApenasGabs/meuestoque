@@ -5,6 +5,20 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.59.2](https://github.com/ApenasGabs/meuestoque/compare/v1.59.1...v1.59.2) (2027-01-01)
+
+### 🐛 Bug Fixes
+
+* **recipes:** adiciona retry transitorio, stale fallback e log sanitizado de upstream em /api/supercook ([c4c6033](https://github.com/ApenasGabs/meuestoque/commit/c4c603308f720aa0bad34db01d8b4e1811a0e60f))
+
+### 📚 Documentation
+
+* **prototipo:** marca no lote e equivalencia por pacote predominante (Refs [#178](https://github.com/ApenasGabs/meuestoque/issues/178)) ([a746083](https://github.com/ApenasGabs/meuestoque/commit/a746083e2c7bc0bf9fceefef6c8a04268ac906ce))
+
+### 🔧 Chores
+
+* **prototipo:** remover rascunho duplicado 7e416aca e restaurar pacote canonico c0683462 (Refs [#178](https://github.com/ApenasGabs/meuestoque/issues/178)) ([2fc0307](https://github.com/ApenasGabs/meuestoque/commit/2fc0307ef816d7658ac7a3a62681eed26eae8d83))
+
 ## [1.59.1](https://github.com/ApenasGabs/meuestoque/compare/v1.59.0...v1.59.1) (2027-01-01)
 
 ### 🐛 Bug Fixes
