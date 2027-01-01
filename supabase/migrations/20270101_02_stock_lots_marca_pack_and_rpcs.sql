@@ -413,7 +413,7 @@ BEGIN
       END IF;
       v_base_name := nullif(btrim(regexp_replace(v_base_name, '\s+', ' ', 'g')), '');
     END IF;
-    v_base_name := coalesce(v_base_name, nullif(btrim(r.produto_base), ''), v_nome_original);
+    v_base_name := coalesce(nullif(btrim(r.produto_base), ''), v_base_name, v_nome_original);
     v_ean := NULLIF(btrim(coalesce(r.destination_metadata->>'ean', '')), '');
 
     IF v_product_id IS NULL THEN

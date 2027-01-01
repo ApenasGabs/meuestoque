@@ -1,3 +1,5 @@
+import { logServerEvent } from "../src/lib/serverLogger";
+
 export const config = {
   runtime: "edge",
 };
@@ -11,7 +13,9 @@ const ALLOWED_SUPERCOOK_PATHS = new Set<string>([
 ]);
 
 const UPSTREAM_TIMEOUT_MS = 7000;
+const RETRY_DELAY_MS = 150;
 const CACHE_TTL_MS = 20 * 60 * 1000;
+const CACHE_STALE_TTL_MS = 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 200;
 const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 
@@ -22,11 +26,26 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const CACHE_CONTROL_HEADER = "public, s-maxage=1200, stale-while-revalidate=600";
+const STALE_CACHE_CONTROL_HEADER = "public, s-maxage=60, stale-while-revalidate=300";
 
 interface CachedProxyEntry {
   body: string;
   contentType: string;
   expiresAt: number;
+  staleExpiresAt: number;
+}
+
+interface CacheLookupResult {
+  entry: CachedProxyEntry;
+  isStale: boolean;
+}
+
+interface UpstreamFailure {
+  responseStatus: 502 | 504;
+  upstreamStatus?: number;
+  error?: unknown;
+  isTimeout: boolean;
+  attempts: number;
 }
 
 const responseCache = new Map<string, CachedProxyEntry>();
@@ -79,19 +98,30 @@ const buildSortedQueryString = (url: URL): string => {
   return `?${sorted.toString()}`;
 };
 
-const getCachedEntry = (cacheKey: string, now: number): CachedProxyEntry | null => {
+const lookupCachedEntry = (cacheKey: string, now: number): CacheLookupResult | null => {
   const cached = responseCache.get(cacheKey);
   if (!cached) {
     return null;
   }
-  if (now >= cached.expiresAt) {
-    responseCache.delete(cacheKey);
-    return null;
+  if (now < cached.expiresAt) {
+    return { entry: cached, isStale: false };
   }
-  return cached;
+  if (now < cached.staleExpiresAt) {
+    return { entry: cached, isStale: true };
+  }
+  responseCache.delete(cacheKey);
+  return null;
 };
 
-const setCachedEntry = (cacheKey: string, entry: CachedProxyEntry): void => {
+const setCachedEntry = (cacheKey: string, entry: CachedProxyEntry, now: number): void => {
+  responseCache.delete(cacheKey);
+  if (responseCache.size >= CACHE_MAX_ENTRIES) {
+    for (const [key, existing] of responseCache.entries()) {
+      if (now >= existing.staleExpiresAt) {
+        responseCache.delete(key);
+      }
+    }
+  }
   if (responseCache.size >= CACHE_MAX_ENTRIES) {
     const oldestKey = responseCache.keys().next().value;
     if (typeof oldestKey === "string") {
@@ -101,10 +131,33 @@ const setCachedEntry = (cacheKey: string, entry: CachedProxyEntry): void => {
   responseCache.set(cacheKey, entry);
 };
 
+const isTransientUpstreamStatus = (status: number): boolean => {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+};
+
+const isTimeoutError = (err: unknown): boolean => {
+  return err instanceof Error && err.name === "AbortError";
+};
+
+const sleep = (ms: number): Promise<void> => {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+};
+
+const cancelResponseBodySafely = async (res: Response): Promise<void> => {
+  try {
+    if (res.body && typeof res.body.cancel === "function") {
+      await res.body.cancel();
+    }
+  } catch {
+    // Ignore stream cancellation errors when discarding upstream error bodies
+  }
+};
+
 /**
  * Proxy HTTP server-side para endpoints read-only do SuperCook.
  * Aplica allowlist estrita de paths (`/dyn/results`, `/dyn/details`, `/dyn/iautoc`, `/dyn/voice_input`),
- * timeout curto de 7s, cache em memória + HTTP (20 min) e erros amigáveis 502/504.
+ * timeout curto de 7s, retry único em falhas transitórias para GET, cache em memória com
+ * stale-while-revalidate fallback, log estruturado sanitizado de falhas upstream e erros 502/504.
  *
  * @param req - Requisição HTTP recebida em `/api/supercook`
  * @returns Resposta JSON do serviço de receitas ou erro padronizado
@@ -162,78 +215,174 @@ export default async (req: Request): Promise<Response> => {
 
   const cacheKey = `${req.method}:${targetPath}${queryString}::${bodyText}`;
   const now = Date.now();
-  const cached = getCachedEntry(cacheKey, now);
-  if (cached) {
-    return new Response(cached.body, {
+  const cacheLookup = lookupCachedEntry(cacheKey, now);
+  if (cacheLookup && !cacheLookup.isStale) {
+    return new Response(cacheLookup.entry.body, {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        "Content-Type": cached.contentType,
+        "Content-Type": cacheLookup.entry.contentType,
         "Cache-Control": CACHE_CONTROL_HEADER,
         "X-Supercook-Cache": "HIT",
       },
     });
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  const staleEntry = cacheLookup?.isStale ? cacheLookup.entry : null;
+  const requestContentType = req.headers.get("Content-Type") || "application/x-www-form-urlencoded";
+  const upstreamHeaders: Record<string, string> = {
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Accept: "application/json, text/plain, */*",
+    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+    Origin: "https://www.supercook.com",
+    Referer: "https://www.supercook.com/",
+    ...(req.method === "POST" ? { "Content-Type": requestContentType } : {}),
+  };
 
-  try {
-    const requestContentType = req.headers.get("Content-Type") || "application/x-www-form-urlencoded";
-    const upstreamHeaders: Record<string, string> = {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      Accept: "application/json, text/plain, */*",
-      "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-      Origin: "https://www.supercook.com",
-      Referer: "https://www.supercook.com/",
-      ...(req.method === "POST" ? { "Content-Type": requestContentType } : {}),
-    };
+  const maxAttempts = req.method === "GET" ? 2 : 1;
+  let lastFailure: UpstreamFailure | null = null;
 
-    const upstreamRes = await fetch(targetUrl.toString(), {
-      method: req.method,
-      headers: upstreamHeaders,
-      ...(req.method === "POST" ? { body: bodyText } : {}),
-      signal: controller.signal,
-    });
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
 
-    if (!upstreamRes.ok) {
-      return jsonError(
-        "Serviço de receitas temporariamente indisponível. Tente novamente em instantes.",
-        502,
-      );
+    try {
+      const upstreamRes = await fetch(targetUrl.toString(), {
+        method: req.method,
+        headers: upstreamHeaders,
+        ...(req.method === "POST" ? { body: bodyText } : {}),
+        signal: controller.signal,
+      });
+
+      if (upstreamRes.ok) {
+        const responseText = await upstreamRes.text();
+        const contentType = upstreamRes.headers.get("Content-Type") ?? "application/json; charset=utf-8";
+        const completedAt = Date.now();
+
+        setCachedEntry(
+          cacheKey,
+          {
+            body: responseText,
+            contentType,
+            expiresAt: completedAt + CACHE_TTL_MS,
+            staleExpiresAt: completedAt + CACHE_TTL_MS + CACHE_STALE_TTL_MS,
+          },
+          completedAt,
+        );
+
+        return new Response(responseText, {
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            "Content-Type": contentType,
+            "Cache-Control": CACHE_CONTROL_HEADER,
+            "X-Supercook-Cache": "MISS",
+          },
+        });
+      }
+
+      await cancelResponseBodySafely(upstreamRes);
+      lastFailure = {
+        responseStatus: 502,
+        upstreamStatus: upstreamRes.status,
+        isTimeout: false,
+        attempts: attempt,
+      };
+
+      if (attempt < maxAttempts && isTransientUpstreamStatus(upstreamRes.status)) {
+        await sleep(RETRY_DELAY_MS);
+        continue;
+      }
+      break;
+    } catch (err: unknown) {
+      const timedOut = isTimeoutError(err);
+      lastFailure = {
+        responseStatus: timedOut ? 504 : 502,
+        error: err,
+        isTimeout: timedOut,
+        attempts: attempt,
+      };
+
+      if (!timedOut && attempt < maxAttempts) {
+        await sleep(RETRY_DELAY_MS);
+        continue;
+      }
+      break;
+    } finally {
+      clearTimeout(timeoutId);
     }
+  }
 
-    const responseText = await upstreamRes.text();
-    const contentType = upstreamRes.headers.get("Content-Type") ?? "application/json; charset=utf-8";
+  const failure: UpstreamFailure = lastFailure ?? {
+    responseStatus: 502,
+    isTimeout: false,
+    attempts: maxAttempts,
+  };
+  const errorCode =
+    failure.upstreamStatus !== undefined
+      ? `upstream_${failure.upstreamStatus}`
+      : failure.isTimeout
+        ? "timeout"
+        : "network_error";
 
-    setCachedEntry(cacheKey, {
-      body: responseText,
-      contentType,
-      expiresAt: now + CACHE_TTL_MS,
-    });
+  if (staleEntry) {
+    logServerEvent(
+      "warn",
+      "supercook.upstream",
+      `SuperCook upstream failed on ${req.method} ${targetPath}; serving stale cache`,
+      {
+        errorCode,
+        ...(failure.error !== undefined ? { error: failure.error } : {}),
+        metadata: {
+          method: req.method,
+          targetPath,
+          upstreamStatus: failure.upstreamStatus ?? null,
+          status: 200,
+          attempts: failure.attempts,
+          staleFallback: true,
+        },
+      },
+    );
 
-    return new Response(responseText, {
+    return new Response(staleEntry.body, {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        "Content-Type": contentType,
-        "Cache-Control": CACHE_CONTROL_HEADER,
-        "X-Supercook-Cache": "MISS",
+        "Content-Type": staleEntry.contentType,
+        "Cache-Control": STALE_CACHE_CONTROL_HEADER,
+        "X-Supercook-Cache": "STALE",
       },
     });
-  } catch (err: unknown) {
-    if (err instanceof Error && err.name === "AbortError") {
-      return jsonError(
-        "Tempo limite excedido ao consultar o serviço de receitas. Tente novamente em instantes.",
-        504,
-      );
-    }
-    return jsonError(
-      "Serviço de receitas temporariamente indisponível. Tente novamente em instantes.",
-      502,
-    );
-  } finally {
-    clearTimeout(timeoutId);
   }
+
+  logServerEvent(
+    "error",
+    "supercook.upstream",
+    `SuperCook upstream failed on ${req.method} ${targetPath} with HTTP ${failure.responseStatus}`,
+    {
+      errorCode,
+      ...(failure.error !== undefined ? { error: failure.error } : {}),
+      metadata: {
+        method: req.method,
+        targetPath,
+        upstreamStatus: failure.upstreamStatus ?? null,
+        status: failure.responseStatus,
+        attempts: failure.attempts,
+        staleFallback: false,
+      },
+    },
+  );
+
+  if (failure.responseStatus === 504) {
+    return jsonError(
+      "Tempo limite excedido ao consultar o serviço de receitas. Tente novamente em instantes.",
+      504,
+    );
+  }
+
+  return jsonError(
+    "Serviço de receitas temporariamente indisponível. Tente novamente em instantes.",
+    502,
+  );
 };

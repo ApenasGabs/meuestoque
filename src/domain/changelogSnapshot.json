@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.59.2",
+    "date": "2027-01-01",
+    "features": [],
+    "fixes": [
+      "**recipes:** adiciona retry transitorio, stale fallback e log sanitizado de upstream em /api/supercook"
+    ]
+  },
+  {
     "version": "1.59.1",
     "date": "2027-01-01",
     "features": [],
@@ -171,14 +179,6 @@
     ],
     "fixes": [
       "🐛 aplica ajustes da revisão pré-portão (Refs [#142](https://github.com/ApenasGabs/meuestoque/issues/142))"
-    ]
-  },
-  {
-    "version": "1.46.6",
-    "date": "2026-12-23",
-    "features": [],
-    "fixes": [
-      "**e2e:** aguardar transição de validade antes de remover produto"
     ]
   }
 ]
