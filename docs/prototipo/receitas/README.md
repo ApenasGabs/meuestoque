@@ -2,7 +2,7 @@
 
 > **GitHub Issue:** [#171](https://github.com/ApenasGabs/meuestoque/issues/171) (Refs)  
 > **Paperclip:** APE-3160 · **Responsável:** Kraken Drafter (Trilha A — evolução)  
-> **FigCraft Hub:** https://design.apenasgabs.dev/files/e231e621-4aa9-4e0b-88d7-1f799cdc77ae (Kraken Studio / meuestoque)  
+> **FigCraft Hub:** https://design.apenasgabs.dev/files/cf068545-e9f0-412d-8034-f023e81edadf (Kraken Studio / meuestoque)  
 > **Arquivo local:** `o-que-cozinhar.figcraft`
 
 ## Objetivo
