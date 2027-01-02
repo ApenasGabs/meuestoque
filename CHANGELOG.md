@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.61.1](https://github.com/ApenasGabs/meuestoque/compare/v1.61.0...v1.61.1) (2027-01-02)
+
+### 🐛 Bug Fixes
+
+* **e2e:** 🐛 atualizar labels em auth-and-core-flow.spec.ts após ProductFormModal ([2860677](https://github.com/ApenasGabs/meuestoque/commit/2860677c76a0c4fa4e777abbe9de1d1cf10b898a))
+
 ## [1.61.0](https://github.com/ApenasGabs/meuestoque/compare/v1.60.1...v1.61.0) (2027-01-02)
 
 ### ✨ Features

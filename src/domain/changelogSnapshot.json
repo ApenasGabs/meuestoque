@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.61.1",
+    "date": "2027-01-02",
+    "features": [],
+    "fixes": [
+      "**e2e:** 🐛 atualizar labels em auth-and-core-flow.spec.ts após ProductFormModal"
+    ]
+  },
+  {
     "version": "1.61.0",
     "date": "2027-01-02",
     "features": [
@@ -171,13 +179,5 @@
       "✨ adiciona arquivamento em stock_items, RPCs e tools MCP (Refs [#151](https://github.com/ApenasGabs/meuestoque/issues/151))"
     ],
     "fixes": []
-  },
-  {
-    "version": "1.48.2",
-    "date": "2026-12-26",
-    "features": [],
-    "fixes": [
-      "🐛 refinar filtro de escopos internos, sufixos de PR e semver com pré-release (Refs [#146](https://github.com/ApenasGabs/meuestoque/issues/146))"
-    ]
   }
 ]
