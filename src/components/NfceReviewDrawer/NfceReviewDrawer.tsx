@@ -19,7 +19,10 @@ import type {
   MatchedReceiptItem,
   UnmatchedNotaItem,
 } from "../../domain/receiptMatcher";
+import { formatCompactUnit } from "../../domain/packEquivalence";
+import { extractStockProductIdentity } from "../../domain/stockProductIdentity";
 import type { Unit } from "../../types/inventory.types";
+import { TagOutlined } from "@ant-design/icons";
 
 export interface NfceFinalizePayload {
   purchaseDate: string;
@@ -36,6 +39,8 @@ export interface NfceFinalizePayload {
     unit: Unit;
     validityDate: string | null;
     naoAplicaValidade: boolean;
+    marca?: string | null;
+    baseProductName?: string | null;
   }[];
   newItemsToAdd: {
     name: string;
@@ -45,6 +50,8 @@ export interface NfceFinalizePayload {
     destination: PurchaseDestination;
     quantity: number;
     unit: Unit;
+    marca?: string | null;
+    baseProductName?: string | null;
   }[];
 }
 
@@ -129,6 +136,7 @@ const NfceReviewDrawerContent = ({
   const [destinationOverrides, setDestinationOverrides] = useState<
     Record<string, PurchaseDestination>
   >({});
+  const [brandOverrides, setBrandOverrides] = useState<Record<string, string>>({});
 
   const toggleMatch = (listItemId: string): void => {
     setDeselectedMatches((prev) => ({
@@ -242,6 +250,11 @@ const NfceReviewDrawerContent = ({
           m.product.categoryId,
           m.listItem.destination,
         );
+        const key = `match:${m.listItem.id}`;
+        const resolvedBrand =
+          brandOverrides[key] !== undefined
+            ? brandOverrides[key].trim() || null
+            : m.extractedBrand ?? null;
         return {
           listItemId: m.listItem.id,
           listItemName: m.product.name,
@@ -254,19 +267,26 @@ const NfceReviewDrawerContent = ({
           unit: m.proposedUnit,
           validityDate: m.preserveValidityDate,
           naoAplicaValidade: m.preserveNaoAplica,
+          ...(resolvedBrand ? { marca: resolvedBrand } : {}),
+          ...(m.baseProductName ? { baseProductName: m.baseProductName } : {}),
         };
       });
 
     const newItemsToAdd = matchResult.unmatchedNota
       .filter((u) => isNewItemSelected(u.notaItem.id))
       .map((u) => {
+        const key = `new:${u.notaItem.id}`;
         const discount = parseDiscountValue(
-          discountDrafts[`new:${u.notaItem.id}`],
+          discountDrafts[key],
           u.proposedPrice,
         );
         const netTotal = roundMoney(Math.max(0, u.proposedPrice - discount));
         const netUnit = u.proposedQuantity > 0 ? roundMoney(netTotal / u.proposedQuantity) : netTotal;
-        const destination = getItemDestination(`new:${u.notaItem.id}`, "Outros", "stock");
+        const destination = getItemDestination(key, "Outros", "stock");
+        const resolvedBrand =
+          brandOverrides[key] !== undefined
+            ? brandOverrides[key].trim() || null
+            : u.extractedBrand ?? null;
         return {
           name: u.notaItem.descricao,
           unitPrice: netUnit,
@@ -275,6 +295,8 @@ const NfceReviewDrawerContent = ({
           destination,
           quantity: u.proposedQuantity,
           unit: u.proposedUnit,
+          ...(resolvedBrand ? { marca: resolvedBrand } : {}),
+          ...(u.baseProductName ? { baseProductName: u.baseProductName } : {}),
         };
       });
 
@@ -314,7 +336,7 @@ const NfceReviewDrawerContent = ({
               <div className="text-xs text-base-content/60 uppercase font-semibold">
                 Valor a Pagar
               </div>
-              <div className="text-2xl font-black text-primary tabular-nums">
+              <div className="text-2xl font-black primary-soft-text tabular-nums">
                 {parsedDoc.total.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
               </div>
             </div>
@@ -363,7 +385,7 @@ const NfceReviewDrawerContent = ({
                     size="sm"
                     onClick={handleDistributeDiscount}
                     data-testid="nfce-distribute-discount-button"
-                    className="shrink-0"
+                    className="shrink-0 min-h-11 sm:min-h-8"
                   >
                     Ratear desconto
                   </Button>
@@ -402,6 +424,14 @@ const NfceReviewDrawerContent = ({
                   m.product.categoryId,
                   m.listItem.destination,
                 );
+                const resolvedIdentity = extractStockProductIdentity(
+                  m.notaItem.descricao,
+                  brandOverrides[key] ?? m.extractedBrand,
+                );
+                const displayBrand =
+                  brandOverrides[key] !== undefined
+                    ? brandOverrides[key]
+                    : (m.extractedBrand ?? resolvedIdentity.brand ?? "");
                 return (
                   <div
                     key={m.listItem.id}
@@ -421,15 +451,29 @@ const NfceReviewDrawerContent = ({
                           data-testid={`checkbox-match-${m.listItem.id}`}
                         />
                         <div className="truncate">
-                          <div className="font-semibold text-sm text-base-content truncate">
-                            {m.product.name}
-                          </div>
-                          <div className="text-xs text-base-content/50 truncate">
+                          <div className="text-xs text-base-content/60 truncate">
                             Cupom: {m.notaItem.descricao}
                           </div>
+                          <div className="font-semibold text-sm text-base-content truncate">
+                            {m.baseProductName || m.product.name}
+                          </div>
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            {displayBrand.trim() && (
+                              <span
+                                className="inline-flex items-center gap-1 text-xs primary-soft-surface border px-2 py-0.5 rounded-full font-medium"
+                                data-testid={`nfce-match-brand-badge-${m.listItem.id}`}
+                              >
+                                <TagOutlined className="text-[10px]" aria-hidden="true" />
+                                <span>{`Marca: ${displayBrand.trim()}`}</span>
+                              </span>
+                            )}
+                            {resolvedIdentity.size && (
+                              <span className="text-xs bg-success/10 recipe-success-text px-2 py-0.5 rounded-full font-medium tabular-nums">
+                                {`${m.proposedQuantity} pct × ${resolvedIdentity.size.value} ${formatCompactUnit(resolvedIdentity.size.unit)}`}
+                              </span>
+                            )}
                             {m.preserveValidityDate ? (
-                              <span className="text-xs bg-primary/10 text-primary px-1.5 py-0.5 rounded-sm font-medium">
+                              <span className="text-xs primary-soft-surface border px-1.5 py-0.5 rounded-sm font-medium">
                                 Validade: {formatIsoDateToPtBr(m.preserveValidityDate)}
                               </span>
                             ) : m.preserveNaoAplica ? (
@@ -461,6 +505,20 @@ const NfceReviewDrawerContent = ({
 
                     {isChecked && (
                       <div className="flex flex-wrap items-center gap-2 sm:pl-7 pt-2 border-t border-base-300/50">
+                        <label className="flex items-center gap-1.5 text-xs text-base-content/70">
+                          <span>Marca</span>
+                          <input
+                            type="text"
+                            placeholder="Opcional"
+                            aria-label={`Marca para ${m.product.name}`}
+                            className="input input-bordered min-h-11 h-11 sm:min-h-7 sm:h-7 sm:text-xs w-28"
+                            value={displayBrand}
+                            onChange={(e) =>
+                              setBrandOverrides((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                            data-testid={`nfce-item-brand-${m.listItem.id}`}
+                          />
+                        </label>
                         <label className="flex items-center gap-1.5 text-xs text-base-content/70">
                           <span>Desc. R$</span>
                           <input
@@ -527,6 +585,14 @@ const NfceReviewDrawerContent = ({
                 const discount = parseDiscountValue(discountDrafts[key], u.proposedPrice);
                 const netPrice = roundMoney(Math.max(0, u.proposedPrice - discount));
                 const destination = getItemDestination(key, "Outros", "stock");
+                const resolvedIdentity = extractStockProductIdentity(
+                  u.notaItem.descricao,
+                  brandOverrides[key] ?? u.extractedBrand,
+                );
+                const displayBrand =
+                  brandOverrides[key] !== undefined
+                    ? brandOverrides[key]
+                    : (u.extractedBrand ?? resolvedIdentity.brand ?? "");
                 return (
                   <div
                     key={u.notaItem.id}
@@ -546,11 +612,30 @@ const NfceReviewDrawerContent = ({
                           data-testid={`checkbox-new-${u.notaItem.id}`}
                         />
                         <div className="truncate">
-                          <div className="font-semibold text-sm text-base-content truncate">
-                            {u.notaItem.descricao}
+                          <div className="text-xs text-base-content/60 truncate">
+                            Cupom: {u.notaItem.descricao}
                           </div>
-                          <div className="text-xs text-base-content/50">
-                            {u.proposedQuantity} {u.proposedUnit} • Cód: {u.notaItem.codigo}
+                          <div className="font-semibold text-sm text-base-content truncate">
+                            {u.baseProductName || u.notaItem.descricao}
+                          </div>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            {displayBrand.trim() && (
+                              <span
+                                className="inline-flex items-center gap-1 text-xs primary-soft-surface border px-2 py-0.5 rounded-full font-medium"
+                                data-testid={`nfce-new-brand-badge-${u.notaItem.id}`}
+                              >
+                                <TagOutlined className="text-[10px]" aria-hidden="true" />
+                                <span>{`Marca: ${displayBrand.trim()}`}</span>
+                              </span>
+                            )}
+                            {resolvedIdentity.size && (
+                              <span className="text-xs bg-success/10 recipe-success-text px-2 py-0.5 rounded-full font-medium tabular-nums">
+                                {`${u.proposedQuantity} pct × ${resolvedIdentity.size.value} ${formatCompactUnit(resolvedIdentity.size.unit)}`}
+                              </span>
+                            )}
+                            <span className="text-xs text-base-content/50">
+                              {u.proposedQuantity} {u.proposedUnit} • Cód: {u.notaItem.codigo}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -568,6 +653,20 @@ const NfceReviewDrawerContent = ({
 
                     {isChecked && (
                       <div className="flex flex-wrap items-center gap-2 sm:pl-7 pt-2 border-t border-base-300/50">
+                        <label className="flex items-center gap-1.5 text-xs text-base-content/70">
+                          <span>Marca</span>
+                          <input
+                            type="text"
+                            placeholder="Opcional"
+                            aria-label={`Marca para ${u.notaItem.descricao}`}
+                            className="input input-bordered min-h-11 h-11 sm:min-h-7 sm:h-7 sm:text-xs w-28"
+                            value={displayBrand}
+                            onChange={(e) =>
+                              setBrandOverrides((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                            data-testid={`nfce-new-item-brand-${u.notaItem.id}`}
+                          />
+                        </label>
                         <label className="flex items-center gap-1.5 text-xs text-base-content/70">
                           <span>Desc. R$</span>
                           <input

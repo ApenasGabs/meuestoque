@@ -14,6 +14,8 @@ vi.mock("../../lib/webData", async () => {
   return {
     ...actual,
     getStockItems: vi.fn(),
+    getStockLotsByStockItems: vi.fn().mockResolvedValue([]),
+    getStockLotsByStockItem: vi.fn().mockResolvedValue([]),
     upsertStockItem: vi.fn(),
     recordStockMovement: vi.fn(),
     setStockItemInShoppingList: vi.fn(),

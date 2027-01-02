@@ -193,4 +193,51 @@ describe("ProductFormModal - Alarme de Preço", () => {
     fireEvent.change(screen.getByTestId("product-quantity"), { target: { value: "0" } });
     expect(screen.queryByTestId("product-form-expiry-badge")).not.toBeInTheDocument();
   });
+
+  it("permite cadastrar produto base sem marca com lote inicial opcional e embalagem (2 pct × 5 kg = 10 kg)", () => {
+    const onSave = vi.fn();
+
+    render(
+      <ProductFormModal
+        open={true}
+        product={null}
+        categories={[{ id: "cat-1", name: "Grãos", order: 0 }]}
+        onClose={vi.fn()}
+        onSave={onSave}
+        onAddCategory={() => "cat-1"}
+      />,
+    );
+
+    expect(screen.queryByText(/marca_preferida|Marca preferida/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Embalagem (Rendimento)")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("product-name"), {
+      target: { value: "Arroz Tipo 1" },
+    });
+    fireEvent.change(screen.getByTestId("product-unit"), { target: { value: "Kg" } });
+    fireEvent.change(screen.getByTestId("product-min"), { target: { value: "5" } });
+    fireEvent.change(screen.getByTestId("product-lot-brand"), { target: { value: "Camil" } });
+    fireEvent.change(screen.getByTestId("product-quantity"), { target: { value: "2" } });
+    fireEvent.change(screen.getByTestId("product-pack-size"), { target: { value: "5" } });
+
+    expect(screen.getByTestId("product-lot-total-preview")).toHaveTextContent(
+      "Total: 10 kg · 2 pct de 5 kg",
+    );
+
+    fireEvent.click(screen.getByTestId("product-save-button"));
+
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Arroz Tipo 1",
+        quantity: 10,
+        minStock: 5,
+        unit: "Kg",
+        packSize: 5,
+        packUnit: "Kg",
+        packLabel: "pct",
+        brand: "Camil",
+      }),
+      undefined,
+    );
+  });
 });

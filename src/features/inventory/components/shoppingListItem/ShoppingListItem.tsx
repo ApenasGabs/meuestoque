@@ -15,7 +15,8 @@ import {
 } from "../../../../domain/purchaseDestination";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import type { InventoryProduct, InventoryShoppingListItem } from "../../types";
-import { BellFilled, BellOutlined, InboxOutlined } from "@ant-design/icons";
+import { BellFilled, BellOutlined, InboxOutlined, TagOutlined } from "@ant-design/icons";
+import { formatCompactUnit } from "../../../../domain/packEquivalence";
 
 import { UNITS } from "../../../../types/inventory.types";
 import type { Unit } from "../../../../types/inventory.types";
@@ -34,6 +35,7 @@ interface ShoppingListItemProps {
   onUpdateValidityDate?: (id: string, date: string | null, naoAplica?: boolean) => void;
   onUpdatePackSize?: (id: string, packLabel: string | null, packSize: number | null, packUnit: string | null) => void;
   onUpdateName?: (id: string, name: string) => void;
+  onUpdateBrand?: (id: string, marca: string | null) => void;
   onUpdateDestination?: (id: string, destination: PurchaseDestination) => void;
   priceAlarm?: PriceAlarm | null;
   onConfigureAlarm?: (item: InventoryShoppingListItem, product: InventoryProduct) => void;
@@ -74,6 +76,7 @@ export const ShoppingListItem = memo(({
   onUpdateValidityDate,
   onUpdatePackSize,
   onUpdateName,
+  onUpdateBrand,
   onUpdateDestination,
   priceAlarm = null,
   onConfigureAlarm,
@@ -131,6 +134,23 @@ export const ShoppingListItem = memo(({
     setPrevQuantity(item.quantity);
     setQuantityDraft(String(item.quantity));
   }
+
+  // ── Brand draft ──
+  const [prevBrand, setPrevBrand] = useState(item.marca ?? "");
+  const [brandDraft, setBrandDraft] = useState(item.marca ?? "");
+  if ((item.marca ?? "") !== prevBrand) {
+    setPrevBrand(item.marca ?? "");
+    setBrandDraft(item.marca ?? "");
+  }
+
+  const handleBrandBlur = (): void => {
+    if (!onUpdateBrand) return;
+    const trimmed = brandDraft.trim();
+    const currentBrand = (item.marca ?? "").trim();
+    if (trimmed !== currentBrand) {
+      onUpdateBrand(item.id, trimmed || null);
+    }
+  };
 
   // ── Price draft — source depends on current mode ──
   const priceSource =
@@ -305,8 +325,8 @@ export const ShoppingListItem = memo(({
           }
         }}
       >
-        {/* Linha 1: Checkbox + Nome + Info compacta (mobile) + Expand/Lixeira */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* Linha 1: Checkbox + Nome + Info compacta (mobile) + Expand/Acoes */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2">
           {listBulk ? (
             <Checkbox
               checked={selected}
@@ -326,7 +346,7 @@ export const ShoppingListItem = memo(({
           )}
 
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
               {isEditingName ? (
                 <div
                   className="flex items-center gap-1 w-full max-w-xs"
@@ -337,7 +357,7 @@ export const ShoppingListItem = memo(({
                     onChange={(e) => setNameDraft(e.target.value)}
                     onKeyDown={handleNameKeyDown}
                     onBlur={handleNameSave}
-                    className="input input-bordered input-xs h-7 text-sm font-medium w-full"
+                    className="input input-bordered input-xs h-11 min-h-11 sm:h-7 sm:min-h-0 text-sm font-medium w-full"
                     data-testid="shopping-item-name-input"
                     aria-label="Editar nome do produto"
                     autoFocus
@@ -348,7 +368,7 @@ export const ShoppingListItem = memo(({
                       e.preventDefault();
                       handleNameSave();
                     }}
-                    className="btn btn-ghost btn-xs text-success p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0"
+                    className="btn btn-ghost btn-xs text-success p-1 min-h-11 min-w-11 h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 shrink-0"
                     title="Salvar"
                     aria-label="Salvar nome"
                     data-testid="save-item-name-button"
@@ -361,7 +381,7 @@ export const ShoppingListItem = memo(({
                       e.preventDefault();
                       handleNameCancel();
                     }}
-                    className="btn btn-ghost btn-xs text-error p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0"
+                    className="btn btn-ghost btn-xs text-error p-1 min-h-11 min-w-11 h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 shrink-0"
                     title="Cancelar"
                     aria-label="Cancelar edicao"
                     data-testid="cancel-item-name-button"
@@ -372,28 +392,22 @@ export const ShoppingListItem = memo(({
               ) : (
                 <>
                   <span
-                    className={`text-sm font-medium break-words line-clamp-2 sm:truncate min-w-0 ${item.checked ? "line-through text-base-content/70" : ""}`}
+                    className={`text-sm font-semibold sm:font-medium break-words min-w-0 ${item.checked ? "line-through text-base-content/70" : ""}`}
                     title={product.name}
                     data-testid={`shopping-item-name-${item.id}`}
                   >
                     {product.name}
                   </span>
-                  {Boolean(onUpdateName) && !listBulk && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleStartEditName();
-                      }}
-                      className="btn btn-ghost btn-xs p-0.5 min-h-11 h-11 w-9 sm:min-h-0 sm:h-6 sm:w-6 opacity-50 hover:opacity-100 shrink-0"
-                      title="Editar nome"
-                      aria-label={`Editar nome de ${product.name}`}
-                      data-testid={`edit-item-name-${item.id}`}
+                  {item.marca && (
+                    <Badge
+                      variant="default"
+                      size="sm"
+                      className="gap-1 shrink-0 primary-soft-surface border"
+                      data-testid={`shopping-item-brand-badge-${item.id}`}
                     >
-                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                      </svg>
-                    </button>
+                      <TagOutlined className="text-[10px]" aria-hidden="true" />
+                      <span>{item.marca}</span>
+                    </Badge>
                   )}
                 </>
               )}
@@ -449,7 +463,10 @@ export const ShoppingListItem = memo(({
               {!isExpanded && (
                 <>
                   <span className="text-xs text-base-content/70 tabular-nums">
-                    {formatDecimalPtBr(item.quantity)} {baseUnit}
+                    {formatDecimalPtBr(item.quantity)} {formatCompactUnit(baseUnit)}
+                    {item.packSize != null && item.packSize > 0
+                      ? ` · × ${formatDecimalPtBr(item.packSize)} ${formatCompactUnit(item.packUnit ?? baseUnit)} = ${formatDecimalPtBr(item.quantity * item.packSize)} ${formatCompactUnit(item.packUnit ?? baseUnit)}`
+                      : ""}
                   </span>
                   {item.pricePerUnit != null ? (
                     <span className="text-xs text-base-content/75 tabular-nums">
@@ -472,89 +489,141 @@ export const ShoppingListItem = memo(({
             </div>
           </div>
 
-          {onToggleUrgent && !listBulk && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleUrgent(item.id);
-              }}
-              aria-pressed={isUrgent}
-              aria-label={
-                isUrgent
-                  ? `Remover urgência de ${product.name}`
-                  : `Marcar ${product.name} como urgente`
-              }
-              title={isUrgent ? "Remover urgência" : "Marcar como urgente"}
-              data-testid={`shopping-item-urgent-${item.id}`}
-              className={`btn btn-xs p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0 font-bold hidden sm:inline-flex ${
-                isUrgent
-                  ? "border border-error bg-error/10 text-error hover:bg-error/20"
-                  : "btn-ghost text-base-content/50 hover:text-error"
-              }`}
-            >
-              !
-            </button>
-          )}
-
-          {onConfigureAlarm && !listBulk && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onConfigureAlarm(item, product);
-              }}
-              className={`btn btn-ghost btn-xs p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0 ${
-                priceAlarm?.active
-                  ? isPriceBelowTarget(
-                      priceAlarm.lastCheckedPrice ?? item.pricePerUnit ?? item.price ?? null,
-                      priceAlarm.targetPrice,
-                    )
-                    ? "text-success"
-                    : "text-warning"
-                  : "text-base-content/50 hover:text-primary"
-              }`}
-              title="Alarme de preço"
-              aria-label={`Configurar alarme de preço para ${product.name}`}
-              data-testid={`shopping-item-alarm-${item.id}`}
-            >
-              {priceAlarm?.active ? <BellFilled /> : <BellOutlined />}
-            </button>
-          )}
-
-          {/* Mobile: botao expandir */}
+          {/* Mobile: botao expandir (mantido na 1a linha junto ao titulo) */}
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); setIsExpanded(!isExpanded); }}
-            className="btn btn-ghost btn-xs p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0 sm:hidden"
+            className="btn btn-ghost btn-xs p-1 min-h-11 min-w-11 h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 shrink-0 sm:hidden"
             aria-label={isExpanded ? "Recolher" : "Expandir"}
           >
-            <svg 
-              className={`w-4 h-4 text-base-content/40 transition-transform ${isExpanded ? "rotate-180" : ""}`} 
-              fill="none" 
-              stroke="currentColor" 
+            <svg
+              className={`w-4 h-4 text-base-content/50 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+              fill="none"
+              stroke="currentColor"
               viewBox="0 0 24 24"
             >
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
             </svg>
           </button>
 
-          {/* Botao lixeira - sempre visivel no desktop, visivel no mobile quando expandido */}
-          <button
-            type="button"
-            onClick={() => onRemove(item.id)}
-            data-testid="remove-item-button"
-            className={`btn btn-ghost btn-xs p-1 min-h-11 h-11 w-11 sm:min-h-0 sm:h-6 sm:w-6 shrink-0 ${isExpanded ? "inline-flex" : "hidden sm:inline-flex"}`}
-            title="Excluir"
+          {/* Acoes secundarias: inline no desktop; visiveis no mobile em barra propria ao expandir */}
+          <div
+            className={`${isExpanded ? "flex" : "hidden sm:flex"} basis-full sm:basis-auto items-center justify-end gap-1 sm:gap-1.5 shrink-0`}
           >
-            <svg className="w-4 h-4 text-base-content/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>
-          </button>
+            {Boolean(onUpdateName) && !listBulk && !isEditingName && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleStartEditName();
+                }}
+                className="btn btn-ghost btn-xs p-1 min-h-11 min-w-11 h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 opacity-65 hover:opacity-100 shrink-0"
+                title="Editar nome"
+                aria-label={`Editar nome de ${product.name}`}
+                data-testid={`edit-item-name-${item.id}`}
+              >
+                <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                </svg>
+              </button>
+            )}
+
+            {onToggleUrgent && !listBulk && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleUrgent(item.id);
+                }}
+                aria-pressed={isUrgent}
+                aria-label={
+                  isUrgent
+                    ? `Remover urgência de ${product.name}`
+                    : `Marcar ${product.name} como urgente`
+                }
+                title={isUrgent ? "Remover urgência" : "Marcar como urgente"}
+                data-testid={`shopping-item-urgent-${item.id}`}
+                className={`btn btn-xs p-1 min-h-11 min-w-11 h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 shrink-0 font-bold hidden sm:inline-flex ${
+                  isUrgent
+                    ? "border border-error bg-error/10 text-error hover:bg-error/20"
+                    : "btn-ghost text-base-content/50 hover:text-error"
+                }`}
+              >
+                !
+              </button>
+            )}
+
+            {onConfigureAlarm && !listBulk && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onConfigureAlarm(item, product);
+                }}
+                className={`btn btn-ghost btn-xs p-1 min-h-11 min-w-11 h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 shrink-0 ${
+                  priceAlarm?.active
+                    ? isPriceBelowTarget(
+                        priceAlarm.lastCheckedPrice ?? item.pricePerUnit ?? item.price ?? null,
+                        priceAlarm.targetPrice,
+                      )
+                      ? "text-success"
+                      : "text-warning"
+                    : "text-base-content/60 hover:text-primary"
+                }`}
+                title="Alarme de preço"
+                aria-label={`Configurar alarme de preço para ${product.name}`}
+                data-testid={`shopping-item-alarm-${item.id}`}
+              >
+                {priceAlarm?.active ? <BellFilled /> : <BellOutlined />}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onRemove(item.id)}
+              data-testid="remove-item-button"
+              className="btn btn-ghost btn-xs p-1 min-h-11 min-w-11 h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 shrink-0"
+              title="Excluir"
+              aria-label={`Excluir ${product.name}`}
+            >
+              <svg className="w-4 h-4 text-base-content/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         {/* Linha 2: Controles - sempre visivel no desktop, apenas quando expandido no mobile */}
-        <div className={`flex items-center gap-1.5 flex-wrap mt-2 ml-6 sm:ml-7 ${isExpanded ? "" : "hidden sm:flex"}`}>
+        <div className={`flex flex-col gap-2 mt-2 ml-6 sm:ml-7 ${isExpanded ? "" : "hidden sm:flex"}`}>
+          {onUpdateBrand && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+              <label
+                htmlFor={`shopping-item-brand-${item.id}`}
+                className="text-xs font-medium text-base-content/70 shrink-0"
+              >
+                Marca (opcional)
+              </label>
+              <input
+                id={`shopping-item-brand-${item.id}`}
+                value={brandDraft}
+                onChange={(e) => setBrandDraft(e.target.value)}
+                onBlur={handleBrandBlur}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleBrandBlur();
+                    e.currentTarget.blur();
+                  }
+                }}
+                onClick={(e) => e.stopPropagation()}
+                placeholder="Ex: Camil, Rosalito..."
+                aria-label={`Marca de ${product.name}`}
+                data-testid={`shopping-item-brand-input-${item.id}`}
+                className="input input-bordered input-sm w-full sm:max-w-xs h-11 min-h-11 sm:h-7 sm:min-h-7 text-xs"
+              />
+            </div>
+          )}
+          <div className="flex items-center gap-1.5 flex-wrap">
           {/* Qtd + unidade */}
           <div className="flex items-center gap-1 shrink-0">
             <span className="text-[10px] uppercase font-bold text-base-content/70">Qtd</span>
@@ -711,6 +780,7 @@ export const ShoppingListItem = memo(({
               </select>
             </div>
           )}
+          </div>
         </div>
 
         {/* Badges de validade pre-definida (abaixo da barra, so se tiver) - visivel apenas quando expandido no mobile */}

@@ -33,6 +33,7 @@ export const StockPageNew = (): ReactElement => {
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannedProductId, setScannedProductId] = useState<string | null>(null);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const canUseCamera = typeof window !== "undefined" && window.isSecureContext;
 
   const {
@@ -48,6 +49,8 @@ export const StockPageNew = (): ReactElement => {
     unarchiveProduct,
     archiveProductsBulk,
     updateQuantity,
+    consumeLot,
+    mergeProducts,
     toggleInShoppingList,
     lastAutoAddedItemName,
   } = useInventoryFeatureWeb();
@@ -60,7 +63,15 @@ export const StockPageNew = (): ReactElement => {
       return;
     }
 
-    void fetchItems(groupId, { includeArchived: true });
+    let cancelled = false;
+    void fetchItems(groupId, { includeArchived: true }).finally(() => {
+      if (!cancelled) {
+        setHasLoadedOnce(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [groupId, fetchItems, navigate]);
 
   const storeItems = useStockStore((state) => state.items);
@@ -193,7 +204,7 @@ export const StockPageNew = (): ReactElement => {
     return <Alert type="warning">Selecione um grupo para continuar</Alert>;
   }
 
-  if (loading) {
+  if (loading && !hasLoadedOnce && products.length === 0 && archivedProducts.length === 0) {
     return (
       <div className="bg-base-200 flex items-center justify-center py-24">
         <div className="loading loading-spinner loading-md text-primary" />
@@ -240,6 +251,28 @@ export const StockPageNew = (): ReactElement => {
           onArchiveProduct={handleArchiveProduct}
           onRestoreProduct={handleRestoreProduct}
           onConsumeProduct={(product, portions) => void handleConsumeProduct(product, portions)}
+          onConsumeLot={(product, lot, amount) => {
+            void consumeLot(product.id, lot.id, amount).then(() => {
+              const brandLabel = lot.marca?.trim() ? ` (${lot.marca.trim()})` : "";
+              setToast({
+                message: `Baixado -${amount} ${product.unit ?? "un"} de ${product.name}${brandLabel}.`,
+                type: "success",
+              });
+            }).catch((err) => {
+              setToast({
+                message: err instanceof Error ? err.message : "Falha ao baixar lote",
+                type: "error",
+              });
+            });
+          }}
+          onMergeDuplicates={async (input) => {
+            const res = await mergeProducts(input);
+            setToast({
+              message: `${res.target_nome} consolidado com lotes preservados!`,
+              type: "success",
+            });
+            return res;
+          }}
           onAddToShoppingList={handleAddToShoppingList}
           onAddCategory={handleAddCategory}
           priceAlarms={groupAlarms}

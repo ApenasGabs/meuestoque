@@ -304,4 +304,163 @@ describe("StockView - Preferencias configuraveis de alerta de validade", () => {
 
     fireEvent.click(screen.getByTestId("filter-expiring"));
   });
+
+  it("filtra por marca nos lotes, mantém 0 alertas quando saldo consolidado é positivo e abre assistente Unificar marcas", async () => {
+    const onMergeDuplicates = vi.fn().mockResolvedValue({
+      target_item_id: "arroz-camil",
+      target_nome: "Arroz Tipo 1",
+      merged_source_ids: ["arroz-namorado"],
+      transferred_lots_count: 2,
+      final_quantity: 10,
+      final_min_quantity: 2,
+    });
+    const legacyProducts: InventoryProduct[] = [
+      {
+        id: "arroz-camil",
+        name: "Arroz Tipo 1 Camil 5kg",
+        quantity: 5,
+        minStock: 2,
+        categoryId: "Grãos",
+        unit: "Kg",
+        packSize: 5,
+        packLabel: "pct",
+        validityDate: "2027-08-01",
+        needsValidity: false,
+        lots: [
+          {
+            id: "lot-1",
+            stock_item_id: "arroz-camil",
+            source_list_item_id: null,
+            quantidade_inicial: 5,
+            quantidade_restante: 5,
+            unidade: "Kg",
+            custo_total: 29.9,
+            custo_unitario: 5.98,
+            fator_consumo: null,
+            data_compra: "2027-01-01",
+            data_validade: "2027-08-01",
+            created_by: null,
+            created_at: "2027-01-01T10:00:00Z",
+            marca: "Camil",
+            pack_size: 5,
+            pack_unit: "Kg",
+            pack_label: "pct",
+          },
+        ],
+      },
+      {
+        id: "arroz-namorado",
+        name: "Arroz Tipo 1 Namorado 5kg",
+        quantity: 5,
+        minStock: 2,
+        categoryId: "Grãos",
+        unit: "Kg",
+        packSize: 5,
+        packLabel: "pct",
+        validityDate: "2027-09-01",
+        needsValidity: false,
+      },
+    ];
+
+    render(
+      <MemoryRouter>
+        <StockView
+          products={legacyProducts}
+          categories={[{ id: "Grãos", name: "Grãos", order: 0 }]}
+          search=""
+          filters={[]}
+          onSearchChange={vi.fn()}
+          onToggleFilter={vi.fn()}
+          onClearFilters={vi.fn()}
+          onAddProduct={vi.fn()}
+          onUpdateProduct={vi.fn()}
+          onRemoveProduct={vi.fn()}
+          onMergeDuplicates={onMergeDuplicates}
+          onAddToShoppingList={vi.fn()}
+          onAddCategory={() => "Grãos"}
+        />
+      </MemoryRouter>,
+    );
+
+    const mergeBtn = screen.getByTestId("open-merge-assistant-button");
+    expect(mergeBtn).toHaveTextContent("Unificar marcas (1)");
+
+    fireEvent.click(mergeBtn);
+    expect(screen.getByTestId("merge-by-brand-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("merge-modal-confirm-button"));
+
+    await waitFor(() => {
+      expect(onMergeDuplicates).toHaveBeenCalledWith({
+        targetItemId: "arroz-camil",
+        sourceItemIds: ["arroz-namorado"],
+        sumQuantities: true,
+        targetName: "Arroz Tipo 1",
+      });
+    });
+  });
+
+  it("busca produto pelo nome da marca contida nos lotes", () => {
+    const arrozComLotes: InventoryProduct[] = [
+      {
+        id: "arroz-1",
+        name: "Arroz Tipo 1",
+        quantity: 5,
+        minStock: 1,
+        categoryId: "Grãos",
+        unit: "Kg",
+        validityDate: "2027-08-01",
+        needsValidity: false,
+        lots: [
+          {
+            id: "lot-rosalito",
+            stock_item_id: "arroz-1",
+            source_list_item_id: null,
+            quantidade_inicial: 5,
+            quantidade_restante: 5,
+            unidade: "Kg",
+            custo_total: 28,
+            custo_unitario: 5.6,
+            fator_consumo: null,
+            data_compra: "2027-01-01",
+            data_validade: "2027-08-01",
+            created_by: null,
+            created_at: "2027-01-01T10:00:00Z",
+            marca: "Namorado",
+          },
+        ],
+      },
+      {
+        id: "feijao-1",
+        name: "Feijão Preto",
+        quantity: 3,
+        minStock: 1,
+        categoryId: "Grãos",
+        unit: "Kg",
+        validityDate: "2027-08-01",
+        needsValidity: false,
+      },
+    ];
+
+    render(
+      <MemoryRouter>
+        <StockView
+          products={arrozComLotes}
+          categories={[{ id: "Grãos", name: "Grãos", order: 0 }]}
+          search="Namorado"
+          filters={[]}
+          onSearchChange={vi.fn()}
+          onToggleFilter={vi.fn()}
+          onClearFilters={vi.fn()}
+          onAddProduct={vi.fn()}
+          onUpdateProduct={vi.fn()}
+          onRemoveProduct={vi.fn()}
+          onAddToShoppingList={vi.fn()}
+          onAddCategory={() => "Grãos"}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Arroz Tipo 1")).toBeInTheDocument();
+    expect(screen.queryByText("Feijão Preto")).not.toBeInTheDocument();
+  });
 });

@@ -25,6 +25,10 @@ import {
   type PurchaseDestination,
 } from "../domain/purchaseDestination";
 import {
+  extractStockProductIdentity,
+  isSameStockBaseProduct,
+} from "../domain/stockProductIdentity";
+import {
   applyPendingListMutations,
   getCachedListItems,
   mutateListAddItem,
@@ -32,6 +36,7 @@ import {
   mutateListDeleteItemsBulk,
   mutateListTogglePurchased,
   mutateListToggleUrgent,
+  mutateListUpdateMarca,
   mutateListUpdateName,
   mutateListUpdatePackSize,
   mutateListUpdatePrice,
@@ -302,6 +307,8 @@ export const ListPageNew = (): ReactElement => {
           productId: `list-${item.id}`,
           quantity: parsed.quantity,
           checked: item.comprado,
+          marca: item.marca ?? null,
+          produtoBase: item.produto_base ?? null,
           price: item.preco,
           isPriceStale: item.preco !== null && isPriceOlderThan30Days(item.criado_em),
           pricePerUnit: item.preco_unitario,
@@ -326,7 +333,7 @@ export const ListPageNew = (): ReactElement => {
 
         return {
           id: `list-${item.id}`,
-          name: item.nome,
+          name: item.marca && item.produto_base ? item.produto_base : item.nome,
           quantity: parsed.quantity,
           minStock: 0,
           unit: parsed.unit,
@@ -354,6 +361,7 @@ export const ListPageNew = (): ReactElement => {
   const handleSmartAdd = useCallback(
     async (payload: {
       name: string;
+      brand?: string | null;
       quantity: number;
       unit: string;
       price: number | null;
@@ -373,8 +381,12 @@ export const ListPageNew = (): ReactElement => {
         return;
       }
 
-      const matchedStockItem = stockItems.find(
-        (item) => item.nome.trim().toLowerCase() === itemName.toLowerCase(),
+      const explicitBrand = payload.brand?.trim() || null;
+      const identity = extractStockProductIdentity(itemName, explicitBrand);
+      const baseDisplayName = explicitBrand ? identity.baseProduct || itemName : itemName;
+
+      const matchedStockItem = stockItems.find((item) =>
+        isSameStockBaseProduct(item.nome, baseDisplayName),
       );
       const quantityLabel = `${payload.quantity} ${payload.unit}`;
 
@@ -384,7 +396,9 @@ export const ListPageNew = (): ReactElement => {
       try {
         const { item: addedItem, synced } = await mutateListAddItem({
           listId,
-          nome: itemName,
+          nome: baseDisplayName,
+          marca: explicitBrand,
+          produtoBase: identity.baseProduct || baseDisplayName,
           quantidade: quantityLabel,
           categoria: payload.category || matchedStockItem?.categoria || "Outros",
           price: payload.price,
@@ -597,20 +611,49 @@ export const ListPageNew = (): ReactElement => {
     [listId, refreshItems],
   );
 
+  const handleUpdateItemBrand = useCallback(
+    async (itemId: string, marca: string | null): Promise<void> => {
+      if (!listId) return;
+
+      const normalizedBrand = marca?.trim() || null;
+      const previous = shoppingItemsRef.current;
+
+      setShoppingItems((prev) =>
+        prev.map((item) => (item.id === itemId ? { ...item, marca: normalizedBrand } : item)),
+      );
+      setError(null);
+
+      try {
+        await mutateListUpdateMarca(itemId, normalizedBrand);
+      } catch (updateError) {
+        setShoppingItems(previous);
+        setError(
+          updateError instanceof Error
+            ? updateError.message
+            : "Falha ao atualizar marca do item",
+        );
+      }
+    },
+    [listId],
+  );
+
+  const fireUpdateItemBrand = useCallback(
+    (id: string, marca: string | null): void => {
+      void handleUpdateItemBrand(id, marca);
+    },
+    [handleUpdateItemBrand],
+  );
+
   const handleGenerateSmartList = useCallback(async (): Promise<void> => {
     if (!listId) return;
 
-    const listKeys = new Set(
-      shoppingItemsRef.current.map((item) => {
-        const parsed = parseListQuantity(item.quantidade);
-        return `${item.nome.trim().toLowerCase()}::${parsed.unit.toLowerCase()}`;
-      }),
-    );
-
     const candidates = stockItems.filter((item) => item.quantidade <= item.quantidade_minima);
-    const missingItems = candidates.filter((item) => {
-      const key = `${item.nome.trim().toLowerCase()}::${(item.unidade || "un").toLowerCase()}`;
-      return !listKeys.has(key);
+    const missingItems = candidates.filter((stockItem) => {
+      const stockBase = extractStockProductIdentity(stockItem.nome).baseProduct || stockItem.nome;
+      return !shoppingItemsRef.current.some((listItem) => {
+        const listBase = listItem.produto_base || listItem.nome;
+        return isSameStockBaseProduct(listBase, stockBase);
+      });
     });
 
     if (missingItems.length === 0) {
@@ -625,10 +668,13 @@ export const ListPageNew = (): ReactElement => {
       await Promise.all(
         missingItems.map((item) => {
           const neededQuantity = Math.max(item.quantidade_minima - item.quantidade, 1);
+          const baseName = extractStockProductIdentity(item.nome).baseProduct || item.nome;
 
           return mutateListAddItem({
             listId,
-            nome: item.nome,
+            nome: baseName,
+            marca: null,
+            produtoBase: baseName,
             quantidade: `${neededQuantity} ${item.unidade || "un"}`,
             categoria: item.categoria || "Outros",
             createdBy: userId,
@@ -645,7 +691,7 @@ export const ListPageNew = (): ReactElement => {
     } finally {
       setSaving(false);
     }
-  }, [listId, parseListQuantity, refreshItems, stockItems, userId]);
+  }, [listId, refreshItems, stockItems, userId]);
 
   const handleUpdateItemPrice = useCallback(
     async (itemId: string, value: number | null): Promise<void> => {
@@ -1060,15 +1106,20 @@ export const ListPageNew = (): ReactElement => {
               validityDate: item.validityDate,
               naoAplicaValidade: item.naoAplicaValidade,
               receiptName: item.receiptName,
+              marca: item.marca ?? null,
             }),
           ),
         );
 
         await Promise.all(
-          payload.newItemsToAdd.map((newItem) =>
-            addListItem({
+          payload.newItemsToAdd.map((newItem) => {
+            const identity = extractStockProductIdentity(newItem.name, newItem.marca);
+            const cleanName = newItem.baseProductName || identity.baseProduct || newItem.name;
+            return addListItem({
               listId,
-              nome: newItem.name,
+              nome: cleanName,
+              marca: newItem.marca ?? identity.brand ?? null,
+              produtoBase: cleanName,
               quantidade: `${newItem.quantity} ${newItem.unit}`,
               categoria:
                 newItem.destination === "freezer"
@@ -1081,10 +1132,22 @@ export const ListPageNew = (): ReactElement => {
               precoTotal: newItem.totalPrice,
               desconto: newItem.discount,
               destinoEstoque: newItem.destination,
+              packSize:
+                identity.size && identity.size.unit.toLowerCase() === newItem.unit.toLowerCase()
+                  ? identity.size.value
+                  : null,
+              packUnit:
+                identity.size && identity.size.unit.toLowerCase() === newItem.unit.toLowerCase()
+                  ? newItem.unit
+                  : null,
+              packLabel:
+                identity.size && identity.size.unit.toLowerCase() === newItem.unit.toLowerCase()
+                  ? "pacote"
+                  : null,
               comprado: true,
               createdBy: userId,
-            }),
-          ),
+            });
+          }),
         );
 
         const priceEntries = [
@@ -1214,6 +1277,7 @@ export const ListPageNew = (): ReactElement => {
           onUpdateItemQuantity={fireUpdateItemQuantity}
           onUpdateItemUnit={fireUpdateItemUnit}
           onUpdateItemName={handleUpdateItemName}
+          onUpdateItemBrand={fireUpdateItemBrand}
           onUpdateValidityDate={fireUpdateValidityDate}
           onUpdatePackSize={fireUpdatePackSize}
           onUpdateItemDestination={fireUpdateDestination}

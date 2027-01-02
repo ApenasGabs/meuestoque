@@ -600,6 +600,25 @@ export const updateListItemName = async (itemId: string, nome: string): Promise<
   if (error) throw new Error(error.message);
 };
 
+/**
+ * Atualiza a marca opcional de um item da lista de compras.
+ *
+ * @param itemId - O identificador único do item
+ * @param marca - A marca opcional (ou null para limpar)
+ */
+export const updateListItemMarca = async (
+  itemId: string,
+  marca: string | null,
+): Promise<void> => {
+  const trimmed = marca?.trim() || null;
+  const { error } = await supabase
+    .from("items")
+    .update({ marca: trimmed })
+    .eq("id", itemId);
+
+  if (error) throw new Error(error.message);
+};
+
 export async function toggleListItemPurchased(itemId: string, purchased: boolean): Promise<void> {
   const { error } = await supabase.from("items").update({ comprado: purchased }).eq("id", itemId);
 
@@ -2428,6 +2447,59 @@ export const getActiveStockLotsByStockItems = async (
 
   if (error) throw new Error(error.message);
   return (data ?? []) as StockLotRecord[];
+};
+
+/**
+ * Fetches all stock lots (active and depleted) for multiple items in FIFO order.
+ */
+export const getStockLotsByStockItems = async (
+  stockItemIds: string[],
+): Promise<StockLotRecord[]> => {
+  if (stockItemIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("stock_lots")
+    .select(STOCK_LOT_SELECT_FULL)
+    .in("stock_item_id", stockItemIds)
+    .order("data_validade", { ascending: true, nullsFirst: false })
+    .order("data_compra", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: true });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []) as StockLotRecord[];
+};
+
+export interface MergeStockItemsInput {
+  targetItemId: string;
+  sourceItemIds: string[];
+  sumQuantities?: boolean;
+  targetName?: string | null;
+}
+
+export interface MergeStockItemsResult {
+  target_item_id: string;
+  target_nome: string;
+  merged_source_ids: string[];
+  transferred_lots_count: number;
+  final_quantity: number;
+  final_min_quantity: number;
+}
+
+/**
+ * Consolida itens legados separados por marca em um único produto base,
+ * preservando lotes, marcas, preços e movimentações via RPC `merge_stock_items`.
+ */
+export const mergeStockItems = async (
+  input: MergeStockItemsInput,
+): Promise<MergeStockItemsResult> => {
+  const { data, error } = await supabase.rpc("merge_stock_items", {
+    p_target_item_id: input.targetItemId,
+    p_source_item_ids: input.sourceItemIds,
+    p_somar_quantidades: input.sumQuantities ?? true,
+    p_target_nome: input.targetName ?? null,
+  });
+
+  if (error) throw new Error(error.message);
+  return data as MergeStockItemsResult;
 };
 /**
  * Fetches all available stock lots for a specific item, sorted by purchase date.

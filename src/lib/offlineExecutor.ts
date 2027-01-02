@@ -20,6 +20,7 @@ import {
   setStockItemInShoppingList,
   toggleListItemPurchased,
   toggleListItemUrgent,
+  updateListItemMarca,
   updateListItemName,
   updateListItemPackSize,
   updateListItemPrice,
@@ -76,6 +77,11 @@ export const executeOfflineMutation = async (mutation: OfflineMutation): Promise
     case "list.updateName": {
       const payload = mutation.payload as OfflineMutation<"list.updateName">["payload"];
       await updateListItemName(payload.itemId, payload.nome);
+      return;
+    }
+    case "list.updateMarca": {
+      const payload = mutation.payload as OfflineMutation<"list.updateMarca">["payload"];
+      await updateListItemMarca(payload.itemId, payload.marca);
       return;
     }
     case "list.updateValidityDate": {

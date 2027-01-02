@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 import { Button } from "../../../../components/Button/Button";
 import { Badge } from "../../../../components/Badge/Badge";
+import type { StockLotRecord } from "../../../../lib/webData";
 import type { InventoryProduct } from "../../types";
 import {
   findMatchingAlarmForItem,
@@ -20,6 +21,7 @@ interface CategorySectionProps {
   onArchive?: (product: InventoryProduct) => Promise<void> | void;
   onRestore?: (product: InventoryProduct) => Promise<void> | void;
   onConsume: (product: InventoryProduct) => void;
+  onConsumeLot?: (product: InventoryProduct, lot: StockLotRecord, amount: number) => void;
   onOpenCustomConsume: (product: InventoryProduct) => void;
   onCardClick?: (product: InventoryProduct) => void;
   onViewHistory?: (product: InventoryProduct) => void;
@@ -53,6 +55,7 @@ export const CategorySection = ({
   onArchive,
   onRestore,
   onConsume,
+  onConsumeLot,
   onOpenCustomConsume,
   onCardClick,
   onViewHistory,
@@ -117,6 +120,7 @@ export const CategorySection = ({
                 onArchive={onArchive}
                 onRestore={onRestore}
                 onConsume={onConsume}
+                onConsumeLot={onConsumeLot}
                 onOpenCustomConsume={onOpenCustomConsume}
                 onCardClick={onCardClick}
                 onViewHistory={onViewHistory}

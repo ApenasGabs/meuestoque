@@ -19,6 +19,7 @@ import {
   deleteListItemsBulk,
   toggleListItemPurchased,
   toggleListItemUrgent,
+  updateListItemMarca,
   updateListItemName,
   updateListItemPackSize,
   updateListItemPrice,
@@ -47,11 +48,17 @@ const parseQuantityInfo = (rawQuantity: string): { quantidadeNum: number; unidad
 export const buildOptimisticListItem = (payload: OfflineListAddItemPayload): ItemRecord => {
   const parsed = parseQuantityInfo(payload.quantidade);
   const parts = extractProductParts(payload.nome);
+  const resolvedBrand =
+    payload.marca !== undefined ? (payload.marca?.trim() || null) : parts.brand;
+  const resolvedBaseProduct =
+    payload.produtoBase !== undefined
+      ? (payload.produtoBase?.trim() || parts.baseProduct)
+      : parts.baseProduct;
   return {
     id: payload.id,
     nome: payload.nome,
-    marca: parts.brand,
-    produto_base: parts.baseProduct,
+    marca: resolvedBrand,
+    produto_base: resolvedBaseProduct,
     quantidade: payload.quantidade,
     quantidade_num: parsed.quantidadeNum,
     unidade: parsed.unidade,
@@ -211,6 +218,18 @@ export const applyPendingListMutations = (
                 nome: payload.nome,
                 marca: parts.brand,
                 produto_base: parts.baseProduct,
+              }
+            : item,
+        );
+        break;
+      }
+      case "list.updateMarca": {
+        const payload = mutation.payload as OfflineMutationPayloadMap["list.updateMarca"];
+        next = next.map((item) =>
+          item.id === payload.itemId
+            ? {
+                ...item,
+                marca: payload.marca?.trim() || null,
               }
             : item,
         );
@@ -409,6 +428,18 @@ export const mutateListUpdateName = (itemId: string, nome: string): Promise<bool
     `list:${itemId}`,
     { itemId, nome },
     () => updateListItemName(itemId, nome),
+  );
+};
+
+export const mutateListUpdateMarca = (
+  itemId: string,
+  marca: string | null,
+): Promise<boolean> => {
+  return executeOrQueueListMutation(
+    "list.updateMarca",
+    `list:${itemId}`,
+    { itemId, marca },
+    () => updateListItemMarca(itemId, marca),
   );
 };
 

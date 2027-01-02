@@ -16,6 +16,9 @@ import {
   deleteStockItemsBulk,
   getArchivedStockItems,
   getStockItems,
+  getStockLotsByStockItem,
+  getStockLotsByStockItems,
+  mergeStockItems,
   recordStockMovement,
   registerStockLoss,
   setStockItemInShoppingList,
@@ -23,9 +26,12 @@ import {
   unarchiveStockItemsBulk as unarchiveStockItemsBulkRemote,
   upsertStockItem,
   type GetStockItemsOptions,
+  type MergeStockItemsInput,
+  type MergeStockItemsResult,
   type RegisterStockLossInput,
   type RegisterStockLossResult,
   type StockItemRecord,
+  type StockLotRecord,
   type UpsertStockItemInput,
 } from "../lib/webData";
 import { useSyncStore } from "./syncStore";
@@ -46,6 +52,7 @@ const pendingStockTimers = new Map<string, ReturnType<typeof setTimeout>>();
 interface StockState {
   items: StockItemRecord[];
   archivedItems: StockItemRecord[];
+  lotsByItemId: Record<string, StockLotRecord[]>;
   loading: boolean;
   keepScreenOn: boolean;
   lastAutoAddedItemName: string | null;
@@ -59,6 +66,13 @@ interface StockState {
     delta: number,
     createdBy?: string | null,
   ) => Promise<{ item: StockItemRecord | null; autoAddedToList: boolean }>;
+  consumeLot: (
+    itemId: string,
+    lotId: string,
+    amount?: number,
+    createdBy?: string | null,
+  ) => Promise<{ item: StockItemRecord | null; autoAddedToList: boolean }>;
+  mergeItems: (groupId: string, input: MergeStockItemsInput) => Promise<MergeStockItemsResult>;
   toggleInShoppingList: (itemId: string, include: boolean) => Promise<StockItemRecord>;
   registerLoss: (input: RegisterStockLossInput) => Promise<RegisterStockLossResult>;
   archiveStockItem: (itemId: string) => Promise<StockItemRecord>;
@@ -69,6 +83,18 @@ interface StockState {
   removeItemsBulk: (itemIds: string[]) => Promise<void>;
   clearStock: () => void;
 }
+
+const groupLotsByItemId = (
+  lots: ReadonlyArray<StockLotRecord>,
+): Record<string, StockLotRecord[]> => {
+  const grouped: Record<string, StockLotRecord[]> = {};
+  for (const lot of lots) {
+    const bucket = grouped[lot.stock_item_id] ?? [];
+    bucket.push(lot);
+    grouped[lot.stock_item_id] = bucket;
+  }
+  return grouped;
+};
 
 const sortByName = (items: StockItemRecord[]): StockItemRecord[] => {
   return [...items].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
@@ -198,6 +224,7 @@ export const useStockStore = create<StockState>()(
     (set, get) => ({
       items: [],
       archivedItems: [],
+      lotsByItemId: {},
       loading: false,
       keepScreenOn: false,
       lastAutoAddedItemName: null,
@@ -209,16 +236,27 @@ export const useStockStore = create<StockState>()(
           const pendingMutations = await getOfflineMutations();
           try {
             const data = await getStockItems(groupId, options);
+            const activeRaw = options?.includeArchived
+              ? data.filter((item) => !item.archived_at)
+              : data;
+            const loadedLots = isNavigatorOnline()
+              ? await getStockLotsByStockItems(activeRaw.map((item) => item.id)).catch(() => null)
+              : null;
+            const lotsMap = Array.isArray(loadedLots)
+              ? groupLotsByItemId(loadedLots)
+              : get().lotsByItemId;
+
             if (options?.includeArchived) {
-              const active = data.filter((item) => !item.archived_at);
               const archived = data.filter((item) => Boolean(item.archived_at));
               set({
-                items: sortByName(applyPendingStockMutations(active, groupId, pendingMutations)),
+                items: sortByName(applyPendingStockMutations(activeRaw, groupId, pendingMutations)),
                 archivedItems: sortByName(archived),
+                lotsByItemId: lotsMap,
               });
             } else {
               set({
                 items: sortByName(applyPendingStockMutations(data, groupId, pendingMutations)),
+                lotsByItemId: lotsMap,
               });
             }
           } catch (error) {
@@ -284,7 +322,10 @@ export const useStockStore = create<StockState>()(
         try {
           const saved = await upsertStockItem(fullPayload);
           await removeOfflineMutationsByKey("stock.upsertItem", `stock:${saved.id}`);
-          const pendingMutations = await getOfflineMutations();
+          const [pendingMutations, savedLots] = await Promise.all([
+            getOfflineMutations(),
+            getStockLotsByStockItem(saved.id).catch(() => null),
+          ]);
           set((state) => {
             const withoutCurrent = state.items.filter((item) => item.id !== saved.id);
             const savedWithPending = applyPendingStockMutations(
@@ -292,7 +333,12 @@ export const useStockStore = create<StockState>()(
               saved.group_id,
               pendingMutations,
             )[0];
-            return { items: sortByName([...withoutCurrent, savedWithPending]) };
+            return {
+              items: sortByName([...withoutCurrent, savedWithPending]),
+              ...(Array.isArray(savedLots)
+                ? { lotsByItemId: { ...state.lotsByItemId, [saved.id]: savedLots } }
+                : {}),
+            };
           });
           useSyncStore.getState().markSynced();
           return saved;
@@ -405,13 +451,19 @@ export const useStockStore = create<StockState>()(
               );
 
               const pendingMutations = await getOfflineMutations();
-              const refreshedItems = await getStockItems(pending.groupId);
-              set({
+              const [refreshedItems, refreshedLots] = await Promise.all([
+                getStockItems(pending.groupId),
+                getStockLotsByStockItem(pending.itemId).catch(() => null),
+              ]);
+              set((state) => ({
                 items: sortByName(
                   applyPendingStockMutations(refreshedItems, pending.groupId, pendingMutations),
                 ),
                 lastAutoAddedItemName: movementResult.autoAddedToList ? pending.itemName : null,
-              });
+                ...(Array.isArray(refreshedLots)
+                  ? { lotsByItemId: { ...state.lotsByItemId, [pending.itemId]: refreshedLots } }
+                  : {}),
+              }));
               useSyncStore.getState().markSynced();
             } catch (error) {
               if (isOfflineOrNetworkError(error)) {
@@ -448,6 +500,87 @@ export const useStockStore = create<StockState>()(
           item: { ...current, quantidade: nextQuantity },
           autoAddedToList: false,
         };
+      },
+
+      consumeLot: async (itemId, lotId, amount = 1, createdBy) => {
+        const current = get().items.find((item) => item.id === itemId);
+        const safeAmount = Math.max(0.0001, amount);
+        if (!current) {
+          return { item: null, autoAddedToList: false };
+        }
+
+        const currentLots = get().lotsByItemId[itemId] ?? [];
+        const targetLot = currentLots.find((lot) => lot.id === lotId);
+        const actualConsume = targetLot
+          ? Math.min(safeAmount, Math.max(0, targetLot.quantidade_restante))
+          : safeAmount;
+        if (actualConsume <= 0) {
+          return { item: current, autoAddedToList: false };
+        }
+
+        const optimisticTotal = Math.max(
+          0,
+          Math.round((current.quantidade - actualConsume) * 10000) / 10000,
+        );
+        set((state) => ({
+          items: sortByName(
+            state.items.map((item) =>
+              item.id === itemId ? { ...item, quantidade: optimisticTotal } : item,
+            ),
+          ),
+          lotsByItemId: {
+            ...state.lotsByItemId,
+            [itemId]: (state.lotsByItemId[itemId] ?? []).map((lot) =>
+              lot.id === lotId
+                ? {
+                    ...lot,
+                    quantidade_restante: Math.max(
+                      0,
+                      Math.round((lot.quantidade_restante - actualConsume) * 10000) / 10000,
+                    ),
+                  }
+                : lot,
+            ),
+          },
+        }));
+
+        const movementResult = await recordStockMovement({
+          itemId,
+          lotId,
+          tipo: "saida",
+          quantidade: actualConsume,
+          origem: "quick_consume",
+          createdBy,
+        });
+
+        const [pendingMutations, refreshedItems, refreshedLots] = await Promise.all([
+          getOfflineMutations(),
+          getStockItems(current.group_id),
+          getStockLotsByStockItem(itemId).catch(() => null),
+        ]);
+        const nextItems = sortByName(
+          applyPendingStockMutations(refreshedItems, current.group_id, pendingMutations),
+        );
+        set((state) => ({
+          items: nextItems,
+          lastAutoAddedItemName: movementResult.autoAddedToList ? current.nome : null,
+          ...(Array.isArray(refreshedLots)
+            ? { lotsByItemId: { ...state.lotsByItemId, [itemId]: refreshedLots } }
+            : {}),
+        }));
+        useSyncStore.getState().markSynced();
+        return {
+          item: nextItems.find((item) => item.id === itemId) ?? null,
+          autoAddedToList: movementResult.autoAddedToList,
+        };
+      },
+
+      mergeItems: async (groupId, input) => {
+        clearPendingStockWrites([input.targetItemId, ...input.sourceItemIds]);
+        const result = await mergeStockItems(input);
+        await get().fetchItems(groupId, { includeArchived: true });
+        useSyncStore.getState().markSynced();
+        return result;
       },
 
       toggleInShoppingList: async (itemId, include) => {
@@ -652,7 +785,13 @@ export const useStockStore = create<StockState>()(
 
       clearStock: () => {
         clearPendingStockWrites();
-        set({ items: [], archivedItems: [], loading: false, lastAutoAddedItemName: null });
+        set({
+          items: [],
+          archivedItems: [],
+          lotsByItemId: {},
+          loading: false,
+          lastAutoAddedItemName: null,
+        });
       },
     }),
     {

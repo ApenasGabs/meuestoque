@@ -18,6 +18,8 @@ export interface OfflineListAddItemPayload {
   comprado?: boolean;
   urgente?: boolean;
   createdBy?: string | null;
+  marca?: string | null;
+  produtoBase?: string | null;
   packLabel?: string | null;
   packSize?: number | null;
   packUnit?: string | null;
@@ -31,6 +33,7 @@ export interface OfflineMutationPayloadMap {
   "list.updatePrice": { itemId: string; price: number | null };
   "list.updateUnitPrice": { itemId: string; unitPrice: number | null; quantityNum: number };
   "list.updateName": { itemId: string; nome: string };
+  "list.updateMarca": { itemId: string; marca: string | null };
   "list.updateValidityDate": {
     itemId: string;
     validityDate: string | null;
@@ -110,6 +113,7 @@ const COALESCE_BY_TYPE_AND_ENTITY = new Set<OfflineMutationType>([
   "list.updatePrice",
   "list.updateUnitPrice",
   "list.updateName",
+  "list.updateMarca",
   "list.updateValidityDate",
   "list.updatePackSize",
   "stock.upsertItem",

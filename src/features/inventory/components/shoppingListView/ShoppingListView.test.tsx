@@ -298,4 +298,42 @@ describe("ShoppingListView - Flag Urgente (GH #121)", () => {
       }),
     );
   });
+
+  it("permite informar Marca opcional na adição rápida com embalagem (2x5kg) e envia brand + packSize", () => {
+    const onSmartAdd = vi.fn();
+
+    render(
+      <ShoppingListView
+        products={mockProducts}
+        shoppingList={mockShoppingList}
+        checkedCount={1}
+        uncheckedCount={1}
+        onSmartAdd={onSmartAdd}
+        onToggle={vi.fn()}
+        onRemove={vi.fn()}
+        onGenerateSmartList={vi.fn()}
+        smartInput="Arroz Tipo 1, 2x5kg, 59,80"
+        onSmartInputChange={vi.fn()}
+      />,
+    );
+
+    const brandInput = screen.getByTestId("smart-brand-input");
+    fireEvent.change(brandInput, { target: { value: "Camil" } });
+
+    expect(screen.getByTestId("smart-draft-brand-badge")).toHaveTextContent("Marca: Camil");
+    expect(screen.getByTestId("smart-draft-preview")).toHaveTextContent("2 pct × 5 kg");
+
+    fireEvent.click(screen.getByTestId("add-item-button"));
+    expect(onSmartAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Arroz Tipo 1",
+        brand: "Camil",
+        quantity: 2,
+        unit: "pct",
+        packSize: 5,
+        packUnit: "Kg",
+        price: 59.8,
+      }),
+    );
+  });
 });

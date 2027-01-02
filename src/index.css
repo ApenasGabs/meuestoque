@@ -96,6 +96,10 @@
   --archive-surface-hover: #c7d2fe;
   --archive-text: #3730a3;
   --archive-border: #c7d2fe;
+  --primary-soft: #e0e7ff;
+  --primary-soft-hover: #c7d2fe;
+  --primary-soft-text: #3730a3;
+  --primary-soft-border: #c7d2fe;
   --sync-offline-bg: #fffbeb;
   --sync-offline-text: #92400e;
   --sync-syncing-bg: #eff6ff;
@@ -126,6 +130,10 @@
   --archive-surface-hover: #312e81;
   --archive-text: #a5b4fc;
   --archive-border: #312e81;
+  --primary-soft: #1e1b4b;
+  --primary-soft-hover: #312e81;
+  --primary-soft-text: #c7d2fe;
+  --primary-soft-border: #4338ca;
   --sync-offline-bg: #451a03;
   --sync-offline-text: #fde68a;
   --sync-syncing-bg: #1e3a8a;
@@ -154,6 +162,20 @@
 
   .archive-chip:hover:not(:disabled) {
     background-color: var(--archive-surface-hover);
+  }
+
+  .primary-soft-surface {
+    background-color: var(--primary-soft);
+    color: var(--primary-soft-text);
+    border-color: var(--primary-soft-border);
+  }
+
+  .primary-soft-surface:hover:not(:disabled) {
+    background-color: var(--primary-soft-hover);
+  }
+
+  .primary-soft-text {
+    color: var(--primary-soft-text);
   }
 
   .recipe-success-text {

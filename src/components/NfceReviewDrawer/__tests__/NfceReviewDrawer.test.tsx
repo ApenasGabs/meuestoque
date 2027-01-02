@@ -350,4 +350,102 @@ describe("NfceReviewDrawer", () => {
       (screen.getByTestId("nfce-new-item-discount-nfce-item-1") as HTMLInputElement).value,
     ).toBe("");
   });
+
+  it("exibe produto base, marca extraída e embalagem na revisão NFC-e e permite ajustar marca antes de aplicar", () => {
+    const handleConfirm = vi.fn().mockResolvedValue(undefined);
+    const nfceDocWithBrands: NfceParsedDocument = {
+      ...mockParsedDoc,
+      itens: [
+        {
+          id: "nfce-arroz",
+          codigo: "101",
+          descricao: "ARROZ CAMIL TP1 5KG",
+          quantidade: 2,
+          unidade: "UN",
+          valorUnitario: 29.9,
+          valorTotal: 59.8,
+        },
+        {
+          id: "nfce-feijao",
+          codigo: "102",
+          descricao: "*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg",
+          quantidade: 3,
+          unidade: "UN",
+          valorUnitario: 7.9,
+          valorTotal: 23.7,
+        },
+      ],
+    };
+
+    const matchWithBrands: MatchReceiptResult = {
+      matches: [
+        {
+          notaItem: nfceDocWithBrands.itens[0],
+          listItem: mockListItem,
+          product: { ...mockProduct, name: "Arroz Tipo 1" },
+          confidence: 0.95,
+          selected: true,
+          proposedPrice: 59.8,
+          proposedUnitPrice: 29.9,
+          proposedQuantity: 2,
+          proposedUnit: "Un",
+          preserveValidityDate: "2027-01-10",
+          preserveNaoAplica: false,
+          extractedBrand: "Camil",
+          baseProductName: "Arroz Tipo 1",
+        },
+      ],
+      unmatchedNota: [
+        {
+          notaItem: nfceDocWithBrands.itens[1],
+          selected: true,
+          proposedPrice: 23.7,
+          proposedUnitPrice: 7.9,
+          proposedQuantity: 3,
+          proposedUnit: "Un",
+          extractedBrand: "Rosalito",
+          baseProductName: "Feijao Preto Tipo 1",
+        },
+      ],
+      unmatchedList: [],
+    };
+
+    render(
+      <NfceReviewDrawer
+        open={true}
+        onClose={vi.fn()}
+        parsedDoc={nfceDocWithBrands}
+        matchResult={matchWithBrands}
+        onConfirmFinalize={handleConfirm}
+      />,
+    );
+
+    expect(screen.getByTestId("nfce-match-brand-badge-list-item-1")).toHaveTextContent("Marca: Camil");
+    expect(screen.getByTestId("nfce-new-brand-badge-nfce-feijao")).toHaveTextContent("Marca: Rosalito");
+
+    fireEvent.change(screen.getByTestId("nfce-item-brand-list-item-1"), {
+      target: { value: "Namorado" },
+    });
+
+    fireEvent.click(screen.getByTestId("nfce-confirm-finalize-button"));
+
+    expect(handleConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        matchedItemsToUpdate: [
+          expect.objectContaining({
+            listItemId: "list-item-1",
+            marca: "Namorado",
+            baseProductName: "Arroz Tipo 1",
+          }),
+        ],
+        newItemsToAdd: [
+          expect.objectContaining({
+            name: "*K* FEIJAO PRETO TIPO 1 ROSALITO 1Kg",
+            marca: "Rosalito",
+            baseProductName: "Feijao Preto Tipo 1",
+          }),
+        ],
+      }),
+    );
+  });
 });
