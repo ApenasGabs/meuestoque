@@ -104,8 +104,8 @@ test.describe("Desktop E2E - login e fluxo principal", () => {
     await expect(page.getByRole("button", { name: "Novo produto" })).toBeVisible();
 
     await page.getByRole("button", { name: "Novo produto" }).click();
-    await page.getByLabel("Nome do produto").fill(stockItemName);
-    await page.getByLabel("Qtd atual").fill("3");
+    await page.getByLabel("Nome base do produto").fill(stockItemName);
+    await page.getByLabel("Qtd comprada").fill("3");
     await page.getByLabel("Mínimo").fill("1");
     await page.getByTestId("product-save-button").click();
 
