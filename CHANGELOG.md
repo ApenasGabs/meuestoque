@@ -5,6 +5,16 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.61.0](https://github.com/ApenasGabs/meuestoque/compare/v1.60.1...v1.61.0) (2027-01-02)
+
+### ✨ Features
+
+* **ui:** cards consolidados com equivalencia e marcas, campo Marca em /list e assistente Unificar por marca ([3a37111](https://github.com/ApenasGabs/meuestoque/commit/3a371110dd3c839045b82cd76d12ea3c832f0191))
+
+### 🐛 Bug Fixes
+
+* **ui:** resolve Kraken Lens UX blockers, contrast tokens, lot consume origem and CI timeout ([b40859f](https://github.com/ApenasGabs/meuestoque/commit/b40859f4663e27c3b7eb817e9a8ba6a44fa362fe))
+
 ## [1.60.1](https://github.com/ApenasGabs/meuestoque/compare/v1.60.0...v1.60.1) (2027-01-01)
 
 ### 🐛 Bug Fixes

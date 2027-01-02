@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.61.0",
+    "date": "2027-01-02",
+    "features": [
+      "**ui:** cards consolidados com equivalencia e marcas, campo Marca em /list e assistente Unificar por marca"
+    ],
+    "fixes": [
+      "**ui:** resolve Kraken Lens UX blockers, contrast tokens, lot consume origem and CI timeout"
+    ]
+  },
+  {
     "version": "1.60.1",
     "date": "2027-01-01",
     "features": [],
@@ -168,15 +178,6 @@
     "features": [],
     "fixes": [
       "🐛 refinar filtro de escopos internos, sufixos de PR e semver com pré-release (Refs [#146](https://github.com/ApenasGabs/meuestoque/issues/146))"
-    ]
-  },
-  {
-    "version": "1.48.1",
-    "date": "2026-12-25",
-    "features": [],
-    "fixes": [
-      "**server:** 🐛 corrigir empty catches, resposta 413 em chunked streaming e apontamentos do review (Refs [#148](https://github.com/ApenasGabs/meuestoque/issues/148))",
-      "**server:** 🐛 eliminar retenção de memória e streaming bloqueante no servidor MCP (Refs [#148](https://github.com/ApenasGabs/meuestoque/issues/148))"
     ]
   }
 ]
