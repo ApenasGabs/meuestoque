@@ -15,7 +15,8 @@ import {
 } from "../../../../domain/purchaseDestination";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import type { InventoryProduct, InventoryShoppingListItem } from "../../types";
-import { BellFilled, BellOutlined, InboxOutlined } from "@ant-design/icons";
+import { BellFilled, BellOutlined, InboxOutlined, TagOutlined } from "@ant-design/icons";
+import { formatCompactUnit } from "../../../../domain/packEquivalence";
 
 import { UNITS } from "../../../../types/inventory.types";
 import type { Unit } from "../../../../types/inventory.types";
@@ -34,6 +35,7 @@ interface ShoppingListItemProps {
   onUpdateValidityDate?: (id: string, date: string | null, naoAplica?: boolean) => void;
   onUpdatePackSize?: (id: string, packLabel: string | null, packSize: number | null, packUnit: string | null) => void;
   onUpdateName?: (id: string, name: string) => void;
+  onUpdateBrand?: (id: string, marca: string | null) => void;
   onUpdateDestination?: (id: string, destination: PurchaseDestination) => void;
   priceAlarm?: PriceAlarm | null;
   onConfigureAlarm?: (item: InventoryShoppingListItem, product: InventoryProduct) => void;
@@ -74,6 +76,7 @@ export const ShoppingListItem = memo(({
   onUpdateValidityDate,
   onUpdatePackSize,
   onUpdateName,
+  onUpdateBrand,
   onUpdateDestination,
   priceAlarm = null,
   onConfigureAlarm,
@@ -131,6 +134,23 @@ export const ShoppingListItem = memo(({
     setPrevQuantity(item.quantity);
     setQuantityDraft(String(item.quantity));
   }
+
+  // ── Brand draft ──
+  const [prevBrand, setPrevBrand] = useState(item.marca ?? "");
+  const [brandDraft, setBrandDraft] = useState(item.marca ?? "");
+  if ((item.marca ?? "") !== prevBrand) {
+    setPrevBrand(item.marca ?? "");
+    setBrandDraft(item.marca ?? "");
+  }
+
+  const handleBrandBlur = (): void => {
+    if (!onUpdateBrand) return;
+    const trimmed = brandDraft.trim();
+    const currentBrand = (item.marca ?? "").trim();
+    if (trimmed !== currentBrand) {
+      onUpdateBrand(item.id, trimmed || null);
+    }
+  };
 
   // ── Price draft — source depends on current mode ──
   const priceSource =
@@ -378,6 +398,17 @@ export const ShoppingListItem = memo(({
                   >
                     {product.name}
                   </span>
+                  {item.marca && (
+                    <Badge
+                      variant="info"
+                      size="sm"
+                      className="gap-1 shrink-0"
+                      data-testid={`shopping-item-brand-badge-${item.id}`}
+                    >
+                      <TagOutlined className="text-[10px]" aria-hidden="true" />
+                      <span>{item.marca}</span>
+                    </Badge>
+                  )}
                   {Boolean(onUpdateName) && !listBulk && (
                     <button
                       type="button"
@@ -449,7 +480,10 @@ export const ShoppingListItem = memo(({
               {!isExpanded && (
                 <>
                   <span className="text-xs text-base-content/70 tabular-nums">
-                    {formatDecimalPtBr(item.quantity)} {baseUnit}
+                    {formatDecimalPtBr(item.quantity)} {formatCompactUnit(baseUnit)}
+                    {item.packSize != null && item.packSize > 0
+                      ? ` · × ${formatDecimalPtBr(item.packSize)} ${formatCompactUnit(item.packUnit ?? baseUnit)} = ${formatDecimalPtBr(item.quantity * item.packSize)} ${formatCompactUnit(item.packUnit ?? baseUnit)}`
+                      : ""}
                   </span>
                   {item.pricePerUnit != null ? (
                     <span className="text-xs text-base-content/75 tabular-nums">
@@ -554,7 +588,36 @@ export const ShoppingListItem = memo(({
         </div>
 
         {/* Linha 2: Controles - sempre visivel no desktop, apenas quando expandido no mobile */}
-        <div className={`flex items-center gap-1.5 flex-wrap mt-2 ml-6 sm:ml-7 ${isExpanded ? "" : "hidden sm:flex"}`}>
+        <div className={`flex flex-col gap-2 mt-2 ml-6 sm:ml-7 ${isExpanded ? "" : "hidden sm:flex"}`}>
+          {onUpdateBrand && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+              <label
+                htmlFor={`shopping-item-brand-${item.id}`}
+                className="text-xs font-medium text-base-content/70 shrink-0"
+              >
+                Marca (opcional)
+              </label>
+              <input
+                id={`shopping-item-brand-${item.id}`}
+                value={brandDraft}
+                onChange={(e) => setBrandDraft(e.target.value)}
+                onBlur={handleBrandBlur}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleBrandBlur();
+                    e.currentTarget.blur();
+                  }
+                }}
+                onClick={(e) => e.stopPropagation()}
+                placeholder="Ex: Camil, Rosalito..."
+                aria-label={`Marca de ${product.name}`}
+                data-testid={`shopping-item-brand-input-${item.id}`}
+                className="input input-bordered input-sm w-full sm:max-w-xs h-11 min-h-11 sm:h-7 sm:min-h-7 text-xs"
+              />
+            </div>
+          )}
+          <div className="flex items-center gap-1.5 flex-wrap">
           {/* Qtd + unidade */}
           <div className="flex items-center gap-1 shrink-0">
             <span className="text-[10px] uppercase font-bold text-base-content/70">Qtd</span>
@@ -711,6 +774,7 @@ export const ShoppingListItem = memo(({
               </select>
             </div>
           )}
+          </div>
         </div>
 
         {/* Badges de validade pre-definida (abaixo da barra, so se tiver) - visivel apenas quando expandido no mobile */}

@@ -16,11 +16,13 @@ import type { InventoryProduct, InventoryShoppingListItem } from "../../types";
 import { ShoppingListItem } from "../shoppingListItem/ShoppingListItem";
 import { toUnit, type Unit } from "../../../../types/inventory.types";
 import { parseQuickShoppingInput } from "../../../../domain/quickShoppingParser";
-import { formatBrl } from "../../../../utils/formatters";
-import { CameraOutlined, DeleteOutlined, MoreOutlined, XOutlined } from "@ant-design/icons";
+import { formatCompactUnit } from "../../../../domain/packEquivalence";
+import { formatBrl, formatDecimalPtBr } from "../../../../utils/formatters";
+import { CameraOutlined, DeleteOutlined, MoreOutlined, TagOutlined, XOutlined } from "@ant-design/icons";
 
 interface SmartShoppingDraft {
   name: string;
+  brand?: string | null;
   quantity: number;
   price: number | null;
   hasQuantity: boolean;
@@ -51,6 +53,7 @@ interface ShoppingListViewProps {
   onUpdateItemQuantity?: (id: string, value: number) => void;
   onUpdateItemUnit?: (id: string, unit: Unit) => void;
   onUpdateItemName?: (id: string, name: string) => void;
+  onUpdateItemBrand?: (id: string, marca: string | null) => void;
   onUpdateItemDestination?: (id: string, destination: PurchaseDestination) => void;
   onUpdateValidityDate?: (id: string, date: string | null, naoAplica?: boolean) => void;
   onUpdatePackSize?: (
@@ -120,6 +123,7 @@ export const ShoppingListView = ({
   onUpdateItemQuantity,
   onUpdateItemUnit,
   onUpdateItemName,
+  onUpdateItemBrand,
   onUpdateItemDestination,
   onUpdateValidityDate,
   onUpdatePackSize,
@@ -147,6 +151,7 @@ export const ShoppingListView = ({
     "only_missing",
   );
   const [selectedUnit, setSelectedUnit] = useState<Unit>("Un");
+  const [smartBrand, setSmartBrand] = useState<string>("");
   const [selectedCategoryForDraft, setSelectedCategoryForDraft] = useState<string>("Outros");
   const [selectedCategory, setSelectedCategory] = useState<string>("Todos");
   const [urgentDraftToggle, setUrgentDraftToggle] = useState<boolean>(false);
@@ -164,14 +169,17 @@ export const ShoppingListView = ({
 
   const parsedDraft = useMemo<SmartShoppingDraft>(() => {
     const parsed = parseQuickShoppingInput(smartInput, selectedUnit);
+    const resolvedUnit = parsed.packSize && selectedUnit === "Un" ? "pct" : selectedUnit;
+    const trimmedBrand = smartBrand.trim();
 
     return {
       ...parsed,
-      unit: selectedUnit,
+      brand: trimmedBrand || null,
+      unit: resolvedUnit,
       category: selectedCategoryForDraft,
       urgente: urgentDraftToggle || parsed.urgente,
     };
-  }, [selectedCategoryForDraft, selectedUnit, smartInput, urgentDraftToggle]);
+  }, [selectedCategoryForDraft, selectedUnit, smartBrand, smartInput, urgentDraftToggle]);
 
   const handleSmartSubmit = (): void => {
     if (!parsedDraft.name.trim()) {
@@ -180,6 +188,7 @@ export const ShoppingListView = ({
 
     onSmartAdd(parsedDraft);
     onSmartInputChange("");
+    setSmartBrand("");
     setSelectedUnit("Un");
     setSelectedCategoryForDraft("Outros");
     setUrgentDraftToggle(false);
@@ -256,6 +265,7 @@ export const ShoppingListView = ({
         onUpdateQuantity={onUpdateItemQuantity}
         onUpdateUnit={onUpdateItemUnit}
         onUpdateName={onUpdateItemName}
+        onUpdateBrand={onUpdateItemBrand}
         onUpdateDestination={onUpdateItemDestination}
         onUpdateValidityDate={onUpdateValidityDate}
         onUpdatePackSize={onUpdatePackSize}
@@ -532,44 +542,58 @@ export const ShoppingListView = ({
 
             <div className="space-y-2.5">
               <div>
-                <Label htmlFor="smart-shopping-input">Adicionar item rápido</Label>
+                <Label htmlFor="smart-shopping-input">
+                  Adicionar item rápido (produto base + marca opcional)
+                </Label>
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="flex gap-2 flex-1 min-w-0">
-                    <Input
-                      id="smart-shopping-input"
-                      value={smartInput}
-                      onChange={(event) => onSmartInputChange(event.target.value)}
-                      onKeyDown={handleSmartKeyDown}
-                      placeholder="Ex: ! Café, 2, 18,90"
-                      data-testid="smart-shopping-input"
-                      className="flex-1 min-h-11 h-11"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      aria-pressed={parsedDraft.urgente}
-                      onClick={() => setUrgentDraftToggle((previous) => !previous)}
-                      data-testid="smart-urgent-toggle"
-                      className={`min-h-11 h-11 px-3 shrink-0 text-xs font-semibold ${
-                        parsedDraft.urgente
-                          ? "border border-error bg-error/10 text-error hover:bg-error/20"
-                          : "border border-base-300 text-base-content/80 hover:border-error/60 hover:text-error"
-                      }`}
-                    >
-                      ! Urgente
-                    </Button>
-                    {canUseScanner && onScannerOpen && (
+                  <div className="flex flex-col sm:flex-row gap-2 flex-1 min-w-0">
+                    <div className="flex gap-2 flex-1 min-w-0">
+                      <Input
+                        id="smart-shopping-input"
+                        value={smartInput}
+                        onChange={(event) => onSmartInputChange(event.target.value)}
+                        onKeyDown={handleSmartKeyDown}
+                        placeholder="Ex: Arroz Tipo 1, 2x5kg, 59,80"
+                        data-testid="smart-shopping-input"
+                        className="flex-1 min-h-11 h-11"
+                      />
                       <Button
+                        type="button"
                         variant="ghost"
-                        className="px-3 text-lg min-h-11 min-w-11 border border-base-300 text-base-content shrink-0"
-                        onClick={onScannerOpen}
-                        title="Escanear código de barras"
-                        aria-label="Escanear código"
-                        data-testid="camera-scan-button"
+                        aria-pressed={parsedDraft.urgente}
+                        onClick={() => setUrgentDraftToggle((previous) => !previous)}
+                        data-testid="smart-urgent-toggle"
+                        className={`min-h-11 h-11 px-3 shrink-0 text-xs font-semibold ${
+                          parsedDraft.urgente
+                            ? "border border-error bg-error/10 text-error hover:bg-error/20"
+                            : "border border-base-300 text-base-content/80 hover:border-error/60 hover:text-error"
+                        }`}
                       >
-                        <CameraOutlined aria-hidden="true" />
+                        ! Urgente
                       </Button>
-                    )}
+                      {canUseScanner && onScannerOpen && (
+                        <Button
+                          variant="ghost"
+                          className="px-3 text-lg min-h-11 min-w-11 border border-base-300 text-base-content shrink-0"
+                          onClick={onScannerOpen}
+                          title="Escanear código de barras"
+                          aria-label="Escanear código"
+                          data-testid="camera-scan-button"
+                        >
+                          <CameraOutlined aria-hidden="true" />
+                        </Button>
+                      )}
+                    </div>
+                    <Input
+                      id="smart-brand-input"
+                      value={smartBrand}
+                      onChange={(event) => setSmartBrand(event.target.value)}
+                      onKeyDown={handleSmartKeyDown}
+                      placeholder="Marca (opcional): Camil"
+                      aria-label="Marca (opcional)"
+                      data-testid="smart-brand-input"
+                      className="sm:w-52 min-h-11 h-11 shrink-0"
+                    />
                   </div>
                   <Button
                     variant="primary"
@@ -582,7 +606,7 @@ export const ShoppingListView = ({
                 </div>
               </div>
 
-              {smartInput.trim().length > 0 && (
+              {(smartInput.trim().length > 0 || smartBrand.trim().length > 0) && (
                 <div
                   className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-base-content/70"
                   data-testid="smart-draft-preview"
@@ -599,8 +623,21 @@ export const ShoppingListView = ({
                   >
                     {parsedDraft.name || "Digite o nome"}
                   </Badge>
+                  {parsedDraft.brand && (
+                    <Badge
+                      variant="default"
+                      size="sm"
+                      className="gap-1 border border-base-300"
+                      data-testid="smart-draft-brand-badge"
+                    >
+                      <TagOutlined aria-hidden="true" />
+                      <span>{`Marca: ${parsedDraft.brand}`}</span>
+                    </Badge>
+                  )}
                   <Badge variant="secondary" size="sm">
-                    Qtd {parsedDraft.quantity}
+                    {parsedDraft.packSize
+                      ? `${formatDecimalPtBr(parsedDraft.quantity)} ${formatCompactUnit(parsedDraft.unit)} × ${formatDecimalPtBr(parsedDraft.packSize)} ${formatCompactUnit(parsedDraft.packUnit ?? parsedDraft.unit)}`
+                      : `Qtd ${parsedDraft.quantity}`}
                   </Badge>
 
                   <Badge variant="warning" size="sm">

@@ -308,3 +308,34 @@ export const summarizeActiveBrandsFromLots = (
 
   return Array.from(byBrand.values()).sort((a, b) => b.quantidade - a.quantidade);
 };
+
+/**
+ * Identifica marcas cujo saldo atual zerou em lotes anteriores, útil quando o produto
+ * ainda possui saldo consolidado positivo em outra marca.
+ */
+export const summarizeDepletedBrandsFromLots = (
+  lots: ReadonlyArray<PackLotInput>,
+  activeBrands: ReadonlyArray<BrandStockSummary>,
+  defaultUnit: string,
+): BrandStockSummary[] => {
+  const activeKeys = new Set(activeBrands.map((brand) => brand.marca.trim().toLowerCase()));
+  const depletedByBrand = new Map<string, BrandStockSummary>();
+
+  for (const lot of lots) {
+    const qty = Number(lot.quantidade_restante ?? 0);
+    if (qty > 0) continue;
+    const rawBrand = lot.marca?.trim();
+    if (!rawBrand) continue;
+
+    const key = rawBrand.toLowerCase();
+    if (activeKeys.has(key) || depletedByBrand.has(key)) continue;
+
+    depletedByBrand.set(key, {
+      marca: rawBrand,
+      quantidade: 0,
+      unidade: lot.unidade ?? defaultUnit,
+    });
+  }
+
+  return Array.from(depletedByBrand.values());
+};

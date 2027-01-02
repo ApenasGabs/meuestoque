@@ -1,4 +1,5 @@
 import type { PurchaseDestination } from "../../domain/purchaseDestination";
+import type { StockLotRecord } from "../../lib/webData";
 import type { Unit } from "../../types/inventory.types";
 
 export interface InventoryProduct extends InventoryProductBulkFlags {
@@ -17,6 +18,11 @@ export interface InventoryProduct extends InventoryProductBulkFlags {
   naoAplicaValidade?: boolean;
   packLabel?: string;
   packSize?: number;
+  packUnit?: string;
+  /** Marca opcional informada para o lote inicial na criação manual */
+  brand?: string;
+  /** Lotes físicos ordenados por FIFO */
+  lots?: StockLotRecord[];
   /** Auto-consumption: whether to add to shopping list when below minimum */
   autoAddToList?: boolean;
   /** Auto-consumption: frequency ('daily', 'weekly', 'monthly') */
@@ -46,6 +52,10 @@ export interface InventoryShoppingListItem {
   quantity: number;
   checked: boolean;
   urgente?: boolean;
+  /** Marca opcional informada no item da lista */
+  marca?: string | null;
+  /** Produto base sem marca quando disponível */
+  produtoBase?: string | null;
   price?: number | null;
   isPriceStale?: boolean;
   pricePerUnit?: number | null;

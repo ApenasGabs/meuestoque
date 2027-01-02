@@ -4,14 +4,24 @@ import { Badge } from "../../../../components/Badge/Badge";
 import { Button } from "../../../../components/Button/Button";
 import { Card, CardBody } from "../../../../components/Card/Card";
 import { Drawer } from "../../../../components/Drawer/Drawer";
+import {
+  computeDominantPackEquivalence,
+  formatCompactPackLabel,
+  formatCompactUnit,
+  summarizeActiveBrandsFromLots,
+  summarizeDepletedBrandsFromLots,
+} from "../../../../domain/packEquivalence";
+import type { StockLotRecord } from "../../../../lib/webData";
 import type { InventoryProduct } from "../../types";
 import {
   BarChartOutlined,
   BellFilled,
   BellOutlined,
   DeleteOutlined,
+  DownOutlined,
   EditOutlined,
   ShoppingCartOutlined,
+  TagOutlined,
 } from "@ant-design/icons";
 import { formatDecimalPtBr } from "../../../../utils/formatters";
 import {
@@ -42,6 +52,7 @@ interface ProductCardProps {
   onArchive?: (product: InventoryProduct) => Promise<void> | void;
   onRestore?: (product: InventoryProduct) => Promise<void> | void;
   onConsume?: (product: InventoryProduct) => void;
+  onConsumeLot?: (product: InventoryProduct, lot: StockLotRecord, amount: number) => void;
   onOpenCustomConsume?: (product: InventoryProduct) => void;
   onCardClick?: (product: InventoryProduct) => void;
   onViewHistory?: (product: InventoryProduct) => void;
@@ -77,6 +88,7 @@ export const ProductCard = ({
   onArchive,
   onRestore,
   onConsume = () => undefined,
+  onConsumeLot,
   onOpenCustomConsume = () => undefined,
   onCardClick,
   onViewHistory,
@@ -91,6 +103,7 @@ export const ProductCard = ({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState<boolean>(false);
   const [confirmArchiveOpen, setConfirmArchiveOpen] = useState<boolean>(false);
   const [restoring, setRestoring] = useState<boolean>(false);
+  const [lotsExpanded, setLotsExpanded] = useState<boolean>(false);
 
   const { isBulkMode, isSelected, toggleItemSelection, enterBulkMode } = useBulkStore();
   const isArchived = Boolean(product.archivedAt);
@@ -175,6 +188,31 @@ export const ProductCard = ({
   // Progress bar percentage (quantity vs minStock)
   const stockPercent = getStockPercent(product.quantity, product.minStock);
   const progressColor = getStockProgressColor(product.quantity, product.minStock);
+
+  const productLots = product.lots ?? [];
+  const activeLots = productLots.filter((lot) => lot.quantidade_restante > 0);
+  const equivalence = computeDominantPackEquivalence(
+    product.quantity,
+    product.unit ?? "Un",
+    productLots,
+    {
+      packSize: product.packSize,
+      packUnit: product.packUnit ?? product.unit ?? "Un",
+      packLabel: product.packLabel,
+    },
+  );
+  const activeBrands = summarizeActiveBrandsFromLots(productLots, product.unit ?? "un");
+  const depletedBrands =
+    product.quantity > 0
+      ? summarizeDepletedBrandsFromLots(productLots, activeBrands, product.unit ?? "un")
+      : [];
+  const showConsolidatedOkBadge =
+    !isArchived &&
+    !isOut &&
+    !isLow &&
+    !isPendingValidity &&
+    depletedBrands.length > 0 &&
+    activeBrands.length > 0;
 
   return (
     <Card
@@ -266,6 +304,15 @@ export const ProductCard = ({
                       Baixo
                     </Badge>
                   )}
+                  {showConsolidatedOkBadge && (
+                    <Badge
+                      variant="success"
+                      size="sm"
+                      data-testid={`product-consolidated-ok-badge-${product.id}`}
+                    >
+                      {`${depletedBrands[0].marca} zerado · Saldo OK`}
+                    </Badge>
+                  )}
                   {expiryInfo && !isPendingValidity && (
                     <Badge
                       variant={expiryInfo.variant}
@@ -309,26 +356,32 @@ export const ProductCard = ({
             </div>
           )}
 
-          {/* Row 3: Quantity, Percentage (Centered), and Actions */}
+          {/* Row 3: Quantity, Equivalence, Brand Chips, and Actions */}
           <div
-            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 -mt-1 relative"
+            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 -mt-1 relative"
             data-testid={`product-card-footer-${product.id}`}
           >
-            <div className="flex items-center gap-2">
-              {/* Quantity Indicator / Unit — shows pack count if pack_size is set */}
-              {product.packSize && product.packSize > 0 ? (
-                <span className="text-sm font-medium text-base-content/75 tracking-tighter">
-                  {(product.quantity / product.packSize).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
-                  {" "}{product.packLabel ?? "pac"}
-                  {" "}<span className="text-base-content/75 text-xs">({product.quantity} {product.unit ?? "Un"})</span>
-                  {isArchived ? " · Em arquivo" : ""}
-                </span>
-              ) : (
-                <span className="text-sm font-medium text-base-content/75 tracking-tighter tabular-nums">
-                  {formatDecimalPtBr(product.quantity)} {product.unit ?? "Un"}
-                  {isArchived ? " · Em arquivo" : ""}
-                </span>
-              )}
+            <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
+              <span
+                className="text-sm font-bold text-base-content tabular-nums"
+                data-testid={`product-quantity-equivalence-${product.id}`}
+              >
+                {formatDecimalPtBr(equivalence.totalQuantity, 2)} {equivalence.formattedUnit}
+                {equivalence.packCount !== null &&
+                  equivalence.dominantPackSize !== null &&
+                  product.quantity > 0 && (
+                    <>
+                      {" · "}
+                      <span className="text-primary font-semibold">
+                        {equivalence.isApproximate ? "≈ " : ""}
+                        {formatDecimalPtBr(equivalence.packCount, 2)} {equivalence.dominantPackLabel}{" "}
+                        de {formatDecimalPtBr(equivalence.dominantPackSize, 2)}{" "}
+                        {equivalence.dominantPackUnit}
+                      </span>
+                    </>
+                  )}
+                {isArchived ? " · Em arquivo" : ""}
+              </span>
               {product.minStock > 0 && !isPendingValidity && !isArchived && (
                 <span className="text-sm font-bold tabular-nums text-base-content/75 select-none">
                   {stockPercent}%
@@ -336,8 +389,75 @@ export const ProductCard = ({
               )}
             </div>
 
+            {!isArchived && (activeBrands.length > 0 || depletedBrands.length > 0) && (
+              <div
+                className="w-full flex flex-wrap items-center gap-1.5"
+                data-testid={`product-brand-chips-${product.id}`}
+              >
+                {activeBrands.map((brand) => (
+                  <span
+                    key={`active-${brand.marca}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-base-300 bg-base-200/70 px-2 py-0.5 text-xs font-medium text-base-content tabular-nums"
+                    data-testid={`product-brand-chip-${product.id}`}
+                  >
+                    <TagOutlined className="text-[11px] text-base-content/70" aria-hidden="true" />
+                    <span>
+                      {brand.marca} {formatDecimalPtBr(brand.quantidade, 2)}{" "}
+                      {formatCompactUnit(brand.unidade)}
+                    </span>
+                  </span>
+                ))}
+                {depletedBrands.map((brand) => (
+                  <span
+                    key={`depleted-${brand.marca}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-base-300/70 bg-base-200/40 px-2 py-0.5 text-xs font-medium text-base-content/60 tabular-nums"
+                    data-testid={`product-brand-chip-depleted-${product.id}`}
+                  >
+                    <TagOutlined className="text-[11px] text-base-content/50" aria-hidden="true" />
+                    <span>
+                      {brand.marca} 0 {formatCompactUnit(brand.unidade)}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
+
             {!isArchived && (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
+                {activeLots.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setLotsExpanded((prev) => !prev);
+                    }}
+                    aria-expanded={lotsExpanded}
+                    aria-label={`Lotes de ${product.name}`}
+                    data-testid={`product-lots-toggle-${product.id}`}
+                    className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2.5 bg-primary/10 hover:bg-primary/20 border border-primary/25 text-primary text-xs font-semibold gap-1.5"
+                  >
+                    <svg
+                      className="w-3.5 h-3.5 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M12 3l9 4.5-9 4.5-9-4.5L12 3zm0 9l9 4.5-9 4.5-9-4.5m18-4.5l-9 4.5-9-4.5"
+                      />
+                    </svg>
+                    <span>Lotes ({activeLots.length})</span>
+                    <DownOutlined
+                      className={`text-[10px] transition-transform ${lotsExpanded ? "rotate-180" : ""}`}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                )}
                 {/* Consume Button */}
                 <Button
                   variant="ghost"
@@ -570,6 +690,98 @@ export const ProductCard = ({
                   · dura ~{runoutDays}d
                 </span>
               )}
+            </div>
+          )}
+
+          {!isArchived && lotsExpanded && activeLots.length > 0 && (
+            <div
+              className="mt-2 pt-2 border-t border-base-300 space-y-2"
+              onClick={(event) => event.stopPropagation()}
+              data-testid={`product-lots-drawer-${product.id}`}
+            >
+              <p className="text-xs text-base-content/70">
+                Lotes ativos (FIFO automático no botão acima)
+              </p>
+              <div className="space-y-2">
+                {activeLots.map((lot) => {
+                  const lotUnit = formatCompactUnit(lot.unidade || product.unit);
+                  const lotPackSize =
+                    lot.pack_size !== null && lot.pack_size !== undefined && lot.pack_size > 0
+                      ? lot.pack_size
+                      : null;
+                  const lotPackUnit = formatCompactUnit(lot.pack_unit ?? lot.unidade ?? product.unit);
+                  const lotPackCount = lotPackSize
+                    ? Math.round((lot.quantidade_restante / lotPackSize) * 100) / 100
+                    : null;
+                  const unitCost =
+                    lot.custo_unitario !== null && lot.custo_unitario !== undefined
+                      ? lot.custo_unitario
+                      : lot.custo_total !== null &&
+                          lot.custo_total !== undefined &&
+                          lot.quantidade_inicial > 0
+                        ? lot.custo_total / lot.quantidade_inicial
+                        : null;
+                  const formattedValidity = lot.data_validade
+                    ? new Date(
+                        lot.data_validade.length === 10
+                          ? `${lot.data_validade}T00:00:00`
+                          : lot.data_validade,
+                      ).toLocaleDateString("pt-BR")
+                    : "Sem validade";
+                  const stepAmount = Math.min(
+                    lot.quantidade_restante,
+                    Math.max(0.0001, product.portionSize ?? 1),
+                  );
+                  const brandLabel = lot.marca?.trim() || "Sem marca";
+
+                  return (
+                    <div
+                      key={lot.id}
+                      className="rounded-lg border border-base-300 bg-base-100 p-2.5 flex items-center justify-between gap-2"
+                      data-testid={`lot-row-${lot.id}`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <Badge variant="info" size="sm" className="gap-1 font-semibold">
+                            <TagOutlined aria-hidden="true" />
+                            <span>{brandLabel}</span>
+                          </Badge>
+                          <span className="font-semibold text-base-content tabular-nums">
+                            {lotPackSize && lotPackCount !== null
+                              ? `${formatDecimalPtBr(lotPackCount, 2)}× ${formatDecimalPtBr(lotPackSize, 2)} ${lotPackUnit} · Restam ${formatDecimalPtBr(lot.quantidade_restante, 2)} ${lotUnit}`
+                              : `Restam ${formatDecimalPtBr(lot.quantidade_restante, 2)} ${lotUnit}`}
+                            {lot.pack_label && !lotPackSize
+                              ? ` (${formatCompactPackLabel(lot.pack_label)})`
+                              : ""}
+                          </span>
+                        </div>
+                        <p className="text-xs text-base-content/70 tabular-nums">
+                          Val: {formattedValidity}
+                          {unitCost !== null && unitCost > 0
+                            ? ` · R$ ${unitCost.toFixed(2).replace(".", ",")}/${lotUnit}`
+                            : ""}
+                        </p>
+                      </div>
+                      {onConsumeLot && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onConsumeLot(product, lot, stepAmount);
+                          }}
+                          aria-label={`Baixar lote ${brandLabel} de ${product.name}`}
+                          data-testid={`lot-consume-button-${lot.id}`}
+                          className="min-h-11 sm:min-h-8 px-2.5 border border-base-300 bg-base-200/70 hover:bg-base-300 text-xs font-semibold tabular-nums shrink-0"
+                        >
+                          {`Baixar -${formatDecimalPtBr(stepAmount, 2)}`}
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

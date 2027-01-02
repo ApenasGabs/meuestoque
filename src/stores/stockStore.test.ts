@@ -132,4 +132,97 @@ describe("useStockStore (Archive & Restore)", () => {
     await useStockStore.getState().removeItemsBulk(["arch-2"]);
     expect(useStockStore.getState().archivedItems).toEqual([]);
   });
+
+  it("consumeLot envia lotId para recordStockMovement e atualiza saldo e lotes na store", async () => {
+    const arroz = makeStockItem({ id: "arroz-1", nome: "Arroz Tipo 1", quantidade: 10, quantidade_minima: 2 });
+    const lotCamil = {
+      id: "lot-camil",
+      stock_item_id: "arroz-1",
+      source_list_item_id: null,
+      quantidade_inicial: 5,
+      quantidade_restante: 5,
+      unidade: "Kg",
+      custo_total: 29.9,
+      custo_unitario: 5.98,
+      fator_consumo: null,
+      data_compra: "2027-01-01",
+      data_validade: null,
+      created_by: null,
+      created_at: "2027-01-01T10:00:00Z",
+      marca: "Camil",
+    };
+    const lotNamorado = {
+      id: "lot-namorado",
+      stock_item_id: "arroz-1",
+      source_list_item_id: null,
+      quantidade_inicial: 5,
+      quantidade_restante: 5,
+      unidade: "Kg",
+      custo_total: 28,
+      custo_unitario: 5.6,
+      fator_consumo: null,
+      data_compra: "2027-01-01",
+      data_validade: null,
+      created_by: null,
+      created_at: "2027-01-01T11:00:00Z",
+      marca: "Namorado",
+    };
+
+    useStockStore.setState({
+      items: [arroz],
+      lotsByItemId: { "arroz-1": [lotCamil, lotNamorado] },
+    });
+
+    const movementSpy = vi
+      .spyOn(webData, "recordStockMovement")
+      .mockResolvedValueOnce({ autoAddedToList: false });
+    vi.spyOn(webData, "getStockItems").mockResolvedValueOnce([
+      { ...arroz, quantidade: 9 },
+    ]);
+    vi.spyOn(webData, "getStockLotsByStockItem").mockResolvedValueOnce([
+      lotCamil,
+      { ...lotNamorado, quantidade_restante: 4 },
+    ]);
+
+    await useStockStore.getState().consumeLot("arroz-1", "lot-namorado", 1, "user-1");
+
+    expect(movementSpy).toHaveBeenCalledWith({
+      itemId: "arroz-1",
+      lotId: "lot-namorado",
+      tipo: "saida",
+      quantidade: 1,
+      origem: "lot_consume",
+      createdBy: "user-1",
+    });
+    expect(useStockStore.getState().items[0].quantidade).toBe(9);
+    expect(useStockStore.getState().lotsByItemId["arroz-1"][1].quantidade_restante).toBe(4);
+  });
+
+  it("mergeItems chama RPC mergeStockItems e recarrega itens e lotes", async () => {
+    const mergeSpy = vi.spyOn(webData, "mergeStockItems").mockResolvedValueOnce({
+      target_item_id: "id-1",
+      target_nome: "Arroz Tipo 1",
+      merged_source_ids: ["id-2"],
+      transferred_lots_count: 2,
+      final_quantity: 10,
+      final_min_quantity: 2,
+    });
+    const fetchSpy = vi.spyOn(useStockStore.getState(), "fetchItems").mockResolvedValueOnce();
+
+    const result = await useStockStore.getState().mergeItems("group-1", {
+      targetItemId: "id-1",
+      sourceItemIds: ["id-2"],
+      sumQuantities: true,
+      targetName: "Arroz Tipo 1",
+    });
+
+    expect(mergeSpy).toHaveBeenCalledWith({
+      targetItemId: "id-1",
+      sourceItemIds: ["id-2"],
+      sumQuantities: true,
+      targetName: "Arroz Tipo 1",
+    });
+    expect(fetchSpy).toHaveBeenCalledWith("group-1", { includeArchived: true });
+    expect(result.target_nome).toBe("Arroz Tipo 1");
+  });
 });

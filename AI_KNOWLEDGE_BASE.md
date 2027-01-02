@@ -43,6 +43,49 @@ Documentação fora de `docs/ai/`:
 
 ## 📜 Log Recente de Modificações por IAs
 
+### 📝 (02/01/2027) UI Consolidada em `/stock`, Campo `Marca` em `/list`/NFC-e e Assistente "Unificar itens por marca" (APE-3232 / Closes #178)
+
+#### Arquitetura
+```mermaid
+graph TD
+    A["/stock (StockView + ProductCard)"] --> B["computeDominantPackEquivalence + summarizeActiveBrandsFromLots"]
+    A --> C["Gaveta Lotes (N) -> consumeLot(itemId, lotId)"]
+    A --> D["findDuplicateStockClusters -> MergeByBrandModal -> merge_stock_items"]
+    E["/list (ShoppingListView + ShoppingListItem + NfceReviewDrawer)"] --> F["items.marca + produto_base + pack_size"]
+    F --> G["rpc_finalize_shopping_list -> stock_items (sem marca) + stock_lots (com marca)"]
+```
+
+#### Arquivos Modificados / Criados
+| Arquivo | Mudança / Propósito |
+|---|---|
+| `src/domain/stockDuplicateDetection.ts` + `.test.ts` | Extrai algoritmo compartilhado de detecção de duplicados e agrupamento `findDuplicateStockClusters` (reexportado por `src/mcp/tools/stock.ts`), preservando variantes reais (`Arroz Tipo 1` ≠ `Arroz Integral`). |
+| `src/domain/packEquivalence.ts` | Adiciona `summarizeDepletedBrandsFromLots` para sinalizar marcas zeradas quando outra marca mantém o saldo consolidado positivo. |
+| `src/lib/webData.ts`, `src/lib/offlineQueue.ts`, `src/lib/listOfflineSupport.ts`, `src/lib/offlineExecutor.ts` | Adiciona `getStockLotsByStockItems`, `mergeStockItems` (RPC `merge_stock_items`) e `updateListItemMarca` com suporte offline (`list.updateMarca`). |
+| `src/stores/stockStore.ts` + `.test.ts`, `src/features/inventory/useInventoryFeatureWeb.ts`, `src/features/inventory/types.ts` | Carrega `lotsByItemId` no store, adiciona `consumeLot` (baixa em lote específico via `p_lot_id`) e `mergeItems`. |
+| `src/features/inventory/components/productCard/ProductCard.tsx` + `.test.tsx`, `CategorySection.tsx`, `src/pages/StockItemDetailsPage.tsx` | Exibe equivalência por moda (`16 kg · ≈ 3,2 pct de 5 kg`, `3 kg · 3 pct de 1 kg`, `12 un`), chips discretos de marcas ativas/zeradas, selo `<marca> zerado · Saldo OK` e gaveta expansível `Lotes (N)` com `Baixar -1`. |
+| `src/features/inventory/components/mergeAssistant/MergeByBrandModal.tsx` + `.test.tsx`, `StockView.tsx` + `.test.tsx`, `StockPageNew.tsx` | Assistente "Unificar itens por marca" (estados `preview`, `success` e `empty`), busca por marca nos lotes e botão `Unificar marcas (N)` no header. |
+| `src/features/inventory/components/productFormModal/ProductFormModal.tsx` + `.test.tsx` | Modal `Novo produto` separado em `1. Produto base (sem marca)` e `2. Lote inicial & marca (opcional)` com cálculo automático `Qtd × Tamanho pacote` (sem `marca_preferida`). |
+| `src/features/inventory/components/shoppingListView/ShoppingListView.tsx` + `.test.tsx`, `ShoppingListItem.tsx` + `.test.tsx`, `ListPageNew.tsx`, `src/components/NfceReviewDrawer/NfceReviewDrawer.tsx` + `.test.tsx` | Campo opcional `Marca` na adição rápida e no item expandido da lista, revisão NFC-e exibindo produto base + marca + embalagem editáveis, e `Lista inteligente` deduplicada por produto base sem marca. |
+| `e2e/state/stock.state.ts`, `e2e/scenarios/marca-no-lote.spec.ts` | Helpers de lote com `marca`/`pack_*` e suíte E2E com produtos reais (`Arroz Tipo 1`, `Camil`, `Namorado`, `Tio João`, `Feijão Preto`, `Rosalito`, `Arroz Integral`). |
+
+#### Lógica de Decisão
+```text
+REGRA 1 (Card /stock): Exibe saldo total + equivalência por moda de pack_size; chips exibem marcas com saldo ativo e, quando saldo total > 0 e alguma marca zerou, sinaliza "<Marca> zerado · Saldo OK" sem disparar alerta Baixo/Zerado.
+REGRA 2 (Consumo): Botão principal "Consumir -1" usa FIFO automático; gaveta expansível "Lotes (N)" permite baixar lote específico (p_lot_id).
+REGRA 3 (Lista & NFC-e): Marca é sempre opcional e armazenada em items.marca / stock_lots.marca; smart list e reposição automática inserem 1 único item sem marca pelo produto base.
+REGRA 4 (Unificar por marca): findDuplicateStockClusters agrupa apenas itens compatíveis em unidade e sem conflito de variante; merge_stock_items preserva lotes, preços e movimentações.
+```
+
+#### Comportamento
+- `/stock` consolida todas as marcas do mesmo produto base em um único card com chips de marca, equivalência tabular e gaveta expansível de lotes.
+- `/list`, `Novo produto` e `Revisão da Nota Fiscal` permitem informar ou ajustar `Marca` opcionalmente sem criar `marca_preferida`.
+- O assistente `Unificar itens por marca` consolida itens legados com pré-visualização segura.
+
+#### Checklist de Aceite
+- [x] `npm run lint` e `npm run typecheck` sem erros
+- [x] `npm test` passando (110 arquivos / 792 testes)
+- [x] `npm run build` e `npm run build:server` sem erros
+
 ### 📝 (01/01/2027) Preservar Casing Original em `formatDisplayBaseName` para Nomes Não-ALL-CAPS (APE-3244)
 
 #### Arquitetura

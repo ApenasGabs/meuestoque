@@ -41,7 +41,7 @@ describe("ProductCard - layout da linha de quantidade/percentual", () => {
 
     expect(consume).toBeEnabled();
     expect(percent.parentElement?.contains(consume)).toBe(false);
-    expect(percent.parentElement?.textContent).toContain("2 Un");
+    expect(percent.parentElement?.textContent).toContain("2 un");
   });
 
   it("exibe metadados de consumo automatico e ruptura com legibilidade WCAG AA (sem opacity-40 nem text-[9px])", () => {
@@ -73,9 +73,9 @@ describe("ProductCard - layout da linha de quantidade/percentual", () => {
     expect(runout.className).toContain("text-error");
     expect(runout.className).toContain("font-bold");
 
-    const totalPackSpan = screen.getByText("(2 Un)");
-    expect(totalPackSpan.className).toContain("text-base-content/75");
-    expect(totalPackSpan.className).not.toContain("opacity-60");
+    const eqSpan = screen.getByTestId(`product-quantity-equivalence-${product.id}`);
+    expect(eqSpan).toHaveTextContent("2 un · 2 pct de 1 un");
+    expect(eqSpan.className).not.toContain("opacity-60");
   });
 
   it("exibe badge e botao de alarme de preco quando configurados", () => {
@@ -250,5 +250,261 @@ describe("ProductCard - Arquivar e Restaurar", () => {
     await waitFor(() => {
       expect(onRestore).toHaveBeenCalledWith(archivedProduct);
     });
+  });
+});
+
+describe("ProductCard - Equivalência por Moda, Chips de Marca e Gaveta de Lotes (GH #178)", () => {
+  it("exibe 16 kg · ≈ 3,2 pct de 5 kg, chips de marcas ativas e permite baixar lote específico na gaveta", () => {
+    const onConsume = vi.fn();
+    const onConsumeLot = vi.fn();
+    const arrozConsolidado: InventoryProduct = {
+      id: "arroz-tipo-1",
+      name: "Arroz Tipo 1",
+      quantity: 16,
+      minStock: 2,
+      categoryId: "Grãos",
+      unit: "Kg",
+      portionSize: 1,
+      lots: [
+        {
+          id: "lot-camil",
+          stock_item_id: "arroz-tipo-1",
+          source_list_item_id: null,
+          quantidade_inicial: 10,
+          quantidade_restante: 10,
+          unidade: "Kg",
+          custo_total: 59.8,
+          custo_unitario: 5.98,
+          fator_consumo: null,
+          data_compra: "2027-01-01",
+          data_validade: "2027-08-12",
+          created_by: null,
+          created_at: "2027-01-01T10:00:00Z",
+          marca: "Camil",
+          pack_size: 5,
+          pack_unit: "Kg",
+          pack_label: "pct",
+        },
+        {
+          id: "lot-namorado",
+          stock_item_id: "arroz-tipo-1",
+          source_list_item_id: null,
+          quantidade_inicial: 5,
+          quantidade_restante: 5,
+          unidade: "Kg",
+          custo_total: 28,
+          custo_unitario: 5.6,
+          fator_consumo: null,
+          data_compra: "2027-01-01",
+          data_validade: "2027-09-20",
+          created_by: null,
+          created_at: "2027-01-01T11:00:00Z",
+          marca: "Namorado",
+          pack_size: 5,
+          pack_unit: "Kg",
+          pack_label: "pct",
+        },
+        {
+          id: "lot-tio-joao",
+          stock_item_id: "arroz-tipo-1",
+          source_list_item_id: null,
+          quantidade_inicial: 1,
+          quantidade_restante: 1,
+          unidade: "Kg",
+          custo_total: 6.9,
+          custo_unitario: 6.9,
+          fator_consumo: null,
+          data_compra: "2027-01-01",
+          data_validade: "2027-06-05",
+          created_by: null,
+          created_at: "2027-01-01T12:00:00Z",
+          marca: "Tio João",
+          pack_size: 1,
+          pack_unit: "Kg",
+          pack_label: "pct",
+        },
+      ],
+    };
+
+    render(
+      <ProductCard
+        product={arrozConsolidado}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+        onConsume={onConsume}
+        onConsumeLot={onConsumeLot}
+      />,
+    );
+
+    expect(screen.getByTestId("product-quantity-equivalence-arroz-tipo-1")).toHaveTextContent(
+      "16 kg · ≈ 3,2 pct de 5 kg",
+    );
+    const chipsContainer = screen.getByTestId("product-brand-chips-arroz-tipo-1");
+    expect(chipsContainer).toHaveTextContent("Camil 10 kg");
+    expect(chipsContainer).toHaveTextContent("Namorado 5 kg");
+    expect(chipsContainer).toHaveTextContent("Tio João 1 kg");
+
+    fireEvent.click(screen.getByRole("button", { name: "Consumir Arroz Tipo 1" }));
+    expect(onConsume).toHaveBeenCalledWith(arrozConsolidado);
+
+    const toggleLots = screen.getByTestId("product-lots-toggle-arroz-tipo-1");
+    expect(toggleLots).toHaveTextContent("Lotes (3)");
+    fireEvent.click(toggleLots);
+
+    expect(screen.getByTestId("product-lots-drawer-arroz-tipo-1")).toBeInTheDocument();
+    expect(screen.getByTestId("lot-row-lot-camil")).toHaveTextContent("2× 5 kg · Restam 10 kg");
+    expect(screen.getByTestId("lot-row-lot-camil")).toHaveTextContent("R$ 5,98/kg");
+
+    fireEvent.click(screen.getByTestId("lot-consume-button-lot-namorado"));
+    expect(onConsumeLot).toHaveBeenCalledWith(
+      arrozConsolidado,
+      expect.objectContaining({ id: "lot-namorado", marca: "Namorado" }),
+      1,
+    );
+  });
+
+  it("omite ≈ quando pacotes são uniformes e exibe apenas quantidade quando não há pack_size", () => {
+    const feijaoUniforme: InventoryProduct = {
+      id: "feijao-preto",
+      name: "Feijão Preto",
+      quantity: 3,
+      minStock: 1,
+      categoryId: "Grãos",
+      unit: "Kg",
+      lots: [
+        {
+          id: "lot-rosalito",
+          stock_item_id: "feijao-preto",
+          source_list_item_id: null,
+          quantidade_inicial: 3,
+          quantidade_restante: 3,
+          unidade: "Kg",
+          custo_total: 23.7,
+          custo_unitario: 7.9,
+          fator_consumo: null,
+          data_compra: "2027-01-01",
+          data_validade: null,
+          created_by: null,
+          created_at: "2027-01-01T10:00:00Z",
+          marca: "Rosalito",
+          pack_size: 1,
+          pack_unit: "Kg",
+          pack_label: "pct",
+        },
+      ],
+    };
+
+    const ovosSemPack: InventoryProduct = {
+      id: "ovos-brancos",
+      name: "Ovos Brancos",
+      quantity: 12,
+      minStock: 6,
+      categoryId: "Outros",
+      unit: "Un",
+      lots: [],
+    };
+
+    const { rerender } = render(
+      <ProductCard
+        product={feijaoUniforme}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("product-quantity-equivalence-feijao-preto")).toHaveTextContent(
+      "3 kg · 3 pct de 1 kg",
+    );
+    expect(screen.getByTestId("product-quantity-equivalence-feijao-preto")).not.toHaveTextContent("≈");
+
+    rerender(
+      <ProductCard
+        product={ovosSemPack}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("product-quantity-equivalence-ovos-brancos")).toHaveTextContent(
+      "12 un",
+    );
+  });
+
+  it("não dispara alerta Baixo/Zerado quando Camil=0 e Namorado=5 kg (exibe Camil zerado · Saldo OK)", () => {
+    const arrozSaldoOk: InventoryProduct = {
+      id: "arroz-consolidado-ok",
+      name: "Arroz Tipo 1",
+      quantity: 5,
+      minStock: 2,
+      categoryId: "Grãos",
+      unit: "Kg",
+      lots: [
+        {
+          id: "lot-camil-zero",
+          stock_item_id: "arroz-consolidado-ok",
+          source_list_item_id: null,
+          quantidade_inicial: 5,
+          quantidade_restante: 0,
+          unidade: "Kg",
+          custo_total: 29.9,
+          custo_unitario: 5.98,
+          fator_consumo: null,
+          data_compra: "2026-12-20",
+          data_validade: null,
+          created_by: null,
+          created_at: "2026-12-20T10:00:00Z",
+          marca: "Camil",
+          pack_size: 5,
+          pack_unit: "Kg",
+          pack_label: "pct",
+        },
+        {
+          id: "lot-namorado-ativo",
+          stock_item_id: "arroz-consolidado-ok",
+          source_list_item_id: null,
+          quantidade_inicial: 5,
+          quantidade_restante: 5,
+          unidade: "Kg",
+          custo_total: 28,
+          custo_unitario: 5.6,
+          fator_consumo: null,
+          data_compra: "2027-01-01",
+          data_validade: "2027-09-20",
+          created_by: null,
+          created_at: "2027-01-01T10:00:00Z",
+          marca: "Namorado",
+          pack_size: 5,
+          pack_unit: "Kg",
+          pack_label: "pct",
+        },
+      ],
+    };
+
+    render(
+      <ProductCard
+        product={arrozSaldoOk}
+        onEdit={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText("Zerado")).not.toBeInTheDocument();
+    expect(screen.queryByText("Baixo")).not.toBeInTheDocument();
+    expect(screen.getByTestId("product-consolidated-ok-badge-arroz-consolidado-ok")).toHaveTextContent(
+      "Camil zerado · Saldo OK",
+    );
+    expect(screen.getByTestId("product-brand-chip-arroz-consolidado-ok")).toHaveTextContent(
+      "Namorado 5 kg",
+    );
+    expect(screen.getByTestId("product-brand-chip-depleted-arroz-consolidado-ok")).toHaveTextContent(
+      "Camil 0 kg",
+    );
+    expect(screen.getByTestId("product-lots-toggle-arroz-consolidado-ok")).toHaveTextContent(
+      "Lotes (1)",
+    );
   });
 });

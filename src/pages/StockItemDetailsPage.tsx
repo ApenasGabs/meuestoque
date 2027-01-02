@@ -1,4 +1,4 @@
-import { DeleteOutlined, ShoppingCartOutlined, WarningOutlined } from "@ant-design/icons";
+import { DeleteOutlined, ShoppingCartOutlined, TagOutlined, WarningOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../components/Alert/Alert";
@@ -10,6 +10,7 @@ import { ArchiveRestoreIcon } from "../components/Icons/ArchiveRestoreIcon";
 import { Modal } from "../components/Modal/Modal";
 import { Toast } from "../components/Toast/Toast";
 import { formatBrl } from "../domain/lossCalculation";
+import { computeDominantPackEquivalence, formatCompactUnit } from "../domain/packEquivalence";
 import { ArchiveConfirmModal } from "../features/inventory/components/archiveConfirmModal/ArchiveConfirmModal";
 import { RegisterLossDrawer } from "../features/inventory/components/loss/RegisterLossDrawer";
 import {
@@ -109,16 +110,22 @@ export const StockItemDetailsPage = (): ReactElement => {
 
   const isArchived = Boolean(item.archived_at);
   const portionAmount = Math.max(0.0001, item.tamanho_porcao || 1);
+  const equivalence = computeDominantPackEquivalence(item.quantidade, item.unidade, lots, {
+    packSize: item.pack_size,
+    packUnit: item.unidade,
+    packLabel: item.pack_label,
+  });
 
-  const handleConsume = async (): Promise<void> => {
+  const handleConsume = async (targetLotId?: string): Promise<void> => {
     if (isArchived || item.quantidade <= 0) return;
     setActionBusy(true);
     try {
       await recordStockMovement({
         itemId: item.id,
+        lotId: targetLotId ?? null,
         tipo: "saida",
         quantidade: portionAmount,
-        origem: "quick_consume",
+        origem: targetLotId ? "lot_consume" : "quick_consume",
         createdBy: userId,
       });
       setToastMessage(`Consumido -${formatNumber(portionAmount)} ${item.unidade}.`);
@@ -308,13 +315,8 @@ export const StockItemDetailsPage = (): ReactElement => {
         <Card className="card form">
           <CardBody>
             <h2>Estoque atual</h2>
-            <p>
-              <strong>{formatNumber(item.quantidade)}</strong> {item.unidade}
-              {item.pack_label && item.pack_size && (
-                <span className="ml-2 text-sm text-base-content/60">
-                  (equivale a <strong>{formatNumber(item.quantidade / item.pack_size)}</strong> {item.pack_label})
-                </span>
-              )}
+            <p data-testid="item-details-equivalence">
+              <strong>{equivalence.displayText}</strong>
             </p>
             <p className="muted">Minimo: {formatNumber(item.quantidade_minima)}</p>
             <p className="muted">
@@ -378,34 +380,65 @@ export const StockItemDetailsPage = (): ReactElement => {
           ) : (
             <div className="space-y-2">
               {lots.slice(0, 10).map((lot) => (
-                <div key={lot.id} className="rounded-md border border-base-300 p-3">
-                  <p>
-                    Restante: <strong>{formatNumber(lot.quantidade_restante)}</strong> {lot.unidade}
-                    <span className="text-xs text-base-content/70 ml-1">
-                      (inicial: {formatNumber(lot.quantidade_inicial)})
-                    </span>
-                  </p>
-                  <p className="muted">
-                    Compra: {new Date(lot.data_compra).toLocaleDateString("pt-BR")}
-                  </p>
-                  <p className="muted">
-                    Validade:{" "}
-                    {lot.data_validade
-                      ? new Date(lot.data_validade).toLocaleDateString("pt-BR")
-                      : "Nao informada"}
-                  </p>
-                  {(lot.custo_total != null || lot.custo_unitario != null) && (
-                    <p className="muted">
-                      Custo:{" "}
-                      {lot.custo_total != null && (
-                        <span className="font-medium">R$ {formatNumber(lot.custo_total)}</span>
-                      )}
-                      {lot.custo_unitario != null && (
-                        <span className="text-xs ml-1">
-                          (R$ {formatNumber(lot.custo_unitario)}/{lot.unidade})
-                        </span>
-                      )}
+                <div
+                  key={lot.id}
+                  className="rounded-md border border-base-300 p-3 flex items-start justify-between gap-2"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    {lot.marca && (
+                      <div className="mb-1">
+                        <Badge variant="info" size="sm" className="gap-1">
+                          <TagOutlined aria-hidden="true" />
+                          <span>{lot.marca}</span>
+                        </Badge>
+                      </div>
+                    )}
+                    <p>
+                      Restante: <strong>{formatNumber(lot.quantidade_restante)}</strong>{" "}
+                      {formatCompactUnit(lot.unidade)}
+                      <span className="text-xs text-base-content/70 ml-1">
+                        (inicial: {formatNumber(lot.quantidade_inicial)}
+                        {lot.pack_size
+                          ? ` · pct de ${formatNumber(lot.pack_size)} ${formatCompactUnit(lot.pack_unit ?? lot.unidade)}`
+                          : ""}
+                        )
+                      </span>
                     </p>
+                    <p className="muted">
+                      Compra: {new Date(lot.data_compra).toLocaleDateString("pt-BR")}
+                    </p>
+                    <p className="muted">
+                      Validade:{" "}
+                      {lot.data_validade
+                        ? new Date(lot.data_validade).toLocaleDateString("pt-BR")
+                        : "Nao informada"}
+                    </p>
+                    {(lot.custo_total != null || lot.custo_unitario != null) && (
+                      <p className="muted">
+                        Custo:{" "}
+                        {lot.custo_total != null && (
+                          <span className="font-medium">R$ {formatNumber(lot.custo_total)}</span>
+                        )}
+                        {lot.custo_unitario != null && (
+                          <span className="text-xs ml-1">
+                            (R$ {formatNumber(lot.custo_unitario)}/{formatCompactUnit(lot.unidade)})
+                          </span>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  {!isArchived && lot.quantidade_restante > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={actionBusy}
+                      onClick={() => void handleConsume(lot.id)}
+                      className="min-h-11 sm:min-h-8 border border-base-300 shrink-0"
+                      data-testid={`item-details-lot-consume-${lot.id}`}
+                    >
+                      {`Baixar -${formatNumber(Math.min(portionAmount, lot.quantidade_restante))}`}
+                    </Button>
                   )}
                 </div>
               ))}

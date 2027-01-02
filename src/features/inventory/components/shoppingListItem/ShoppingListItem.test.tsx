@@ -310,3 +310,60 @@ describe("ShoppingListItem - Flag Urgente (GH #121)", () => {
     expect(onToggleUrgent).toHaveBeenCalledWith(mockItem.id);
   });
 });
+
+describe("ShoppingListItem - Campo Opcional de Marca & Embalagem (GH #178)", () => {
+  it("exibe chip discreto da marca quando presente, omite quando ausente e permite editar Marca", () => {
+    const onUpdateBrand = vi.fn();
+    const baseItem: InventoryShoppingListItem = {
+      id: "item-arroz",
+      productId: "prod-arroz",
+      quantity: 2,
+      checked: false,
+      marca: "Camil",
+      packLabel: "pacote",
+      packSize: 5,
+      packUnit: "Kg",
+      price: 59.8,
+    };
+    const baseProduct: InventoryProduct = {
+      id: "prod-arroz",
+      name: "Arroz Tipo 1",
+      quantity: 2,
+      minStock: 1,
+      categoryId: "Grãos",
+      unit: "pct",
+    };
+
+    const { rerender } = render(
+      <ShoppingListItem
+        item={baseItem}
+        product={baseProduct}
+        onToggle={vi.fn()}
+        onRemove={vi.fn()}
+        onUpdateBrand={onUpdateBrand}
+      />,
+    );
+
+    expect(screen.getByTestId("shopping-item-brand-badge-item-arroz")).toHaveTextContent("Camil");
+
+    const brandInput = screen.getByTestId("shopping-item-brand-input-item-arroz") as HTMLInputElement;
+    expect(brandInput.value).toBe("Camil");
+    expect(brandInput.className).toContain("min-h-11");
+
+    fireEvent.change(brandInput, { target: { value: "Namorado" } });
+    fireEvent.blur(brandInput);
+    expect(onUpdateBrand).toHaveBeenCalledWith("item-arroz", "Namorado");
+
+    rerender(
+      <ShoppingListItem
+        item={{ ...baseItem, marca: null }}
+        product={baseProduct}
+        onToggle={vi.fn()}
+        onRemove={vi.fn()}
+        onUpdateBrand={onUpdateBrand}
+      />,
+    );
+
+    expect(screen.queryByTestId("shopping-item-brand-badge-item-arroz")).not.toBeInTheDocument();
+  });
+});

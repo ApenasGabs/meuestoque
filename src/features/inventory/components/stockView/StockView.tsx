@@ -19,14 +19,21 @@ import { ConsumptionHistoryDrawer } from "../consumptionHistory/ConsumptionHisto
 import { RegisterLossDrawer, type LossTargetItem } from "../loss/RegisterLossDrawer";
 import { ProductCard } from "../productCard/ProductCard";
 import { ProductFormModal } from "../productFormModal/ProductFormModal";
-import type { RegisterStockLossResult } from "../../../../lib/webData";
+import { MergeByBrandModal } from "../mergeAssistant/MergeByBrandModal";
+import { findDuplicateStockClusters } from "../../../../domain/stockDuplicateDetection";
+import type {
+  MergeStockItemsInput,
+  MergeStockItemsResult,
+  RegisterStockLossResult,
+  StockLotRecord,
+} from "../../../../lib/webData";
 import { useAuthStore } from "../../../../stores/authStore";
 import { useBulkStore } from "../../../../stores/bulkStore";
 import { useExpiryAlertStore } from "../../../../stores/expiryAlertStore";
 import { useGroupStore } from "../../../../stores/groupStore";
 import { useRecipeStore } from "../../../../stores/recipeStore";
 import { RecipesEntryBanner } from "../../../recipes/components/RecipesEntryBanner";
-import { XOutlined, DeleteOutlined, WarningOutlined } from "@ant-design/icons";
+import { XOutlined, DeleteOutlined, MergeCellsOutlined, WarningOutlined } from "@ant-design/icons";
 
 interface StockViewProps {
   products: InventoryProduct[];
@@ -43,6 +50,8 @@ interface StockViewProps {
   onArchiveProduct?: (id: string) => Promise<void> | void;
   onRestoreProduct?: (id: string) => Promise<void> | void;
   onConsumeProduct?: (product: InventoryProduct, portions?: number) => void;
+  onConsumeLot?: (product: InventoryProduct, lot: StockLotRecord, amount: number) => void;
+  onMergeDuplicates?: (input: MergeStockItemsInput) => Promise<MergeStockItemsResult>;
   onAddToShoppingList: (product: InventoryProduct) => void;
   onAddCategory: (name: string) => string;
   onBulkUpdateValidity?: (
@@ -104,6 +113,8 @@ export const StockView = ({
   onArchiveProduct,
   onRestoreProduct,
   onConsumeProduct = () => undefined,
+  onConsumeLot,
+  onMergeDuplicates,
   onAddToShoppingList,
   onAddCategory,
   onBulkUpdateValidity,
@@ -125,6 +136,7 @@ export const StockView = ({
   const [consumingProduct, setConsumingProduct] = useState<InventoryProduct | null>(null);
   const [customPortionCount, setCustomPortionCount] = useState<string>("1");
   const [historyProduct, setHistoryProduct] = useState<InventoryProduct | null>(null);
+  const [mergeAssistantOpen, setMergeAssistantOpen] = useState<boolean>(false);
 
   const { isBulkMode, selectedItems, scope, exitBulkMode } = useBulkStore();
   // Only render inventory bulk UI when scope matches; prevents UI bleed if shopping list bulk-mode is active.
@@ -208,8 +220,13 @@ export const StockView = ({
         return false;
       }
 
-      const matchesSearch =
-        normalizedSearch.length === 0 || product.name.toLowerCase().includes(normalizedSearch);
+      const matchesName = product.name.toLowerCase().includes(normalizedSearch);
+      const matchesBrand = (product.lots ?? []).some(
+        (lot) =>
+          (lot.marca ?? "").toLowerCase().includes(normalizedSearch) ||
+          (lot.nome_original ?? "").toLowerCase().includes(normalizedSearch),
+      );
+      const matchesSearch = normalizedSearch.length === 0 || matchesName || matchesBrand;
       const isLow = isStockLow(product.quantity, product.minStock);
       const isOut = isStockOut(product.quantity);
       const isExpiring = isStockItemExpiring(product, resolvedAlertWindow);
@@ -262,6 +279,21 @@ export const StockView = ({
 
   const { lowCount: lowStockCount, outCount: outOfStockCount } = useMemo(
     () => countStockAlerts(products),
+    [products],
+  );
+  const duplicateClusters = useMemo(
+    () =>
+      findDuplicateStockClusters(
+        products.map((p) => ({
+          id: p.id,
+          nome: p.name,
+          quantidade: p.quantity,
+          unidade: p.unit ?? "Un",
+          packSize: p.packSize ?? null,
+          packLabel: p.packLabel ?? null,
+          lots: p.lots ?? [],
+        })),
+      ),
     [products],
   );
   const expiringCount = useMemo(
@@ -434,6 +466,19 @@ export const StockView = ({
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {duplicateClusters.length > 0 && onMergeDuplicates && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11 sm:min-h-9 border border-primary/40 text-primary hover:bg-primary/10 gap-1.5"
+                    onClick={() => setMergeAssistantOpen(true)}
+                    data-testid="open-merge-assistant-button"
+                  >
+                    <MergeCellsOutlined aria-hidden="true" />
+                    <span className="sm:hidden">{`Unificar (${duplicateClusters.length})`}</span>
+                    <span className="hidden sm:inline">{`Unificar marcas (${duplicateClusters.length})`}</span>
+                  </Button>
+                )}
                 <Button
                   variant="primary"
                   size="sm"
@@ -461,7 +506,7 @@ export const StockView = ({
               <Input
                 value={search}
                 onChange={(event) => onSearchChange(event.target.value)}
-                placeholder="Buscar produto"
+                placeholder="Buscar produto ou marca..."
                 data-testid="stock-search"
               />
             </div>
@@ -584,6 +629,7 @@ export const StockView = ({
                   onArchiveProduct ? (product) => onArchiveProduct(product.id) : undefined
                 }
                 onConsume={(product) => onConsumeProduct(product, 1)}
+                onConsumeLot={onConsumeLot}
                 onOpenCustomConsume={(product) => {
                   setConsumingProduct(product);
                   setCustomPortionCount("1");
@@ -626,6 +672,7 @@ export const StockView = ({
                       onArchiveProduct ? (product) => onArchiveProduct(product.id) : undefined
                     }
                     onConsume={(product) => onConsumeProduct(product, 1)}
+                    onConsumeLot={onConsumeLot}
                     onOpenCustomConsume={(product) => {
                       setConsumingProduct(product);
                       setCustomPortionCount("1");
@@ -782,6 +829,14 @@ export const StockView = ({
           onClose={() => setHistoryProduct(null)}
           stockItemId={historyProduct.id}
           productName={historyProduct.name}
+        />
+      )}
+      {mergeAssistantOpen && onMergeDuplicates && (
+        <MergeByBrandModal
+          open={mergeAssistantOpen}
+          onClose={() => setMergeAssistantOpen(false)}
+          clusters={duplicateClusters}
+          onMergeCluster={onMergeDuplicates}
         />
       )}
       {inventoryBulk && (

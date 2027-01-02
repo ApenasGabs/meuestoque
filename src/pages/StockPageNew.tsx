@@ -48,6 +48,8 @@ export const StockPageNew = (): ReactElement => {
     unarchiveProduct,
     archiveProductsBulk,
     updateQuantity,
+    consumeLot,
+    mergeProducts,
     toggleInShoppingList,
     lastAutoAddedItemName,
   } = useInventoryFeatureWeb();
@@ -240,6 +242,28 @@ export const StockPageNew = (): ReactElement => {
           onArchiveProduct={handleArchiveProduct}
           onRestoreProduct={handleRestoreProduct}
           onConsumeProduct={(product, portions) => void handleConsumeProduct(product, portions)}
+          onConsumeLot={(product, lot, amount) => {
+            void consumeLot(product.id, lot.id, amount).then(() => {
+              const brandLabel = lot.marca?.trim() ? ` (${lot.marca.trim()})` : "";
+              setToast({
+                message: `Baixado -${amount} ${product.unit ?? "un"} de ${product.name}${brandLabel}.`,
+                type: "success",
+              });
+            }).catch((err) => {
+              setToast({
+                message: err instanceof Error ? err.message : "Falha ao baixar lote",
+                type: "error",
+              });
+            });
+          }}
+          onMergeDuplicates={async (input) => {
+            const res = await mergeProducts(input);
+            setToast({
+              message: `${res.target_nome} consolidado com lotes preservados!`,
+              type: "success",
+            });
+            return res;
+          }}
           onAddToShoppingList={handleAddToShoppingList}
           onAddCategory={handleAddCategory}
           priceAlarms={groupAlarms}

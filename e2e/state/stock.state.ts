@@ -12,10 +12,17 @@ interface StockProductInput {
 
 interface StockLotInput {
   quantidade_inicial: number;
+  quantidade_restante?: number;
   unidade: string;
   data_compra: string;
   data_validade?: string | null;
   custo_total?: number | null;
+  custo_unitario?: number | null;
+  marca?: string | null;
+  nome_original?: string | null;
+  pack_size?: number | null;
+  pack_unit?: string | null;
+  pack_label?: string | null;
 }
 
 interface StockMovementInput {
@@ -146,11 +153,17 @@ export const seedStockWithLots = async (
   const lotsToInsert = lots.map((lot) => ({
     stock_item_id: stockItemId,
     quantidade_inicial: lot.quantidade_inicial,
-    quantidade_restante: lot.quantidade_inicial,
+    quantidade_restante: lot.quantidade_restante ?? lot.quantidade_inicial,
     unidade: lot.unidade,
     data_compra: lot.data_compra,
     data_validade: lot.data_validade ?? null,
     custo_total: lot.custo_total ?? null,
+    custo_unitario: lot.custo_unitario ?? null,
+    marca: lot.marca ?? null,
+    nome_original: lot.nome_original ?? null,
+    pack_size: lot.pack_size ?? null,
+    pack_unit: lot.pack_unit ?? null,
+    pack_label: lot.pack_label ?? null,
   }));
 
   const { data, error } = await supabaseAdmin

@@ -23,6 +23,8 @@ import { usePriceAlarmStore } from "../../../../stores/priceAlarmStore";
 import { useStockStore } from "../../../../stores/stockStore";
 import type { Unit } from "../../../../types/inventory.types";
 import { toUnit, UNITS } from "../../../../types/inventory.types";
+import { formatCompactUnit } from "../../../../domain/packEquivalence";
+import { formatDecimalPtBr } from "../../../../utils/formatters";
 import {
   getStockExpiryBadgeInfo,
   normalizeExpiryAlertWindow,
@@ -116,7 +118,10 @@ export const ProductFormModal = ({
   const [validityDate, setValidityDate] = useState<string>(product?.validityDate ?? "");
   const [needsValidity, setNeedsValidity] = useState<boolean>(product?.needsValidity ?? !product);
   const [packLabel, setPackLabel] = useState<string>(product?.packLabel ?? "");
-  const [packSize, setPackSize] = useState<string>(String(product?.packSize ?? 1));
+  const [packSize, setPackSize] = useState<string>(
+    product?.packSize ? String(product.packSize) : "",
+  );
+  const [lotBrand, setLotBrand] = useState<string>("");
   const [useNewCategory, setUseNewCategory] = useState<boolean>(false);
   const [newCategoryName, setNewCategoryName] = useState<string>("");
   const [customUnit, setCustomUnit] = useState<string>("");
@@ -199,18 +204,32 @@ export const ProductFormModal = ({
       finalCategoryId = onAddCategory(newCategoryName.trim());
     }
 
+    const resolvedUnit = unit === "outro" ? toUnit(customUnit) : toUnit(unit);
+    const parsedQty = Math.max(0, Number(quantity) || 0);
+    const parsedPackSize = Number(packSize);
+    const hasInitialLotPack = !product && Number.isFinite(parsedPackSize) && parsedPackSize > 0;
+    const finalQuantity = hasInitialLotPack
+      ? Math.round(parsedQty * parsedPackSize * 10000) / 10000
+      : parsedQty;
+
     const payload: Omit<InventoryProduct, "id"> = {
       name: trimmedName,
-      quantity: Number(quantity),
+      quantity: finalQuantity,
       minStock: Number(minStock),
-      unit: unit === "outro" ? toUnit(customUnit) : toUnit(unit),
+      unit: resolvedUnit,
       portionSize: Math.max(0.0001, Number(portionSize) || 1),
-      compositeUnit,
+      compositeUnit: hasInitialLotPack || compositeUnit,
       categoryId: finalCategoryId,
       validityDate: validityDate.trim() || null,
       needsValidity,
-      packLabel: packLabel.trim() || undefined,
-      packSize: compositeUnit ? Math.max(0.0001, Number(packSize) || 1) : undefined,
+      packLabel: hasInitialLotPack ? packLabel.trim() || "pct" : packLabel.trim() || undefined,
+      packSize: hasInitialLotPack
+        ? parsedPackSize
+        : compositeUnit
+          ? Math.max(0.0001, parsedPackSize || 1)
+          : undefined,
+      packUnit: hasInitialLotPack ? resolvedUnit : undefined,
+      brand: !product ? lotBrand.trim() || undefined : undefined,
       autoAddToList: autoConsumeEnabled ? autoAddToList : false,
       consumeFrequency,
       consumeValue: autoConsumeEnabled ? Math.max(0, Number(consumeValue) || 0) : 0,
@@ -248,76 +267,156 @@ export const ProductFormModal = ({
     onClose();
   };
 
+  const resolvedUnitPreview = formatCompactUnit(unit === "outro" ? customUnit : unit);
+  const parsedQtyPreview = Math.max(0, Number(quantity) || 0);
+  const parsedPackPreview = Number(packSize);
+  const hasInitialPackPreview =
+    !product && Number.isFinite(parsedPackPreview) && parsedPackPreview > 0 && parsedQtyPreview > 0;
+
   return (
     <Drawer
       open={open}
       onClose={onClose}
       title={product ? "Editar produto" : "Novo produto"}
-      subtitle="Preencha os dados do produto para o estoque."
+      subtitle={
+        product
+          ? "Atualize os dados do produto base no estoque."
+          : "Produto base sem marca e lote inicial opcional."
+      }
     >
       <form className="space-y-4" onSubmit={handleSubmit}>
-        <div>
-          <Label htmlFor="product-name">Nome do produto</Label>
-          <Input
-            id="product-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Ex: Arroz"
-            required
-            data-testid="product-name"
-          />
-        </div>
+        <Fieldset legend="1. Produto base (sem marca)">
+          <div>
+            <Label htmlFor="product-name">Nome base do produto</Label>
+            <Input
+              id="product-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Ex: Arroz Tipo 1"
+              required
+              data-testid="product-name"
+            />
+            <p className="text-xs text-base-content/65 mt-1">
+              Variantes reais (ex: Arroz Integral) permanecem separadas.
+            </p>
+          </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <div>
-            <Label htmlFor="product-quantity">Qtd atual</Label>
-            <Input
-              id="product-quantity"
-              type="number"
-              min="0"
-              value={quantity}
-              onChange={(event) => setQuantity(event.target.value)}
-              data-testid="product-quantity"
-            />
-          </div>
-          <div>
-            <Label htmlFor="product-min">Mínimo</Label>
-            <Input
-              id="product-min"
-              type="number"
-              min="0"
-              value={minStock}
-              onChange={(event) => setMinStock(event.target.value)}
-              data-testid="product-min"
-            />
-          </div>
-          <div>
-            <Label htmlFor="product-unit">Unidade</Label>
-            <Select
-              id="product-unit"
-              value={unit}
-              onChange={(event) => setUnit(event.target.value as Unit | "outro")}
-              data-testid="product-unit"
-            >
-              {UNITS.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-              <option value="outro">Outro</option>
-            </Select>
-            {unit === "outro" && (
-              <Input
-                className="mt-1"
-                value={customUnit}
-                placeholder="Digite a unidade"
-                onChange={(event) => setCustomUnit(event.target.value)}
-              />
+          <div className={`grid ${product ? "grid-cols-3" : "grid-cols-2"} gap-3 mt-3`}>
+            {product && (
+              <div>
+                <Label htmlFor="product-quantity">Qtd atual</Label>
+                <Input
+                  id="product-quantity"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  data-testid="product-quantity"
+                />
+              </div>
             )}
+            <div>
+              <Label htmlFor="product-min">Mínimo</Label>
+              <Input
+                id="product-min"
+                type="number"
+                min="0"
+                step="any"
+                value={minStock}
+                onChange={(event) => setMinStock(event.target.value)}
+                data-testid="product-min"
+              />
+            </div>
+            <div>
+              <Label htmlFor="product-unit">Unidade base</Label>
+              <Select
+                id="product-unit"
+                value={unit}
+                onChange={(event) => setUnit(event.target.value as Unit | "outro")}
+                data-testid="product-unit"
+              >
+                {UNITS.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+                <option value="outro">Outro</option>
+              </Select>
+              {unit === "outro" && (
+                <Input
+                  className="mt-1"
+                  value={customUnit}
+                  placeholder="Digite a unidade"
+                  onChange={(event) => setCustomUnit(event.target.value)}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        </Fieldset>
 
-        <Fieldset legend="📦 Embalagem (Rendimento)">
+        {!product && (
+          <Fieldset legend="2. Lote inicial & marca (opcional)">
+            <div className="space-y-3">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <Label htmlFor="product-lot-brand">Marca deste lote</Label>
+                  <Badge variant="info" size="sm">
+                    Por lote
+                  </Badge>
+                </div>
+                <Input
+                  id="product-lot-brand"
+                  value={lotBrand}
+                  onChange={(event) => setLotBrand(event.target.value)}
+                  placeholder="Ex: Camil (opcional)"
+                  data-testid="product-lot-brand"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="product-quantity">Qtd comprada</Label>
+                  <Input
+                    id="product-quantity"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={quantity}
+                    onChange={(event) => setQuantity(event.target.value)}
+                    data-testid="product-quantity"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="product-pack-size">
+                    Tamanho pacote ({resolvedUnitPreview})
+                  </Label>
+                  <Input
+                    id="product-pack-size"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={packSize}
+                    onChange={(event) => setPackSize(event.target.value)}
+                    placeholder="Opcional (ex: 5)"
+                    data-testid="product-pack-size"
+                  />
+                </div>
+              </div>
+
+              {hasInitialPackPreview && (
+                <div
+                  className="rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-xs font-semibold text-success tabular-nums"
+                  data-testid="product-lot-total-preview"
+                >
+                  {`Total: ${formatDecimalPtBr(parsedQtyPreview * parsedPackPreview, 2)} ${resolvedUnitPreview} · ${formatDecimalPtBr(parsedQtyPreview, 2)} pct de ${formatDecimalPtBr(parsedPackPreview, 2)} ${resolvedUnitPreview}`}
+                </div>
+              )}
+            </div>
+          </Fieldset>
+        )}
+
+        <Fieldset legend="Embalagem (Rendimento)">
           <Checkbox
             checked={compositeUnit}
             onChange={(event) => setCompositeUnit(event.target.checked)}
@@ -335,11 +434,11 @@ export const ProductFormModal = ({
                 />
               </div>
               <div>
-                <Label htmlFor="product-pack-size">
+                <Label htmlFor="product-pack-size-edit">
                   Rendimento ({unit || "un"})
                 </Label>
                 <Input
-                  id="product-pack-size"
+                  id="product-pack-size-edit"
                   type="number"
                   min="0.0001"
                   step="0.0001"
@@ -606,7 +705,7 @@ export const ProductFormModal = ({
             className="flex-1"
             data-testid="product-save-button"
           >
-            {product ? "Salvar" : "Adicionar"}
+            {product ? "Salvar" : "Salvar produto"}
           </Button>
         </div>
 

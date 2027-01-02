@@ -5,7 +5,7 @@ import type {
   InventoryShoppingListItem,
   StockFilter,
 } from "./types";
-import type { StockItemRecord } from "../../lib/webData";
+import type { MergeStockItemsInput, MergeStockItemsResult, StockItemRecord, StockLotRecord } from "../../lib/webData";
 import { useGroupStore } from "../../stores/groupStore";
 import { useStockStore } from "../../stores/stockStore";
 import { useAuthStore } from "../../stores/authStore";
@@ -41,13 +41,18 @@ interface InventoryFeatureWebActions {
   archiveProductsBulk: (itemIds: string[]) => Promise<void>;
   unarchiveProductsBulk: (itemIds: string[]) => Promise<void>;
   updateQuantity: (id: string, delta: number) => Promise<void>;
+  consumeLot: (itemId: string, lotId: string, amount?: number) => Promise<void>;
+  mergeProducts: (input: MergeStockItemsInput) => Promise<MergeStockItemsResult>;
   toggleInShoppingList: (id: string, include: boolean) => Promise<void>;
 }
 
 /**
  * Maps Supabase StockItemRecord to InventoryProduct format.
  */
-const mapStockItemToProduct = (item: StockItemRecord): InventoryProduct => ({
+const mapStockItemToProduct = (
+  item: StockItemRecord,
+  lots?: StockLotRecord[],
+): InventoryProduct => ({
   id: item.id,
   name: item.nome,
   quantity: item.quantidade,
@@ -62,6 +67,7 @@ const mapStockItemToProduct = (item: StockItemRecord): InventoryProduct => ({
   naoAplicaValidade: item.validade_nao_aplica,
   packLabel: item.pack_label ?? undefined,
   packSize: item.pack_size ?? undefined,
+  lots: lots ?? [],
   autoAddToList: item.auto_adicionar_lista,
   consumeFrequency: item.consumo_frequencia as "daily" | "weekly" | "monthly",
   consumeValue: item.consumo_valor,
@@ -108,9 +114,12 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
   const groupId = useGroupStore((state) => state.groupId);
   const items = useStockStore((state) => state.items);
   const archivedItems = useStockStore((state) => state.archivedItems);
+  const lotsByItemId = useStockStore((state) => state.lotsByItemId);
   const loading = useStockStore((state) => state.loading);
   const upsertItem = useStockStore((state) => state.upsertItem);
   const updateItemQuantity = useStockStore((state) => state.updateItemQuantity);
+  const consumeLotStore = useStockStore((state) => state.consumeLot);
+  const mergeItemsStore = useStockStore((state) => state.mergeItems);
   const removeItem = useStockStore((state) => state.removeItem);
   const archiveStockItem = useStockStore((state) => state.archiveStockItem);
   const unarchiveStockItem = useStockStore((state) => state.unarchiveStockItem);
@@ -119,10 +128,13 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
   const toggleInShoppingListStore = useStockStore((state) => state.toggleInShoppingList);
   const lastAutoAddedItemName = useStockStore((state) => state.lastAutoAddedItemName);
 
-  const products = useMemo(() => items.map(mapStockItemToProduct), [items]);
+  const products = useMemo(
+    () => items.map((item) => mapStockItemToProduct(item, lotsByItemId[item.id])),
+    [items, lotsByItemId],
+  );
   const archivedProducts = useMemo(
-    () => archivedItems.map(mapStockItemToProduct),
-    [archivedItems],
+    () => archivedItems.map((item) => mapStockItemToProduct(item, lotsByItemId[item.id])),
+    [archivedItems, lotsByItemId],
   );
 
   const categories = useMemo(() => extractCategories(items), [items]);
@@ -163,6 +175,8 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
       dataValidade: product.validityDate || null,
       packLabel: product.packLabel,
       packSize: product.packSize,
+      packUnit: product.packUnit ?? null,
+      marca: product.brand ?? null,
     });
 
     return saved.id;
@@ -196,6 +210,7 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
       dataValidade: product.validityDate || null,
       packLabel: product.packLabel,
       packSize: product.packSize,
+      packUnit: product.packUnit ?? null,
     });
   };
 
@@ -227,6 +242,17 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
     await updateItemQuantity(id, delta, useAuthStore.getState().userId);
   };
 
+  const consumeLot = async (itemId: string, lotId: string, amount = 1): Promise<void> => {
+    await consumeLotStore(itemId, lotId, amount, useAuthStore.getState().userId);
+  };
+
+  const mergeProducts = async (input: MergeStockItemsInput): Promise<MergeStockItemsResult> => {
+    if (!groupId) {
+      throw new Error("Grupo não selecionado");
+    }
+    return mergeItemsStore(groupId, input);
+  };
+
   const toggleInShoppingList = async (id: string, include: boolean): Promise<void> => {
     await toggleInShoppingListStore(id, include);
   };
@@ -254,6 +280,8 @@ export const useInventoryFeatureWeb = (): InventoryFeatureWebState & InventoryFe
     archiveProductsBulk,
     unarchiveProductsBulk,
     updateQuantity,
+    consumeLot,
+    mergeProducts,
     toggleInShoppingList,
   };
 };
