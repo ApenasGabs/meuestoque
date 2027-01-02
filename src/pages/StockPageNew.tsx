@@ -33,6 +33,7 @@ export const StockPageNew = (): ReactElement => {
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannedProductId, setScannedProductId] = useState<string | null>(null);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const canUseCamera = typeof window !== "undefined" && window.isSecureContext;
 
   const {
@@ -62,7 +63,15 @@ export const StockPageNew = (): ReactElement => {
       return;
     }
 
-    void fetchItems(groupId, { includeArchived: true });
+    let cancelled = false;
+    void fetchItems(groupId, { includeArchived: true }).finally(() => {
+      if (!cancelled) {
+        setHasLoadedOnce(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [groupId, fetchItems, navigate]);
 
   const storeItems = useStockStore((state) => state.items);
@@ -195,7 +204,7 @@ export const StockPageNew = (): ReactElement => {
     return <Alert type="warning">Selecione um grupo para continuar</Alert>;
   }
 
-  if (loading) {
+  if (loading && !hasLoadedOnce && products.length === 0 && archivedProducts.length === 0) {
     return (
       <div className="bg-base-200 flex items-center justify-center py-24">
         <div className="loading loading-spinner loading-md text-primary" />

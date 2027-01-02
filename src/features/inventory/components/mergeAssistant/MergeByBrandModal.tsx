@@ -104,34 +104,66 @@ export const MergeByBrandModal = ({
     }
   };
 
+  const showActionFooter = !completedSummary && clusters.length > 0;
+
   return (
     <Modal
       open={open}
       onClose={handleClose}
       testId="merge-by-brand-modal"
+      title="Unificar itens por marca"
+      subtitle="Consolida produtos legados preservando lotes."
+      headerAction={
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={handleClose}
+          aria-label="Fechar assistente de unificação"
+          className="min-h-11 w-11 sm:min-h-8 sm:w-8 p-0 shrink-0"
+          data-testid="merge-modal-close-button"
+        >
+          <CloseOutlined />
+        </Button>
+      }
+      footer={
+        showActionFooter ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={mergingAll || Boolean(mergingClusterKey)}
+              onClick={handleClose}
+              className="min-h-11 border border-base-300 text-xs sm:text-sm whitespace-nowrap"
+              data-testid="merge-modal-cancel-button"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={mergingAll || Boolean(mergingClusterKey)}
+              onClick={() =>
+                void (clusters.length === 1
+                  ? handleMergeSingle(clusters[0])
+                  : handleMergeAll())
+              }
+              className="min-h-11 gap-1.5 text-xs sm:text-sm whitespace-nowrap"
+              data-testid="merge-modal-confirm-button"
+            >
+              <MergeCellsOutlined aria-hidden="true" />
+              <span>
+                {mergingAll || mergingClusterKey
+                  ? "Unificando..."
+                  : `Unificar ${totalItemsToMerge} itens`}
+              </span>
+            </Button>
+          </div>
+        ) : undefined
+      }
       className="max-w-lg"
     >
       <div className="space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="text-lg font-bold text-base-content">Unificar itens por marca</h3>
-            <p className="text-xs text-base-content/70 mt-0.5">
-              Consolida produtos legados preservando lotes.
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleClose}
-            aria-label="Fechar assistente de unificação"
-            className="min-h-11 w-11 sm:min-h-8 sm:w-8 p-0 shrink-0"
-            data-testid="merge-modal-close-button"
-          >
-            <CloseOutlined />
-          </Button>
-        </div>
-
         {error && (
           <div
             role="alert"
@@ -167,7 +199,7 @@ export const MergeByBrandModal = ({
             className="rounded-xl border border-base-300 bg-base-100 p-5 text-center space-y-3"
             data-testid="merge-modal-empty"
           >
-            <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary mx-auto">
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-full primary-soft-surface border mx-auto">
               <MergeCellsOutlined className="text-xl" aria-hidden="true" />
             </div>
             <div className="space-y-1">
@@ -217,7 +249,7 @@ export const MergeByBrandModal = ({
                           {cluster.targetBaseName}
                         </p>
                       </div>
-                      <Badge variant="info" size="sm" className="font-semibold">
+                      <Badge variant="default" size="sm" className="font-semibold primary-soft-surface border">
                         {cluster.consolidatedDisplayText}
                       </Badge>
                     </div>
@@ -228,7 +260,7 @@ export const MergeByBrandModal = ({
                           key={item.id}
                           className="rounded-lg border border-base-300 bg-base-200/40 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
                         >
-                          <Badge variant="info" size="sm" className="gap-1 shrink-0">
+                          <Badge variant="default" size="sm" className="gap-1 shrink-0 primary-soft-surface border">
                             <TagOutlined aria-hidden="true" />
                             <span>
                               Lote: {item.inferredBrand ?? "Sem marca"}
@@ -264,38 +296,6 @@ export const MergeByBrandModal = ({
                   </div>
                 );
               })}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={mergingAll || Boolean(mergingClusterKey)}
-                onClick={handleClose}
-                className="min-h-11 border border-base-300"
-                data-testid="merge-modal-cancel-button"
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                disabled={mergingAll || Boolean(mergingClusterKey)}
-                onClick={() =>
-                  void (clusters.length === 1
-                    ? handleMergeSingle(clusters[0])
-                    : handleMergeAll())
-                }
-                className="min-h-11 gap-1.5"
-                data-testid="merge-modal-confirm-button"
-              >
-                <MergeCellsOutlined aria-hidden="true" />
-                <span>
-                  {mergingAll || mergingClusterKey
-                    ? "Unificando..."
-                    : `Unificar ${totalItemsToMerge} itens`}
-                </span>
-              </Button>
             </div>
           </>
         )}

@@ -239,10 +239,12 @@ export const useStockStore = create<StockState>()(
             const activeRaw = options?.includeArchived
               ? data.filter((item) => !item.archived_at)
               : data;
-            const loadedLots = await getStockLotsByStockItems(
-              activeRaw.map((item) => item.id),
-            ).catch(() => []);
-            const lotsMap = groupLotsByItemId(Array.isArray(loadedLots) ? loadedLots : []);
+            const loadedLots = isNavigatorOnline()
+              ? await getStockLotsByStockItems(activeRaw.map((item) => item.id)).catch(() => null)
+              : null;
+            const lotsMap = Array.isArray(loadedLots)
+              ? groupLotsByItemId(loadedLots)
+              : get().lotsByItemId;
 
             if (options?.includeArchived) {
               const archived = data.filter((item) => Boolean(item.archived_at));
@@ -547,7 +549,7 @@ export const useStockStore = create<StockState>()(
           lotId,
           tipo: "saida",
           quantidade: actualConsume,
-          origem: "lot_consume",
+          origem: "quick_consume",
           createdBy,
         });
 

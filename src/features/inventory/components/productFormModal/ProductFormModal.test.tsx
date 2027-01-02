@@ -209,6 +209,7 @@ describe("ProductFormModal - Alarme de Preço", () => {
     );
 
     expect(screen.queryByText(/marca_preferida|Marca preferida/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Embalagem (Rendimento)")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByTestId("product-name"), {
       target: { value: "Arroz Tipo 1" },

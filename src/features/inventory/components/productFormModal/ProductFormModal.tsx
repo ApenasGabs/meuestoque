@@ -283,8 +283,10 @@ export const ProductFormModal = ({
           ? "Atualize os dados do produto base no estoque."
           : "Produto base sem marca e lote inicial opcional."
       }
+      bodyClassName="flex-1 min-h-0 flex flex-col overflow-hidden p-0"
     >
-      <form className="space-y-4" onSubmit={handleSubmit}>
+      <form className="flex-1 min-h-0 flex flex-col" onSubmit={handleSubmit}>
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
         <Fieldset legend="1. Produto base (sem marca)">
           <div>
             <Label htmlFor="product-name">Nome base do produto</Label>
@@ -359,9 +361,9 @@ export const ProductFormModal = ({
           <Fieldset legend="2. Lote inicial & marca (opcional)">
             <div className="space-y-3">
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <Label htmlFor="product-lot-brand">Marca deste lote</Label>
-                  <Badge variant="info" size="sm">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <Label htmlFor="product-lot-brand" className="mb-0">Marca deste lote</Label>
+                  <Badge variant="default" size="sm" className="primary-soft-surface border">
                     Por lote
                   </Badge>
                 </div>
@@ -376,7 +378,9 @@ export const ProductFormModal = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label htmlFor="product-quantity">Qtd comprada</Label>
+                  <Label htmlFor="product-quantity" className="mb-1.5 whitespace-nowrap">
+                    Qtd comprada
+                  </Label>
                   <Input
                     id="product-quantity"
                     type="number"
@@ -388,8 +392,8 @@ export const ProductFormModal = ({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="product-pack-size">
-                    Tamanho pacote ({resolvedUnitPreview})
+                  <Label htmlFor="product-pack-size" className="mb-1.5 whitespace-nowrap">
+                    Tamanho pacote
                   </Label>
                   <Input
                     id="product-pack-size"
@@ -398,7 +402,7 @@ export const ProductFormModal = ({
                     step="any"
                     value={packSize}
                     onChange={(event) => setPackSize(event.target.value)}
-                    placeholder="Opcional (ex: 5)"
+                    placeholder={`Ex: 5 ${resolvedUnitPreview}`}
                     data-testid="product-pack-size"
                   />
                 </div>
@@ -406,7 +410,7 @@ export const ProductFormModal = ({
 
               {hasInitialPackPreview && (
                 <div
-                  className="rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-xs font-semibold text-success tabular-nums"
+                  className="rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-xs font-semibold recipe-success-text tabular-nums"
                   data-testid="product-lot-total-preview"
                 >
                   {`Total: ${formatDecimalPtBr(parsedQtyPreview * parsedPackPreview, 2)} ${resolvedUnitPreview} · ${formatDecimalPtBr(parsedQtyPreview, 2)} pct de ${formatDecimalPtBr(parsedPackPreview, 2)} ${resolvedUnitPreview}`}
@@ -416,6 +420,7 @@ export const ProductFormModal = ({
           </Fieldset>
         )}
 
+        {Boolean(product) && (
         <Fieldset legend="Embalagem (Rendimento)">
           <Checkbox
             checked={compositeUnit}
@@ -470,6 +475,7 @@ export const ProductFormModal = ({
             </p>
           </div>
         </Fieldset>
+        )}
 
         {/* === Auto-Consumption Section (Feature #11) === */}
         <Fieldset legend="🤖 Consumo Automático">
@@ -625,6 +631,7 @@ export const ProductFormModal = ({
               type="button"
               variant="ghost"
               size="sm"
+              className="min-h-11 sm:min-h-8"
               onClick={() => setUseNewCategory((previous) => !previous)}
             >
               {useNewCategory ? "Usar existente" : "Nova categoria"}
@@ -695,20 +702,6 @@ export const ProductFormModal = ({
           </div>
         </Fieldset>
 
-        <div className="flex gap-2 pt-2">
-          <Button type="button" variant="ghost" className="flex-1" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            className="flex-1"
-            data-testid="product-save-button"
-          >
-            {product ? "Salvar" : "Salvar produto"}
-          </Button>
-        </div>
-
         {product?.id && !product.archivedAt && onArchive && (
           <div className="pt-3 border-t border-base-300 flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -723,7 +716,7 @@ export const ProductFormModal = ({
               size="sm"
               disabled={archiveActionPending}
               onClick={() => setArchiveConfirmOpen(true)}
-              className="border archive-chip gap-1.5 shrink-0 min-h-10 sm:min-h-8"
+              className="border archive-chip gap-1.5 shrink-0 min-h-11 sm:min-h-8"
               data-testid="product-form-archive-btn"
             >
               <ArchiveIcon className="w-4 h-4" />
@@ -750,7 +743,7 @@ export const ProductFormModal = ({
                     setArchiveActionPending(false);
                   });
               }}
-              className="border archive-chip gap-1.5 shrink-0 min-h-10 sm:min-h-8 font-semibold"
+              className="border archive-chip gap-1.5 shrink-0 min-h-11 sm:min-h-8 font-semibold"
               data-testid="product-form-restore-btn"
             >
               <ArchiveRestoreIcon className="w-4 h-4" />
@@ -760,6 +753,26 @@ export const ProductFormModal = ({
         )}
 
         {product?.id && <PriceHistorySection stockItemId={product.id} />}
+        </div>
+
+        <div className="shrink-0 px-4 py-3 sm:px-5 border-t border-base-300 bg-base-100 flex gap-2.5">
+          <Button
+            type="button"
+            variant="ghost"
+            className="flex-1 min-h-11 border border-base-300"
+            onClick={onClose}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            className="flex-1 min-h-11"
+            data-testid="product-save-button"
+          >
+            {product ? "Salvar" : "Salvar produto"}
+          </Button>
+        </div>
       </form>
 
       {product?.id && onArchive && (

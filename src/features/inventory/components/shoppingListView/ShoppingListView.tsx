@@ -617,9 +617,11 @@ export const ShoppingListView = ({
                     </Badge>
                   )}
                   <Badge
-                    variant={parsedDraft.name ? "info" : "default"}
+                    variant="default"
                     size="sm"
-                    className="max-w-[160px] sm:max-w-none truncate"
+                    className={`max-w-[160px] sm:max-w-none truncate ${
+                      parsedDraft.name ? "primary-soft-surface border" : ""
+                    }`}
                   >
                     {parsedDraft.name || "Digite o nome"}
                   </Badge>

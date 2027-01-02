@@ -372,7 +372,7 @@ export const ProductCard = ({
                   product.quantity > 0 && (
                     <>
                       {" · "}
-                      <span className="text-primary font-semibold">
+                      <span className="primary-soft-text font-semibold">
                         {equivalence.isApproximate ? "≈ " : ""}
                         {formatDecimalPtBr(equivalence.packCount, 2)} {equivalence.dominantPackLabel}{" "}
                         de {formatDecimalPtBr(equivalence.dominantPackSize, 2)}{" "}
@@ -435,7 +435,7 @@ export const ProductCard = ({
                     aria-expanded={lotsExpanded}
                     aria-label={`Lotes de ${product.name}`}
                     data-testid={`product-lots-toggle-${product.id}`}
-                    className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2.5 bg-primary/10 hover:bg-primary/20 border border-primary/25 text-primary text-xs font-semibold gap-1.5"
+                    className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2.5 primary-soft-surface border text-xs font-semibold gap-1.5"
                   >
                     <svg
                       className="w-3.5 h-3.5 shrink-0"
@@ -742,7 +742,7 @@ export const ProductCard = ({
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          <Badge variant="info" size="sm" className="gap-1 font-semibold">
+                          <Badge variant="default" size="sm" className="gap-1 font-semibold primary-soft-surface border">
                             <TagOutlined aria-hidden="true" />
                             <span>{brandLabel}</span>
                           </Badge>

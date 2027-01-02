@@ -470,7 +470,7 @@ export const StockView = ({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="min-h-11 sm:min-h-9 border border-primary/40 text-primary hover:bg-primary/10 gap-1.5"
+                    className="min-h-11 sm:min-h-9 primary-soft-surface border gap-1.5"
                     onClick={() => setMergeAssistantOpen(true)}
                     data-testid="open-merge-assistant-button"
                   >

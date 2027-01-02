@@ -34,6 +34,8 @@ describe("useStockStore (Archive & Restore)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useStockStore.getState().clearStock();
+    vi.spyOn(webData, "getStockLotsByStockItems").mockResolvedValue([]);
+    vi.spyOn(webData, "getStockLotsByStockItem").mockResolvedValue([]);
   });
 
   it("fetchItems excludes archived by default and splits active/archived when includeArchived is true", async () => {
@@ -191,7 +193,7 @@ describe("useStockStore (Archive & Restore)", () => {
       lotId: "lot-namorado",
       tipo: "saida",
       quantidade: 1,
-      origem: "lot_consume",
+      origem: "quick_consume",
       createdBy: "user-1",
     });
     expect(useStockStore.getState().items[0].quantidade).toBe(9);

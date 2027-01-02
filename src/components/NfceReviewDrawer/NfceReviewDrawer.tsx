@@ -336,7 +336,7 @@ const NfceReviewDrawerContent = ({
               <div className="text-xs text-base-content/60 uppercase font-semibold">
                 Valor a Pagar
               </div>
-              <div className="text-2xl font-black text-primary tabular-nums">
+              <div className="text-2xl font-black primary-soft-text tabular-nums">
                 {parsedDoc.total.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
               </div>
             </div>
@@ -385,7 +385,7 @@ const NfceReviewDrawerContent = ({
                     size="sm"
                     onClick={handleDistributeDiscount}
                     data-testid="nfce-distribute-discount-button"
-                    className="shrink-0"
+                    className="shrink-0 min-h-11 sm:min-h-8"
                   >
                     Ratear desconto
                   </Button>
@@ -460,7 +460,7 @@ const NfceReviewDrawerContent = ({
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             {displayBrand.trim() && (
                               <span
-                                className="inline-flex items-center gap-1 text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium"
+                                className="inline-flex items-center gap-1 text-xs primary-soft-surface border px-2 py-0.5 rounded-full font-medium"
                                 data-testid={`nfce-match-brand-badge-${m.listItem.id}`}
                               >
                                 <TagOutlined className="text-[10px]" aria-hidden="true" />
@@ -468,12 +468,12 @@ const NfceReviewDrawerContent = ({
                               </span>
                             )}
                             {resolvedIdentity.size && (
-                              <span className="text-xs bg-success/10 text-success px-2 py-0.5 rounded-full font-medium tabular-nums">
+                              <span className="text-xs bg-success/10 recipe-success-text px-2 py-0.5 rounded-full font-medium tabular-nums">
                                 {`${m.proposedQuantity} pct × ${resolvedIdentity.size.value} ${formatCompactUnit(resolvedIdentity.size.unit)}`}
                               </span>
                             )}
                             {m.preserveValidityDate ? (
-                              <span className="text-xs bg-primary/10 text-primary px-1.5 py-0.5 rounded-sm font-medium">
+                              <span className="text-xs primary-soft-surface border px-1.5 py-0.5 rounded-sm font-medium">
                                 Validade: {formatIsoDateToPtBr(m.preserveValidityDate)}
                               </span>
                             ) : m.preserveNaoAplica ? (
@@ -621,7 +621,7 @@ const NfceReviewDrawerContent = ({
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             {displayBrand.trim() && (
                               <span
-                                className="inline-flex items-center gap-1 text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium"
+                                className="inline-flex items-center gap-1 text-xs primary-soft-surface border px-2 py-0.5 rounded-full font-medium"
                                 data-testid={`nfce-new-brand-badge-${u.notaItem.id}`}
                               >
                                 <TagOutlined className="text-[10px]" aria-hidden="true" />
@@ -629,7 +629,7 @@ const NfceReviewDrawerContent = ({
                               </span>
                             )}
                             {resolvedIdentity.size && (
-                              <span className="text-xs bg-success/10 text-success px-2 py-0.5 rounded-full font-medium tabular-nums">
+                              <span className="text-xs bg-success/10 recipe-success-text px-2 py-0.5 rounded-full font-medium tabular-nums">
                                 {`${u.proposedQuantity} pct × ${resolvedIdentity.size.value} ${formatCompactUnit(resolvedIdentity.size.unit)}`}
                               </span>
                             )}

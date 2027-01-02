@@ -125,7 +125,7 @@ export const StockItemDetailsPage = (): ReactElement => {
         lotId: targetLotId ?? null,
         tipo: "saida",
         quantidade: portionAmount,
-        origem: targetLotId ? "lot_consume" : "quick_consume",
+        origem: "quick_consume",
         createdBy: userId,
       });
       setToastMessage(`Consumido -${formatNumber(portionAmount)} ${item.unidade}.`);
@@ -387,7 +387,7 @@ export const StockItemDetailsPage = (): ReactElement => {
                   <div className="min-w-0 space-y-0.5">
                     {lot.marca && (
                       <div className="mb-1">
-                        <Badge variant="info" size="sm" className="gap-1">
+                        <Badge variant="default" size="sm" className="gap-1 primary-soft-surface border">
                           <TagOutlined aria-hidden="true" />
                           <span>{lot.marca}</span>
                         </Badge>

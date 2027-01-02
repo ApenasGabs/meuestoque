@@ -8,7 +8,10 @@ interface ModalProps {
   children: ReactNode;
   title?: string;
   subtitle?: string;
+  headerAction?: ReactNode;
+  footer?: ReactNode;
   className?: string;
+  bodyClassName?: string;
   testId?: string;
 }
 
@@ -23,7 +26,10 @@ interface ModalProps {
  * @param props.children - Modal content
  * @param props.title - Optional title displayed in the header
  * @param props.subtitle - Optional subtitle displayed below the title
+ * @param props.headerAction - Optional action element rendered on the right of the header
+ * @param props.footer - Optional sticky footer rendered outside the scrollable body
  * @param props.className - Additional CSS classes for the modal box
+ * @param props.bodyClassName - Additional CSS classes for the scrollable body wrapper
  */
 export const Modal = ({
   open,
@@ -31,7 +37,10 @@ export const Modal = ({
   children,
   title,
   subtitle,
+  headerAction,
+  footer,
   className = "",
+  bodyClassName = "",
   testId,
 }: ModalProps): ReactElement | null => {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -95,16 +104,22 @@ export const Modal = ({
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className={`modal-box max-w-lg shadow-2xl border border-base-300 ${className}`.trim()}>
-        {title && (
-          <div className="mb-4">
-            <h3 className="font-bold text-xl tracking-tight">{title}</h3>
-            {subtitle && <p className="text-xs text-base-content/60 mt-1">{subtitle}</p>}
+      <div
+        className={`modal-box max-w-lg max-h-[90dvh] flex flex-col overflow-hidden p-4 sm:p-6 shadow-2xl border border-base-300 ${className}`.trim()}
+      >
+        {(title || headerAction) && (
+          <div className="shrink-0 mb-3 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              {title && <h3 className="font-bold text-xl tracking-tight">{title}</h3>}
+              {subtitle && <p className="text-xs text-base-content/70 mt-1">{subtitle}</p>}
+            </div>
+            {headerAction}
           </div>
         )}
-        <div className="max-h-[70vh] overflow-y-auto overscroll-contain">
+        <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${bodyClassName}`.trim()}>
           {children}
         </div>
+        {footer && <div className="shrink-0 pt-3 mt-1">{footer}</div>}
       </div>
     </dialog>,
     document.body,

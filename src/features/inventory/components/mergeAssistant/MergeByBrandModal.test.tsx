@@ -84,7 +84,7 @@ describe("MergeByBrandModal", () => {
     });
     const onClose = vi.fn();
 
-    render(
+    const { rerender } = render(
       <MergeByBrandModal
         open={true}
         onClose={onClose}
@@ -112,6 +112,17 @@ describe("MergeByBrandModal", () => {
       });
       expect(screen.getByTestId("merge-modal-success")).toBeInTheDocument();
     });
+
+    // Simula atualização da lista após fetchItems esvaziar os clusters duplicados
+    rerender(
+      <MergeByBrandModal
+        open={true}
+        onClose={onClose}
+        clusters={[]}
+        onMergeCluster={onMergeCluster}
+      />,
+    );
+    expect(screen.getByTestId("merge-modal-success")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("merge-modal-view-stock-button"));
     expect(onClose).toHaveBeenCalledTimes(1);
